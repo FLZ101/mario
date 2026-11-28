@@ -1,5 +1,6 @@
 """Host-only checks for disk image inputs, publication, and cleanup."""
 
+import io
 import os
 import runpy
 import shutil
@@ -90,12 +91,28 @@ class DiskImageTests(unittest.TestCase):
             ssh_dir.mkdir()
             staging.mkdir()
 
-            # No host keys: /root/.ssh is not created.
-            stage_keys(staging, ssh_dir=ssh_dir, explicit=None)
+            # Explicit MARIO_SSH_AUTHORIZED_KEYS="" disables generation and staging.
+            disabled_log = io.StringIO()
+            stage_keys(staging, ssh_dir=ssh_dir, explicit="", log_stream=disabled_log)
+            self.assertFalse((staging / "root/.ssh").exists())
+            self.assertFalse((ssh_dir / "id_ed25519").exists())
+            self.assertIn("no host SSH public keys staged", disabled_log.getvalue())
+
+            # Default discovery auto-generates id_ed25519(.pub) once when ~/.ssh
+            # has no public key, logs both creation and copy, and stages 0700/0600.
+            auto_log = io.StringIO()
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("MARIO_SSH_AUTHORIZED_KEYS", None)
-                stage_keys(staging, ssh_dir=ssh_dir)
-            self.assertFalse((staging / "root/.ssh").exists())
+                stage_keys(staging, ssh_dir=ssh_dir, log_stream=auto_log)
+            gen_priv = ssh_dir / "id_ed25519"
+            gen_pub = ssh_dir / "id_ed25519.pub"
+            self.assertTrue(gen_priv.is_file())
+            self.assertTrue(gen_pub.is_file())
+            self.assertEqual(stat.S_IMODE(gen_priv.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(gen_pub.stat().st_mode), 0o644)
+            self.assertIn("generated host SSH keypair", auto_log.getvalue())
+            self.assertIn("copied 1 host SSH public key", auto_log.getvalue())
+            shutil.rmtree(staging / "root")
 
             ed25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyOne user@host"
             rsa = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQTestKeyTwo user@host"
@@ -105,9 +122,10 @@ class DiskImageTests(unittest.TestCase):
             (ssh_dir / "authorized_keys").write_text(f"{ed25519}\n{rsa}\n")
             (ssh_dir / "work.pub").write_text(f"{custom}\n")
 
+            copy_log = io.StringIO()
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("MARIO_SSH_AUTHORIZED_KEYS", None)
-                stage_keys(staging, ssh_dir=ssh_dir)
+                stage_keys(staging, ssh_dir=ssh_dir, log_stream=copy_log)
 
             guest_ssh = staging / "root/.ssh"
             auth_file = guest_ssh / "authorized_keys"
@@ -117,17 +135,19 @@ class DiskImageTests(unittest.TestCase):
                 auth_file.read_text().splitlines(),
                 [ed25519, rsa, custom],
             )
+            self.assertNotIn("generated host SSH keypair", copy_log.getvalue())
+            self.assertIn("copied 3 host SSH public keys", copy_log.getvalue())
 
             # Explicit MARIO_SSH_AUTHORIZED_KEYS="" disables staging, and
             # changing the key set changes the Make stamp digest.
             explicit_file = root / "explicit.pub"
             explicit_file.write_text(f"{custom}\n")
             with patch.dict(os.environ, {"MARIO_SSH_AUTHORIZED_KEYS": ""}):
-                empty_digest = gtk_stamp()
+                empty_digest = gtk_stamp(ssh_dir=ssh_dir)
             with patch.dict(
                 os.environ, {"MARIO_SSH_AUTHORIZED_KEYS": str(explicit_file)}
             ):
-                key_digest = gtk_stamp()
+                key_digest = gtk_stamp(ssh_dir=ssh_dir)
             self.assertNotEqual(empty_digest, key_digest)
 
     def test_ssh_host_key_generated_only_when_missing_and_staged_with_strict_modes(

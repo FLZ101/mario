@@ -86,9 +86,17 @@ stable across boots and rebuilds (`ssh-keygen` only runs at boot if a custom
 image omitted the key). Building the GTK image
 (`make disk-image-gtk` / `make run-gtk`) automatically installs any public keys
 from the invoking user's `~/.ssh/*.pub` and `~/.ssh/authorized_keys` into
-`/root/.ssh/authorized_keys` (`0700` / `0600`); set
-`MARIO_SSH_AUTHORIZED_KEYS=/path/to/key.pub` (`:`-separated) to choose explicit
-public-key files or `MARIO_SSH_AUTHORIZED_KEYS=` to skip installing host keys.
+`/root/.ssh/authorized_keys` (`0700` / `0600`), generating
+`~/.ssh/id_ed25519` (`0600`) and `~/.ssh/id_ed25519.pub` (`0644`) once if
+`~/.ssh` has no public key yet; set `MARIO_SSH_AUTHORIZED_KEYS=/path/to/key.pub`
+(`:`-separated) to choose explicit public-key files or
+`MARIO_SSH_AUTHORIZED_KEYS=` to skip generating/installing host keys.
+To prompt whether to trust the guest host key without consulting or modifying
+`~/.ssh/known_hosts`:
+
+```sh
+ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=ask -p 2222 root@localhost
+```
 
 GTK boots start the commands below automatically from their rootfs overlay.
 On other images, run `/sbin/netctl.exe dhcp start`, then check

@@ -27,12 +27,14 @@ rd-explorer.exe: tools/rd-explorer.c tools/mariofs.h
 rd0: $(TOOLS) device_list make-rd0.py copy_files.py $(shell $(PYTHON) make-rd0.py --deps)
 	$(PYTHON) make-rd0.py
 
+ifneq ($(filter rdx-gtk rd0-gtk ramdisk0_usr-gtk,$(MAKECMDGOALS)),)
 gtk_overlay_stamp := ramdisk0-gtk-deps/$(shell $(PYTHON) make-rd0.py --gtk-stamp)
 
 $(gtk_overlay_stamp):
 	mkdir -p $(@D)
 	rm -f $(@D)/*
 	touch $@
+endif
 
 rd0-gtk ramdisk0_usr-gtk &: rd0 $(gtk_overlay_stamp)
 	$(PYTHON) make-rd0.py --gtk

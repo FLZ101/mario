@@ -8,8 +8,10 @@ import hashlib
 import os
 import pwd
 import shutil
+import socket
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -253,15 +255,69 @@ def host_ssh_dir() -> Path:
     return Path.home() / ".ssh"
 
 
-def collect_host_authorized_keys(
+def _chown_for_sudo_user(path: Path) -> None:
+    """Preserve invoking-user ownership when image builds run under sudo."""
+    if os.geteuid() != 0:
+        return
+    sudo_user = os.environ.get("SUDO_USER")
+    if not sudo_user or sudo_user == "root":
+        return
+    try:
+        entry = pwd.getpwnam(sudo_user)
+    except KeyError:
+        return
+    os.chown(path, entry.pw_uid, entry.pw_gid)
+
+
+def ensure_host_client_keypair(
+    ssh_dir: Path | None = None, log_stream=sys.stderr
+) -> tuple[Path, Path]:
+    """Generate ~/.ssh/id_ed25519(.pub) once if ~/.ssh has no usable public key."""
+    base = host_ssh_dir() if ssh_dir is None else ssh_dir
+    priv_path = base / "id_ed25519"
+    pub_path = base / "id_ed25519.pub"
+    if priv_path.exists() and pub_path.is_file():
+        return priv_path, pub_path
+    if priv_path.exists() and not pub_path.exists():
+        raise FileExistsError(
+            f"{priv_path} exists without {pub_path}; create {pub_path} or set "
+            f"{HOST_PUBKEY_ENV} explicitly"
+        )
+
+    created_dir = not base.exists()
+    base.mkdir(parents=True, exist_ok=True)
+    if created_dir:
+        os.chmod(base, 0o700)
+        _chown_for_sudo_user(base)
+
+    user = os.environ.get("SUDO_USER") or os.environ.get("USER") or "user"
+    comment = f"{user}@{socket.gethostname()}"
+    priv_bytes, pub_bytes = generate_openssh_ed25519_keypair(comment=comment)
+    _atomic_write(priv_path, priv_bytes, 0o600)
+    _atomic_write(pub_path, pub_bytes, 0o644)
+    _chown_for_sudo_user(priv_path)
+    _chown_for_sudo_user(pub_path)
+    if log_stream is not None:
+        print(
+            f"make-rd0: generated host SSH keypair {priv_path} and {pub_path}",
+            file=log_stream,
+            flush=True,
+        )
+    return priv_path, pub_path
+
+
+def resolve_host_authorized_keys(
     ssh_dir: Path | None = None,
     explicit: str | None = None,
-) -> list[str]:
-    """Collect unique public-key lines from MARIO_SSH_AUTHORIZED_KEYS or ~/.ssh."""
+    auto_generate: bool = False,
+    log_stream=sys.stderr,
+) -> tuple[list[str], list[Path]]:
+    """Resolve `(unique_key_lines, source_paths)` from MARIO_SSH_AUTHORIZED_KEYS or ~/.ssh."""
     if explicit is None:
         explicit = os.environ.get(HOST_PUBKEY_ENV)
     if explicit == "":
-        return []
+        return [], []
+    base = host_ssh_dir() if ssh_dir is None else ssh_dir
     if explicit is not None:
         candidates = [
             Path(item).expanduser() for item in explicit.split(os.pathsep) if item
@@ -272,7 +328,6 @@ def collect_host_authorized_keys(
                     f"{HOST_PUBKEY_ENV} entry does not exist: {candidate}"
                 )
     else:
-        base = host_ssh_dir() if ssh_dir is None else ssh_dir
         candidates = [
             base / name for name in DEFAULT_HOST_PUBKEYS if (base / name).is_file()
         ]
@@ -282,18 +337,49 @@ def collect_host_authorized_keys(
                 if extra.is_file() and extra not in known:
                     candidates.append(extra)
 
-    keys: list[str] = []
-    seen: set[str] = set()
-    for candidate in candidates:
-        for raw_line in candidate.read_text(
-            encoding="utf-8", errors="replace"
-        ).splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line not in seen:
-                seen.add(line)
-                keys.append(line)
+    def read_unique_keys(files: list[Path]) -> tuple[list[str], list[Path]]:
+        parsed: list[str] = []
+        used_sources: list[Path] = []
+        seen: set[str] = set()
+        for candidate in files:
+            contributed = False
+            for raw_line in candidate.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line not in seen:
+                    seen.add(line)
+                    parsed.append(line)
+                    contributed = True
+            if contributed:
+                used_sources.append(candidate)
+        return parsed, used_sources
+
+    keys, sources = read_unique_keys(candidates)
+    # When building the GTK image with default ~/.ssh discovery and the host has
+    # no SSH public key yet, generate ~/.ssh/id_ed25519(.pub) once automatically
+    # so `ssh -p 2222 root@localhost` works out of the box.
+    if not keys and explicit is None and auto_generate:
+        _, generated_pub = ensure_host_client_keypair(base, log_stream=log_stream)
+        keys, sources = read_unique_keys([generated_pub])
+    return keys, sources
+
+
+def collect_host_authorized_keys(
+    ssh_dir: Path | None = None,
+    explicit: str | None = None,
+    auto_generate: bool = False,
+    log_stream=sys.stderr,
+) -> list[str]:
+    """Collect unique public-key lines from MARIO_SSH_AUTHORIZED_KEYS or ~/.ssh."""
+    keys, _ = resolve_host_authorized_keys(
+        ssh_dir=ssh_dir,
+        explicit=explicit,
+        auto_generate=auto_generate,
+        log_stream=log_stream,
+    )
     return keys
 
 
@@ -301,10 +387,23 @@ def stage_gtk_authorized_keys(
     staging: Path,
     ssh_dir: Path | None = None,
     explicit: str | None = None,
+    auto_generate: bool = True,
+    log_stream=sys.stdout,
 ) -> None:
     """Install host SSH public keys into /root/.ssh/authorized_keys for GTK boots."""
-    keys = collect_host_authorized_keys(ssh_dir=ssh_dir, explicit=explicit)
+    keys, sources = resolve_host_authorized_keys(
+        ssh_dir=ssh_dir,
+        explicit=explicit,
+        auto_generate=auto_generate,
+        log_stream=log_stream,
+    )
     if not keys:
+        if log_stream is not None:
+            print(
+                "make-rd0: no host SSH public keys staged into /root/.ssh/authorized_keys",
+                file=log_stream,
+                flush=True,
+            )
         return
     guest_ssh = staging / "root" / ".ssh"
     guest_ssh.mkdir(parents=True, exist_ok=True)
@@ -320,9 +419,18 @@ def stage_gtk_authorized_keys(
     merged = list(dict.fromkeys([*existing, *keys]))
     authorized_keys.write_text("\n".join(merged) + "\n", encoding="utf-8")
     os.chmod(authorized_keys, 0o600)
+    if log_stream is not None:
+        source_list = ", ".join(str(path) for path in sources)
+        noun = "key" if len(keys) == 1 else "keys"
+        print(
+            f"make-rd0: copied {len(keys)} host SSH public {noun} from "
+            f"{source_list} to /root/.ssh/authorized_keys",
+            file=log_stream,
+            flush=True,
+        )
 
 
-def gtk_stamp_digest() -> str:
+def gtk_stamp_digest(ssh_dir: Path | None = None) -> str:
     """Hash the GTK overlay metadata and resolved host SSH public keys for Make."""
     digest = hashlib.sha256()
     overlay = RD_DIR / "_ramdisk0-gtk"
@@ -334,7 +442,7 @@ def gtk_stamp_digest() -> str:
             digest.update(
                 f"overlay:{rel}:{stat_result.st_mode}:{stat_result.st_size}:{stat_result.st_mtime_ns}\0".encode()
             )
-    for key in collect_host_authorized_keys():
+    for key in collect_host_authorized_keys(ssh_dir=ssh_dir, auto_generate=True):
         digest.update(f"ssh:{key}\0".encode())
     return digest.hexdigest()
 

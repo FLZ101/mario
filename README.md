@@ -208,10 +208,18 @@ at startup. Set `QEMU_SSH_PORT=2223` to require a particular port or
 `QEMU_SSH_PORT=` to disable the forward.
 GTK image builds (`make disk-image-gtk`, `make run-gtk`, `make debug-gtk`)
 automatically copy your host `~/.ssh/*.pub` (and `~/.ssh/authorized_keys` if
-present) into `/root/.ssh/authorized_keys`, and GTK boots start `sshd` on port
-22 so `ssh -p 2222 root@127.0.0.1` works out of the box once you have a host
-keypair (override with `MARIO_SSH_AUTHORIZED_KEYS=/path/to/key.pub` or disable
-with `MARIO_SSH_AUTHORIZED_KEYS=`).
+present) into `/root/.ssh/authorized_keys`—generating `~/.ssh/id_ed25519` and
+`~/.ssh/id_ed25519.pub` first if `~/.ssh` has no public key yet—and GTK boots
+start `sshd` on port 22 so `ssh -p 2222 root@localhost` works out of the box
+(override with `MARIO_SSH_AUTHORIZED_KEYS=/path/to/key.pub` or disable with
+`MARIO_SSH_AUTHORIZED_KEYS=`). To prompt whether to trust the guest host key
+without reading or updating `~/.ssh/known_hosts` (for example if port 2222
+previously cached another VM's key), connect with:
+
+```sh
+ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=ask -p 2222 root@localhost
+```
+
 See [network setup and limitations](tests/net/README.md#qemu-network-modes-and-dhcp).
 
 Python supports HTTPS through OpenSSL and trusts the bundled Mozilla roots
