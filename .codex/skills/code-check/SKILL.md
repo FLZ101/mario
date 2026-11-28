@@ -72,7 +72,7 @@ interrupts are disabled, and configured lock-order inversions:
   helpers (`wm_start_*`, excluding `wm_start_shell`) in `mario-wm` must call
   `wm_detach_client_stdio()`, and `terminal_drain_pty()` must never mirror raw
   PTY bytes to `STDOUT_FILENO`, or sustained output (e.g., `btop`) will fill
-  `/tmp/mario-wm.log` on the 2.5 MiB root ramdisk (`ENOSPC`).
+  `/tmp/mario-wm.log` on the 5 MiB root ramdisk (`ENOSPC`).
 
 ### 3. GUI, TTY, and shell test fixtures (`tests/`)
 

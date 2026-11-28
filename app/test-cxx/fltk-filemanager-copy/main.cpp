@@ -156,6 +156,17 @@ public:
 	}
 	void expect(CopyState state, int error = 0, bool partial = false)
 	{
+		if (results.empty() || results.front().state != state || results.front().error != error ||
+		    results.front().partial != partial) {
+			if (results.empty())
+				std::fprintf(stderr, "filemanager copy: got empty results; expected state %u, error %d, partial %d\n",
+					unsigned(state), error, int(partial));
+			else
+				std::fprintf(stderr,
+					"filemanager copy: got state %u, error %d, partial %d; expected state %u, error %d, partial %d\n",
+					unsigned(results.front().state), results.front().error, int(results.front().partial),
+					unsigned(state), error, int(partial));
+		}
 		check(!results.empty() && results.front().state == state && results.front().error == error &&
 			results.front().partial == partial, "expected copy result");
 	}
@@ -285,16 +296,46 @@ void matrix(const std::string &base, bool vfat)
 				"symlink target preserved without traversal");
 		}
 	}
+	/*
+	 * Reclaim root-ramdisk blocks once the MarioFS matrix finishes while
+	 * keeping /tmp/fm-src/abcdefghijklmnopqrstuvwxy.txt for cross_volume
+	 * checks on ext2 and vfat.
+	 */
+	if (base == "/tmp") {
+		Observer cleanup;
+		files::copy_items({"/tmp", {}, {"fm-dst"}, files::CopyAction::remove}, cleanup);
+		cleanup.expect(CopyState::copied);
+		Observer trim;
+		files::copy_items({source, {},
+			{"payload.bin", "tree", "empty", "abcdefghijklmnop (copy 1).txt", "broken", "alias"},
+			files::CopyAction::remove}, trim);
+		check(trim.results.size() == 6 && std::all_of(trim.results.begin(), trim.results.end(), [](auto item) {
+			return item.state == CopyState::copied;
+		}), "trim MarioFS matrix fixtures");
+	}
 }
 
 void edge(const std::string &destination, std::string_view mode)
 {
 	const std::string source = "/tmp/fm-edge";
-	if (absent(source)) {
-		directory(source);
-		create(source + "/fm-new", std::string(files::copy_chunk * 4, 'x'));
-		check(symlink("missing", (source + "/fm-link").c_str()) == 0, "create unsupported link fixture");
-		check(mkfifo((source + "/fm-fifo").c_str(), 0600) == 0, "create unsupported special file fixture");
+	if (mode != "mount") {
+		if (absent(source))
+			directory(source);
+		if (absent(source + "/fm-new"))
+			create(source + "/fm-new", std::string(files::copy_chunk * 4, 'x'));
+		else
+			exact(source + "/fm-new", std::string(files::copy_chunk * 4, 'x'));
+		struct stat info{};
+		if (absent(source + "/fm-link"))
+			check(symlink("missing", (source + "/fm-link").c_str()) == 0, "create unsupported link fixture");
+		else
+			check(lstat((source + "/fm-link").c_str(), &info) == 0 && S_ISLNK(info.st_mode),
+				"verify unsupported link fixture");
+		if (absent(source + "/fm-fifo"))
+			check(mkfifo((source + "/fm-fifo").c_str(), 0600) == 0, "create unsupported special file fixture");
+		else
+			check(lstat((source + "/fm-fifo").c_str(), &info) == 0 && S_ISFIFO(info.st_mode),
+				"verify unsupported special file fixture");
 	}
 	Observer result;
 	if (mode.find("-ro") != mode.npos) {
@@ -302,6 +343,11 @@ void edge(const std::string &destination, std::string_view mode)
 		result.expect(CopyState::failed, EROFS);
 		check(absent(destination + "/fm-new"), "read-only destination unchanged");
 	} else if (mode == "mount") {
+		if (!absent(source)) {
+			Observer cleanup;
+			files::copy_items({"/tmp", {}, {"fm-edge"}, files::CopyAction::remove}, cleanup);
+			cleanup.expect(CopyState::copied);
+		}
 		files::copy_items({"/tmp", "/tmp/fm-mount/volume", {"fm-mount"}}, result);
 		result.expect(CopyState::failed, EINVAL);
 		Observer traversal;

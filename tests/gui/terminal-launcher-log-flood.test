@@ -10,11 +10,11 @@ set -e
 pgrep mario-wm >/tmp/flood-wm.pid
 pgrep mario-desktop >/tmp/flood-shell.pid
 wc -c </tmp/mario-wm.log >/tmp/flood-log.before
-# Stream ~3 MiB of truecolor ANSI frames, exceeding the 2.5 MiB root ramdisk.
+# Stream ~6 MiB of truecolor ANSI frames, exceeding the 5 MiB root ramdisk.
 cat >/tmp/runflood <<'SCRIPT'
 stty size >/tmp/flood.size
 i=0
-while test "$i" -lt 48; do
+while test "$i" -lt 96; do
     printf '\033[H\033[38;2;46;204;113m\033[48;2;22;33;62m'
     dd if=/dev/zero bs=4096 count=16 2>/dev/null | tr '\000' '#'
     printf '\033[0m\n'
@@ -61,9 +61,9 @@ after=$(wc -c </tmp/mario-wm.log)
 test "$((after - before))" -lt 1024
 avail=$(df -k / | awk 'NR==2 { print $4 }')
 test "$avail" -gt 256
-printf 'terminal-flood: desktop survived 3MiB ANSI stream\n'
+printf 'terminal-flood: desktop survived 6MiB ANSI stream\n'
 VERIFY
-SERIAL-CHECK: terminal-flood: desktop survived 3MiB ANSI stream
+SERIAL-CHECK: terminal-flood: desktop survived 6MiB ANSI stream
 GUI-SEND-KEYS: meta_l,w
 SERIAL: while pgrep -x terminal >/dev/null; do sleep 1; done
 GUI-CHECK-SCREEN-RECT: assets/desktop-default.png,10,747,35,14,anywhere

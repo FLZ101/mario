@@ -38,3 +38,5 @@ RUN: mkdir -p /tmp/fm-mount/volume /tmp/fm-mount-dst && mount -t ext2 /dev/hdc3 
 CHECK: filemanager copy: mount passed
 RUN: umount /tmp/fm-mount/volume; echo unmount:$?
 CHECK: unmount:0
+RUN: rmdir /tmp/fm-mount/volume /tmp/fm-mount /tmp/fm-mount-dst && rm -f /tmp/fm-src/abcdefghijklmnopqrstuvwxy.txt && rmdir /tmp/fm-src; echo cleanup:$?
+CHECK: cleanup:0

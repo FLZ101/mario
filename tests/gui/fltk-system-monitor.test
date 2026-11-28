@@ -32,6 +32,13 @@ GUI-CLICK: assets/fltk-system-monitor-signals.png,190,129,77,16
 GUI-CLICK: assets/fltk-system-monitor-processes.png,193,185,40,17
 GUI-CLICK: assets/fltk-system-monitor-signals.png,192,199,49,17
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-process-selected.png,114,156,144,76,anywhere
+# Hovering Tree renders an unframed popup tooltip positioned below the button
+# without opening a second mario-wm client connection.
+SERIAL: wm_pid=$(cat /tmp/mario-wm.pid); ls /proc/$wm_pid/fd | wc -l >/tmp/wm-fds.before
+GUI-POINT: assets/fltk-system-monitor-signals.png,437,162,57,18
+GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-tooltip.png,434,147,266,27,anywhere
+SERIAL: wm_pid=$(cat /tmp/mario-wm.pid); test "$(ls /proc/$wm_pid/fd | wc -l)" -eq "$(cat /tmp/wm-fds.before)" && printf 'monitor tooltip: %s\n' 'frameless popup'
+SERIAL-CHECK: monitor tooltip: frameless popup
 # Filtering leaves zulu visible and selected.
 GUI-CLICK: assets/fltk-system-monitor-signals.png,117,163,47,17,88,8
 GUI-SEND-KEY: z

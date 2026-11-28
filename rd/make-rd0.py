@@ -203,7 +203,7 @@ def write_rd0(staging: Path, image: str) -> None:
             f"--dir={staging}",
             f"--rd={image}",
             "--device-list=device_list",
-            "--nr-block=5120",
+            "--nr-block=10240",
         ],
         cwd=RD_DIR,
         check=True,

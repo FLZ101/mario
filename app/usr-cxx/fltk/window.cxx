@@ -1,9 +1,11 @@
 #include "window.h"
 
 #include <FL/Fl.H>
+#include <FL/Fl_Tooltip.H>
 #include <FL/platform.H>
 #include <FL/fl_draw.H>
 #include <FL/fl_utf8.h>
+#include "Fl_Screen_Driver.H"
 
 #include <algorithm>
 #include <array>
@@ -664,6 +666,11 @@ private:
 				driver_->cancel_menu();
 				if (!driver_)
 					return true;
+				if (auto *tooltip = Fl_Tooltip::current_window(); tooltip && tooltip->shown() &&
+				    static_cast<Window_Driver *>(Window_Driver::driver(tooltip))->popup_owner_ == driver_)
+					Fl_Tooltip::enter(nullptr);
+				if (!driver_)
+					return true;
 				reset_pointer();
 				if (!driver_)
 					return true;
@@ -699,14 +706,21 @@ void Window_Driver::show()
 {
 	if (shown())
 		return;
-	if (pWindow->menu_window()) {
-		auto *owner = menu_parent();
+	// Fl_TooltipBox calls set_tooltip_window(), which clears MENU_WINDOW while
+	// keeping POPUP set; composite both menus and tooltips into the owner surface
+	// instead of creating a framed top-level mario-wm window.
+	if (popup_window() || pWindow->menu_window() || pWindow->tooltip_window()) {
+		auto *owner = find_popup_owner();
 		if (!owner || !owner->shown())
 			return;
 		popup_pixels_ = make_pixels(w(), h());
 		if (!popup_pixels_)
 			return;
 		popup_owner_ = static_cast<Window_Driver *>(driver(owner));
+		int popup_x = x(), popup_y = y();
+		clamp_popup_bounds(*popup_owner_, popup_x, popup_y, w(), h());
+		if (popup_x != x() || popup_y != y())
+			pWindow->Fl_Group::resize(popup_x, popup_y, w(), h());
 		popup_owner_->popups_.push_back(this);
 	} else {
 		auto peer = std::make_shared<Window_Peer>(*this);
@@ -810,6 +824,7 @@ void Window_Driver::resize(int position_x, int position_y, int width, int height
 				return;
 			popup_pixels_ = std::move(pixels);
 		}
+		clamp_popup_bounds(*popup_owner_, position_x, position_y, width, height);
 		pWindow->Fl_Group::resize(position_x, position_y, width, height);
 		pWindow->redraw();
 		popup_owner_->damage_popups();
@@ -832,7 +847,7 @@ fl_uintptr_t Window_Driver::os_id() { return peer_ ? peer_->id() : 0; }
 
 void Window_Driver::menu_window_area(int &left, int &top, int &width, int &height, int screen)
 {
-	if (auto *owner = menu_parent()) {
+	if (auto *owner = find_popup_owner()) {
 		left = owner->x();
 		top = owner->y();
 		width = owner->w();
@@ -840,6 +855,64 @@ void Window_Driver::menu_window_area(int &left, int &top, int &width, int &heigh
 	} else {
 		Fl_Window_Driver::menu_window_area(left, top, width, height, screen);
 	}
+}
+
+Fl_Window *Window_Driver::find_popup_owner() const
+{
+	if (pWindow->menu_window())
+		if (auto *owner = menu_parent())
+			return owner;
+	Fl_Widget *target = nullptr;
+	if (pWindow->user_data() == &Fl_Screen_Driver::transient_scale_display &&
+	    Fl_Screen_Driver::transient_scale_parent)
+		target = Fl_Screen_Driver::transient_scale_parent;
+	if (!target && pWindow->tooltip_window())
+		target = Fl_Tooltip::current();
+	if (!target)
+		target = menu_parent();
+	if (!target)
+		target = Fl::belowmouse();
+	if (!target)
+		target = fl_xfocus;
+	auto *owner = target ? target->top_window() : Fl::first_window();
+	while (owner && (driver(owner)->popup_window() || owner->menu_window() || owner->tooltip_window()))
+		owner = Fl::next_window(owner);
+	return owner;
+}
+
+void Window_Driver::clamp_popup_bounds(const Window_Driver &owner, int &position_x, int &position_y,
+				       int width, int height) const
+{
+	if (!pWindow->tooltip_window())
+		return;
+	if (pWindow->user_data() == &Fl_Screen_Driver::transient_scale_display) {
+		position_x = owner.x() + std::max(0, (owner.w() - width) / 2);
+		position_y = owner.y() + std::max(0, (owner.h() - height) / 2);
+		return;
+	}
+	// Popups are composited into the owner window's surface, so clamp tooltip
+	// coordinates to the owner client rectangle instead of full screen bounds;
+	// flip above the hovered control when the tooltip would clip at the bottom.
+	if (position_x + width > owner.x() + owner.w())
+		position_x = owner.x() + owner.w() - width;
+	if (position_x < owner.x())
+		position_x = owner.x();
+	if (position_y + height > owner.y() + owner.h()) {
+		if (auto *target = Fl_Tooltip::current(); target && target->top_window() == owner.pWindow) {
+			int offset_x = 0, offset_y = 0;
+			target->top_window_offset(offset_x, offset_y);
+			const int above = target->h() > 30 ? Fl::event_y_root() - 10 - height :
+				owner.y() + offset_y - 2 - height;
+			if (above >= owner.y())
+				position_y = above;
+			else
+				position_y = owner.y() + owner.h() - height;
+		} else {
+			position_y = owner.y() + owner.h() - height;
+		}
+	}
+	if (position_y < owner.y())
+		position_y = owner.y();
 }
 
 void Window_Driver::composite_popups(gui_surface *surface, const gui_rect &damage)
@@ -860,8 +933,10 @@ void Window_Driver::composite_popups(gui_surface *surface, const gui_rect &damag
 
 void Window_Driver::damage_popups()
 {
-	if (peer_ && peer_->pixels())
+	if (peer_ && peer_->pixels()) {
 		peer_->changed(peer_->entire_surface());
+		peer_->flush_output();
+	}
 }
 
 void Window_Driver::cancel_menu()

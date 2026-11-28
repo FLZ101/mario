@@ -27,6 +27,9 @@ private:
 	Window_Driver *popup_owner_ = nullptr;
 	Pixels popup_pixels_;
 	std::vector<Window_Driver *> popups_;
+	Fl_Window *find_popup_owner() const;
+	void clamp_popup_bounds(const Window_Driver &owner, int &position_x, int &position_y,
+				int width, int height) const;
 	void composite_popups(gui_surface *surface, const gui_rect &damage);
 	void damage_popups();
 	void cancel_menu();
