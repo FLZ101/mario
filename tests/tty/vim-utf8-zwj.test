@@ -1,0 +1,17 @@
+TTY-SEND: vim -Nu NONE -n -es -c 'call writefile([&encoding, string(&maxcombine), string(strdisplaywidth("❤️")), string(strdisplaywidth("🏳️‍🌈"))], "/tmp/vim-utf8-zwj-encoding")' -c 'qa!'
+TTY-SEND: cat /tmp/vim-utf8-zwj-encoding
+TTY-CHECK: utf-8
+TTY-CHECK: 6
+TTY-CHECK: 2
+TTY-CHECK: 2
+TTY-SEND: vim -Nu NONE -c 'set shortmess+=I' +12 /root/utf8-sample.txt
+TTY-CHECK: Emoji
+TTY-CHECK: 🐈‍⬛
+TTY-CHECK: 👩
+TTY-CHECK: 💻
+TTY-CHECK: 🏳️
+TTY-CHECK: 🌈
+SLEEP: 1
+TTY-CHECK-NOT: <200d>
+TTY-SEND: :q
+TTY-CHECK-REGEX: (?m)^MARIO_TTY_PROMPT> *$
