@@ -31,7 +31,133 @@ static uint32_t gui_protocol_get_u32(const uint8_t *buffer)
 
 static int gui_protocol_type_valid(uint16_t type)
 {
-	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_SHELL_SURFACE_COMMIT;
+	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_TEXT_COMMIT;
+}
+
+int gui_protocol_text_valid(const void *text, size_t text_bytes)
+{
+	const uint8_t *bytes = text;
+	size_t offset = 0;
+
+	if (text == NULL || text_bytes == 0 ||
+	    text_bytes > GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES) {
+		errno = text_bytes > GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES ? EMSGSIZE : EINVAL;
+		return 0;
+	}
+	while (offset < text_bytes) {
+		uint32_t codepoint;
+		uint8_t first = bytes[offset++];
+		unsigned int continuation_count;
+
+		if (first < 0x80) {
+			codepoint = first;
+			continuation_count = 0;
+		} else if (first >= 0xc2 && first <= 0xdf) {
+			codepoint = first & 0x1f;
+			continuation_count = 1;
+		} else if (first >= 0xe0 && first <= 0xef) {
+			codepoint = first & 0x0f;
+			continuation_count = 2;
+		} else if (first >= 0xf0 && first <= 0xf4) {
+			codepoint = first & 0x07;
+			continuation_count = 3;
+		} else {
+			errno = EILSEQ;
+			return 0;
+		}
+		if (continuation_count > text_bytes - offset) {
+			errno = EILSEQ;
+			return 0;
+		}
+		for (unsigned int index = 0; index < continuation_count; index++) {
+			uint8_t continuation = bytes[offset++];
+
+			if ((continuation & 0xc0) != 0x80) {
+				errno = EILSEQ;
+				return 0;
+			}
+			codepoint = (codepoint << 6) | (continuation & 0x3f);
+		}
+		if ((continuation_count == 2 && codepoint < 0x800) ||
+		    (continuation_count == 3 && codepoint < 0x10000) ||
+		    (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
+		    codepoint > 0x10ffff || codepoint < 0x20 ||
+		    (codepoint >= 0x7f && codepoint <= 0x9f)) {
+			errno = EILSEQ;
+			return 0;
+		}
+	}
+	return 1;
+}
+
+int gui_protocol_encode_text_commit(void *buffer, size_t buffer_bytes,
+				    uint32_t window_id, const void *text,
+				    size_t text_bytes)
+{
+	uint8_t *bytes = buffer;
+	size_t payload_bytes;
+
+	if (buffer == NULL || window_id == 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (text_bytes > UINT16_MAX) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	if (!gui_protocol_text_valid(text, text_bytes))
+		return -1;
+	if (text_bytes > SIZE_MAX - sizeof(gui_protocol_wire_text_commit)) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	payload_bytes = sizeof(gui_protocol_wire_text_commit) + text_bytes;
+	if (buffer_bytes < GUI_PROTOCOL_HEADER_SIZE + payload_bytes) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	if (gui_protocol_encode_header(buffer, buffer_bytes,
+				       GUI_PROTOCOL_TEXT_COMMIT, payload_bytes) < 0)
+		return -1;
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE, window_id);
+	gui_protocol_put_u16(bytes + GUI_PROTOCOL_HEADER_SIZE + 4,
+			     (uint16_t)text_bytes);
+	gui_protocol_put_u16(bytes + GUI_PROTOCOL_HEADER_SIZE + 6, 0);
+	for (size_t index = 0; index < text_bytes; index++)
+		bytes[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) + index] =
+			((const uint8_t *)text)[index];
+	return 0;
+}
+
+int gui_protocol_decode_text_commit(const void *buffer, size_t buffer_bytes,
+				    gui_protocol_text_commit *commit)
+{
+	const uint8_t *bytes = buffer;
+	gui_protocol_header header;
+	uint16_t text_bytes;
+
+	if (commit == NULL || gui_protocol_decode_header(buffer, buffer_bytes, &header) < 0)
+		return -1;
+	if (header.type != GUI_PROTOCOL_TEXT_COMMIT ||
+	    header.length < GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) ||
+	    buffer_bytes < header.length) {
+		errno = EPROTO;
+		return -1;
+	}
+	text_bytes = gui_protocol_get_u16(bytes + GUI_PROTOCOL_HEADER_SIZE + 4);
+	if (gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE) == 0 ||
+	    gui_protocol_get_u16(bytes + GUI_PROTOCOL_HEADER_SIZE + 6) != 0 ||
+	    header.length != GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) + text_bytes ||
+	    !gui_protocol_text_valid(bytes + GUI_PROTOCOL_HEADER_SIZE +
+				     sizeof(gui_protocol_wire_text_commit), text_bytes)) {
+		errno = EPROTO;
+		return -1;
+	}
+	commit->window_id = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE);
+	commit->text = bytes + GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_text_commit);
+	commit->text_bytes = text_bytes;
+	return 0;
 }
 
 int gui_protocol_message_length(size_t payload_bytes, uint32_t *length)

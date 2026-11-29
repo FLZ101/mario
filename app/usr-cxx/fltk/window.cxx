@@ -78,7 +78,8 @@ int connect_wm()
 struct Message {
 	gui_protocol_type type{};
 	size_t size = 0;
-	std::array<uint8_t, 64> bytes{};
+	std::array<uint8_t, sizeof(gui_protocol_wire_text_commit) +
+		GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES> bytes{};
 
 	template <typename Wire>
 	bool payload(Wire &result) const
@@ -260,6 +261,7 @@ private:
 	gui_protocol_wire_window_move move_{};
 	bool title_pending_ = false, move_pending_ = false, resize_pending_ = false;
 	bool batch_ = false, patch_ = false, retry_ = false, button_changes_ = false;
+	bool text_commit_ = false;
 	unsigned failures_ = 0;
 	gui_rect dirty_{};
 	Pixels pixels_, snapshot_;
@@ -345,7 +347,8 @@ private:
 			startup_ = Startup::create;
 			return queue(GUI_PROTOCOL_CAPABILITIES,
 				     gui_protocol_wire_capabilities{GUI_PROTOCOL_CAP_SURFACE_PATCH |
-								    GUI_PROTOCOL_CAP_BUTTON_CHANGES});
+								    GUI_PROTOCOL_CAP_BUTTON_CHANGES |
+								    GUI_PROTOCOL_CAP_TEXT_COMMIT});
 		case Startup::create:
 			startup_ = Startup::wait;
 			resize_pending_ = title_pending_ = false;
@@ -455,7 +458,8 @@ private:
 				    const void *payload, size_t size)
 	{
 		auto &peer = *static_cast<Window_Peer *>(context);
-		if (peer.incoming_count_ == peer.incoming_.size() || size > 64) {
+		if (peer.incoming_count_ == peer.incoming_.size() ||
+		    size > peer.incoming_[0].bytes.size()) {
 			peer.bad_input_ = true;
 			return;
 		}
@@ -610,6 +614,42 @@ private:
 		}
 	}
 
+	bool text_commit(const Message &entry)
+	{
+		gui_protocol_wire_text_commit wire{};
+		Fl_Widget *receiver;
+		char *previous_text;
+		int previous_length;
+		int previous_event;
+		const char *previous_type;
+
+		if (!text_commit_ || !id_ || entry.size < sizeof(wire))
+			return false;
+		std::memcpy(&wire, entry.bytes.data(), sizeof(wire));
+		if (wire.window_id_le != id_ || wire.reserved_le != 0 ||
+		    wire.text_bytes_le != entry.size - sizeof(wire) ||
+		    !gui_protocol_text_valid(entry.bytes.data() + sizeof(wire),
+					     wire.text_bytes_le))
+			return false;
+		receiver = Fl::focus();
+		if (!receiver || !driver_->pWindow->contains(receiver))
+			return true;
+		previous_text = Fl::e_text;
+		previous_length = Fl::e_length;
+		previous_event = Fl::e_number;
+		previous_type = Fl::e_clipboard_type;
+		Fl::e_clipboard_type = Fl::clipboard_plain_text;
+		Fl::e_text = const_cast<char *>(reinterpret_cast<const char *>(
+			entry.bytes.data() + sizeof(wire)));
+		Fl::e_length = wire.text_bytes_le;
+		receiver->handle(Fl::e_number = FL_PASTE);
+		Fl::e_number = previous_event;
+		Fl::e_text = previous_text;
+		Fl::e_length = previous_length;
+		Fl::e_clipboard_type = previous_type;
+		return true;
+	}
+
 	bool message(const Message &entry)
 	{
 		switch (entry.type) {
@@ -623,6 +663,7 @@ private:
 				return false;
 			patch_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_SURFACE_PATCH) != 0;
 			button_changes_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_BUTTON_CHANGES) != 0;
+			text_commit_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_TEXT_COMMIT) != 0;
 			// Enable 16 KiB/64 KiB batching only when the expanded send buffer is active.
 			upload_.batch = patch_ && batch_;
 			return true;
@@ -653,6 +694,8 @@ private:
 			input_event(event);
 			return true;
 		}
+		case GUI_PROTOCOL_TEXT_COMMIT:
+			return text_commit(entry);
 		case GUI_PROTOCOL_INPUT_RESET:
 			if (entry.size)
 				return false;

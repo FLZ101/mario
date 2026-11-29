@@ -1585,9 +1585,44 @@ static void test_terminal_config(void)
 	puts("terminal-vt: config defaults, validation, themes and font geometry pass");
 }
 
+static void test_text_commit_message(void)
+{
+	static const uint8_t expected[] = "你好";
+	static const uint8_t invalid[] = { 'x', 0, 'y' };
+	terminal_state state = { .window_id = 23 };
+	gui_protocol_header header = { .type = GUI_PROTOCOL_TEXT_COMMIT };
+	uint8_t payload[sizeof(gui_protocol_wire_text_commit) + sizeof(expected)];
+
+	put32(payload, state.window_id);
+	put16(payload + 4, sizeof(expected) - 1);
+	put16(payload + 6, 0);
+	memcpy(payload + sizeof(gui_protocol_wire_text_commit), expected, sizeof(expected) - 1);
+	assert(terminal_handle_message(&state, &header, payload,
+		sizeof(gui_protocol_wire_text_commit) + sizeof(expected) - 1) == -1);
+	assert(state.pty_input_bytes == 0);
+	state.capabilities = GUI_PROTOCOL_CAP_TEXT_COMMIT;
+	assert(terminal_handle_message(&state, &header, payload,
+		 sizeof(gui_protocol_wire_text_commit) + sizeof(expected) - 1) == 0);
+	assert(state.pty_input_bytes == sizeof(expected) - 1);
+	assert(!memcmp(state.pty_input, expected, state.pty_input_bytes));
+	put16(payload + 4, sizeof(invalid));
+	memcpy(payload + sizeof(gui_protocol_wire_text_commit), invalid, sizeof(invalid));
+	assert(terminal_handle_message(&state, &header, payload,
+		 sizeof(gui_protocol_wire_text_commit) + sizeof(invalid)) == -1);
+	assert(state.pty_input_bytes == sizeof(expected) - 1);
+	state.pty_input_bytes = sizeof(state.pty_input);
+	put16(payload + 4, sizeof(expected) - 1);
+	memcpy(payload + sizeof(gui_protocol_wire_text_commit), expected, sizeof(expected) - 1);
+	assert(terminal_handle_message(&state, &header, payload,
+		 sizeof(gui_protocol_wire_text_commit) + sizeof(expected) - 1) == -1);
+	assert(state.pty_input_bytes == sizeof(state.pty_input));
+	puts("terminal-vt: UTF-8 text commits are atomic and queued exactly");
+}
+
 int main(void)
 {
 	test_terminal_config();
+	test_text_commit_message();
 	test_configured_renderer();
 	test_blank_colors();
 	test_cases();

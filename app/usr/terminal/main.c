@@ -34,6 +34,8 @@
 #define TERMINAL_TITLE "Terminal"
 #define TERMINAL_REPLY_BYTES 4096U
 #define TERMINAL_PTY_INPUT_BYTES 4096U
+#define TERMINAL_PROTOCOL_MAX_MESSAGE_SIZE (GUI_PROTOCOL_HEADER_SIZE + \
+	 sizeof(gui_protocol_wire_text_commit) + GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES)
 #define TERMINAL_PTY_READ_QUANTUM 16U
 #define TERMINAL_BACKGROUND 0x00111827U
 #define TERMINAL_CURSOR 0x00f8fafcU
@@ -1107,6 +1109,24 @@ static int terminal_handle_message(terminal_state *state,
 			get32(payload) == state->window_id ? 0 : -1;
 	if (header->type == GUI_PROTOCOL_INPUT_RESET)
 		return payload_bytes == 0 ? 0 : -1;
+	if (header->type == GUI_PROTOCOL_TEXT_COMMIT) {
+		uint16_t text_bytes;
+
+		if (!(state->capabilities & GUI_PROTOCOL_CAP_TEXT_COMMIT) ||
+		    payload_bytes < sizeof(gui_protocol_wire_text_commit) ||
+		    get32(payload) != state->window_id || get16(payload + 6) != 0)
+			return -1;
+		text_bytes = get16(payload + 4);
+		if (text_bytes != payload_bytes - sizeof(gui_protocol_wire_text_commit) ||
+		    !gui_protocol_text_valid(payload + sizeof(gui_protocol_wire_text_commit),
+					     text_bytes) ||
+		    terminal_enqueue_input(state,
+			payload + sizeof(gui_protocol_wire_text_commit), text_bytes) < 0)
+			return -1;
+		state->vt.view_offset = 0;
+		terminal_reset_cursor_blink(state);
+		return 0;
+	}
 	if (header->type == GUI_PROTOCOL_INPUT_EVENT) {
 		if (payload_bytes != sizeof(gui_protocol_wire_input_event) ||
 		    get32(payload) != state->window_id)
@@ -1184,11 +1204,14 @@ static int terminal_negotiate(terminal_state *state, uint16_t minor)
 		return 0;
 	if (gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_CAPABILITIES, sizeof(payload)) < 0)
 		return -1;
-	put32(frame + GUI_PROTOCOL_HEADER_SIZE, GUI_PROTOCOL_CAP_SURFACE_PATCH | GUI_PROTOCOL_CAP_WINDOW_OPACITY);
+	put32(frame + GUI_PROTOCOL_HEADER_SIZE, GUI_PROTOCOL_CAP_SURFACE_PATCH |
+	      GUI_PROTOCOL_CAP_WINDOW_OPACITY | GUI_PROTOCOL_CAP_TEXT_COMMIT);
 	if (write_full(state->fd, frame, GUI_PROTOCOL_HEADER_SIZE + sizeof(payload)) < 0 ||
 	    read_message(state->fd, &header, payload, sizeof(payload)) < 0 ||
 	    header.type != GUI_PROTOCOL_CAPABILITIES_REPLY || header.length != GUI_PROTOCOL_HEADER_SIZE + sizeof(payload) ||
-	    (get32(payload) & ~(GUI_PROTOCOL_CAP_SURFACE_PATCH | GUI_PROTOCOL_CAP_WINDOW_OPACITY)) != 0)
+	    (get32(payload) & ~(GUI_PROTOCOL_CAP_SURFACE_PATCH |
+			 GUI_PROTOCOL_CAP_WINDOW_OPACITY |
+			 GUI_PROTOCOL_CAP_TEXT_COMMIT)) != 0)
 		return -1;
 	state->capabilities = get32(payload);
 	return 0;
@@ -1442,7 +1465,7 @@ static int terminal_drain_replies(terminal_state *state, size_t *input_bytes)
 		if (*input_bytes - consumed < GUI_PROTOCOL_HEADER_SIZE)
 			break;
 		if (gui_protocol_decode_header(terminal_input + consumed, *input_bytes - consumed, &header) < 0 ||
-		    header.length > 64)
+		    header.length > TERMINAL_PROTOCOL_MAX_MESSAGE_SIZE)
 			return -1;
 		if (header.length > *input_bytes - consumed)
 			break;
@@ -1456,7 +1479,8 @@ static int terminal_drain_replies(terminal_state *state, size_t *input_bytes)
 	if (*input_bytes >= GUI_PROTOCOL_HEADER_SIZE) {
 		gui_protocol_header header;
 
-		if (gui_protocol_decode_header(terminal_input, *input_bytes, &header) < 0 || header.length > 64)
+		if (gui_protocol_decode_header(terminal_input, *input_bytes, &header) < 0 ||
+		    header.length > TERMINAL_PROTOCOL_MAX_MESSAGE_SIZE)
 			return -1;
 		return header.length <= *input_bytes;
 	}

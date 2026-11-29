@@ -183,6 +183,31 @@ static uint32_t create_window(int fd, uint32_t request_id, uint32_t width,
 	return window_id;
 }
 
+static void negotiate_capabilities(uint32_t requested, uint32_t expected)
+{
+	uint8_t frame[64];
+	int fd = connect_client();
+
+	hello(fd);
+	assert(gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_CAPABILITIES,
+		sizeof(gui_protocol_wire_capabilities)) == 0);
+	put32(frame + GUI_PROTOCOL_HEADER_SIZE, requested);
+	write_full(fd, frame, GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_capabilities));
+	read_frame(fd, frame, GUI_PROTOCOL_CAPABILITIES_REPLY);
+	assert(get32(frame + GUI_PROTOCOL_HEADER_SIZE) == expected);
+	close(fd);
+}
+
+static void test_text_capability(void)
+{
+	negotiate_capabilities(GUI_PROTOCOL_CAP_TEXT_COMMIT | 0x80000000U,
+		GUI_PROTOCOL_CAP_TEXT_COMMIT);
+	negotiate_capabilities(GUI_PROTOCOL_CAP_SURFACE_PATCH,
+		GUI_PROTOCOL_CAP_SURFACE_PATCH);
+	puts("wm-client: text capability negotiation ok");
+}
+
 static void begin_surface_configured(int fd, uint32_t window_id, uint32_t width,
 		uint32_t height, uint64_t configure_serial, uint64_t frame_serial)
 {
@@ -2153,6 +2178,7 @@ int main(int argc, char **argv)
 	uint32_t first_id;
 
 	assert(argc == 1 || (argc == 2 && (!strcmp(argv[1], "--surface-only") ||
+		!strcmp(argv[1], "--capabilities-only") ||
 		!strcmp(argv[1], "--quota-only") || !strcmp(argv[1], "--surface-budget") ||
 		!strcmp(argv[1], "--window-lifecycle") ||
 		!strcmp(argv[1], "--many-windows") ||
@@ -2172,7 +2198,9 @@ int main(int argc, char **argv)
 		!strcmp(argv[1], "--chrome-only") ||
 		!strcmp(argv[1], "--resize-only"))));
 	if (argc == 2) {
-		if (!strcmp(argv[1], "--patch-only")) {
+		if (!strcmp(argv[1], "--capabilities-only")) {
+			test_text_capability();
+		} else if (!strcmp(argv[1], "--patch-only")) {
 			test_rectangular_upload();
 		} else if (!strcmp(argv[1], "--surface-only")) {
 			test_staging();

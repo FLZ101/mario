@@ -3448,7 +3448,7 @@ static void client_message(void *context, const gui_protocol_header *header,
 		} else {
 			client->capabilities = get_u32(bytes) &
 				(GUI_PROTOCOL_CAP_SURFACE_PATCH | GUI_PROTOCOL_CAP_WINDOW_OPACITY |
-				 GUI_PROTOCOL_CAP_BUTTON_CHANGES);
+				 GUI_PROTOCOL_CAP_BUTTON_CHANGES | GUI_PROTOCOL_CAP_TEXT_COMMIT);
 			put_u32(capabilities, client->capabilities);
 			if (client_enqueue(client, GUI_PROTOCOL_CAPABILITIES_REPLY, capabilities, sizeof(capabilities)) < 0)
 				client->hello = -1;

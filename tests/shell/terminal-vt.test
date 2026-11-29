@@ -1,5 +1,6 @@
 RUN: /usr/bin/test/terminal-vt.exe
 CHECK: terminal-vt: config defaults, validation, themes and font geometry pass
+CHECK: terminal-vt: UTF-8 text commits are atomic and queued exactly
 CHECK: terminal-vt: configured fonts and colors preserve incremental rendering and cursor shapes
 CHECK: terminal-vt: blank cells use default colors and erases preserve the active background
 CHECK: terminal-vt: basic controls ok

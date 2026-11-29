@@ -50,6 +50,53 @@ static void test_hello(void)
 	assert(buffer[GUI_PROTOCOL_HEADER_SIZE] == GUI_PROTOCOL_VERSION_MAJOR);
 }
 
+static void test_text_commit(void)
+{
+	static const uint8_t chinese[] = "你好，世界";
+	static const uint8_t empty[] = "";
+	static const uint8_t control[] = { 'a', '\n' };
+	static const uint8_t nul[] = { 'a', 0, 'b' };
+	static const uint8_t malformed[] = { 0xe4, 0x28, 0xa0 };
+	static const uint8_t overlong[] = { 0xc0, 0xaf };
+	static const uint8_t surrogate[] = { 0xed, 0xa0, 0x80 };
+	uint8_t buffer[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) +
+		GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES];
+	gui_protocol_header header;
+	gui_protocol_text_commit decoded = { 0 };
+
+	assert(gui_protocol_text_valid(chinese, sizeof(chinese) - 1));
+	assert(!gui_protocol_text_valid(empty, 0));
+	assert(!gui_protocol_text_valid(control, sizeof(control)));
+	assert(!gui_protocol_text_valid(nul, sizeof(nul)));
+	assert(!gui_protocol_text_valid(malformed, sizeof(malformed)));
+	assert(!gui_protocol_text_valid(overlong, sizeof(overlong)));
+	assert(!gui_protocol_text_valid(surrogate, sizeof(surrogate)));
+	assert(!gui_protocol_text_valid(chinese,
+		GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES + 1));
+	assert(gui_protocol_encode_text_commit(buffer, sizeof(buffer), 42,
+		chinese, sizeof(chinese) - 1) == 0);
+	assert(gui_protocol_decode_header(buffer, sizeof(buffer), &header) == 0);
+	assert(header.type == GUI_PROTOCOL_TEXT_COMMIT);
+	assert(gui_protocol_decode_text_commit(buffer, header.length, &decoded) == 0);
+	assert(decoded.window_id == 42 && decoded.text_bytes == sizeof(chinese) - 1);
+	assert(!memcmp(decoded.text, chinese, decoded.text_bytes));
+	assert(gui_protocol_encode_text_commit(buffer, sizeof(buffer), 0,
+		chinese, sizeof(chinese) - 1) == -1);
+	assert(gui_protocol_encode_text_commit(buffer, sizeof(buffer), 42,
+		empty, 0) == -1);
+	assert(gui_protocol_encode_text_commit(buffer, sizeof(buffer), 42,
+		malformed, sizeof(malformed)) == -1);
+	assert(gui_protocol_encode_text_commit(buffer,
+		GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) +
+		sizeof(chinese) - 2, 42,
+		chinese, sizeof(chinese) - 1) == -1);
+	buffer[GUI_PROTOCOL_HEADER_SIZE + 6] = 1;
+	assert(gui_protocol_decode_text_commit(buffer, header.length, &decoded) == -1);
+	buffer[GUI_PROTOCOL_HEADER_SIZE + 6] = 0;
+	buffer[header.length - 1] = '\n';
+	assert(gui_protocol_decode_text_commit(buffer, header.length, &decoded) == -1);
+}
+
 static void test_endpoint_roles_are_server_assigned(void)
 {
 	gui_protocol_endpoint_role role = GUI_PROTOCOL_ENDPOINT_SHELL;
@@ -264,6 +311,7 @@ int main(void)
 {
 	test_header();
 	test_hello();
+	test_text_commit();
 	test_patch_wire_contract();
 	test_endpoint_roles_are_server_assigned();
 	test_fragmented_input();
@@ -276,5 +324,6 @@ int main(void)
 	puts("gui-protocol: input ok");
 	puts("gui-protocol: output ok");
 	puts("gui-protocol: negotiated patch wire layouts preserve v1.0 payloads");
+	puts("gui-protocol: bounded UTF-8 text commits ok");
 	return 0;
 }

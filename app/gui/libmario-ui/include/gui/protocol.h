@@ -10,12 +10,14 @@
 #define GUI_PROTOCOL_CAP_SURFACE_PATCH 0x00000001U
 #define GUI_PROTOCOL_CAP_WINDOW_OPACITY 0x00000002U
 #define GUI_PROTOCOL_CAP_BUTTON_CHANGES 0x00000004U
+#define GUI_PROTOCOL_CAP_TEXT_COMMIT 0x00000008U
 #define GUI_PROTOCOL_HEADER_SIZE 8U
 #define GUI_PROTOCOL_MIN_MESSAGE_SIZE GUI_PROTOCOL_HEADER_SIZE
 #define GUI_PROTOCOL_MAX_MESSAGE_SIZE 65536U
 #define GUI_PROTOCOL_OUTPUT_LIMIT 65536U
 #define GUI_PROTOCOL_MAX_TITLE_BYTES 256U
 #define GUI_PROTOCOL_MAX_PATH_BYTES 1024U
+#define GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES 1024U
 
 typedef enum {
 	GUI_PROTOCOL_ENDPOINT_ORDINARY,
@@ -62,6 +64,7 @@ typedef enum {
 	GUI_PROTOCOL_WINDOW_STATE_REQUEST,
 	GUI_PROTOCOL_WINDOW_OPACITY,
 	GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
+	GUI_PROTOCOL_TEXT_COMMIT,
 } gui_protocol_type;
 
 typedef enum {
@@ -269,6 +272,12 @@ typedef struct __attribute__((packed)) {
 	int32_t status_le;
 } gui_protocol_wire_app_exit;
 
+typedef struct __attribute__((packed)) {
+	uint32_t window_id_le;
+	uint16_t text_bytes_le;
+	uint16_t reserved_le;
+} gui_protocol_wire_text_commit;
+
 typedef struct {
 	uint32_t length;
 	gui_protocol_type type;
@@ -278,6 +287,12 @@ typedef struct {
 	uint16_t major;
 	uint16_t minor;
 } gui_protocol_hello;
+
+typedef struct {
+	uint32_t window_id;
+	const uint8_t *text;
+	size_t text_bytes;
+} gui_protocol_text_commit;
 
 typedef struct gui_protocol_input gui_protocol_input;
 typedef struct gui_protocol_output gui_protocol_output;
@@ -320,6 +335,8 @@ GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_shell_work_area) == 16,
 	       "GUI protocol shell work area size");
 GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_window_state_request) == 12,
 	       "GUI protocol window state request size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_text_commit) == 8,
+	       "GUI protocol text commit header size");
 
 #undef GUI_PROTOCOL_ASSERT
 
@@ -332,6 +349,12 @@ int gui_protocol_encode_hello(void *buffer, size_t buffer_bytes,
 			      const gui_protocol_hello *hello);
 int gui_protocol_decode_hello(const void *buffer, size_t buffer_bytes,
 			      gui_protocol_hello *hello);
+int gui_protocol_text_valid(const void *text, size_t text_bytes);
+int gui_protocol_encode_text_commit(void *buffer, size_t buffer_bytes,
+				    uint32_t window_id, const void *text,
+				    size_t text_bytes);
+int gui_protocol_decode_text_commit(const void *buffer, size_t buffer_bytes,
+				    gui_protocol_text_commit *commit);
 gui_protocol_input *gui_protocol_input_create(void);
 void gui_protocol_input_destroy(gui_protocol_input *input);
 int gui_protocol_input_append(gui_protocol_input *input, const void *bytes,
