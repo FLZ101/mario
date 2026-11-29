@@ -41,10 +41,11 @@ def send_text(
     chunk_size: int = DEFAULT_CHUNK_SIZE,
     delay: float = DEFAULT_CHUNK_DELAY,
 ) -> None:
-    """Send ``text`` in small chunks so the guest UART/TTY can drain."""
+    """Send UTF-8 text in small chunks so the guest UART/TTY can drain."""
 
-    for offset in range(0, len(text), chunk_size):
-        child.send(text[offset : offset + chunk_size])
+    transport_text = text.encode("utf-8").decode("latin-1")
+    for offset in range(0, len(transport_text), chunk_size):
+        child.send(transport_text[offset : offset + chunk_size])
         if delay:
             time.sleep(delay)
 

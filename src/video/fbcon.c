@@ -363,10 +363,13 @@ static void FBCON_PRESENTER_UNUSED fbcon_thread(void *arg)
 		fbcon_full_repaint = 0;
 		RELEASE_LOCK(&fbcon_lock);
 		irq_restore();
-		if (graphics)
-			fbcon_clear_graphics();
-		else
+		if (graphics) {
+			/* A routine TTY refresh must not erase active graphics scanout. */
+			if (full)
+				fbcon_clear_graphics();
+		} else {
 			fbcon_paint(full);
+		}
 		fbdev_console_state_changed(graphics);
 	}
 }

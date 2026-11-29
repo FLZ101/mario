@@ -343,7 +343,7 @@ a GUI widget, does not depend on `/dev/fb0` file operations, and is available
 before any userspace process starts.
 
 - The checked-in font table is a 256-glyph, 18x32 grayscale CP437 bitmap
-  supersampled from the bundled DejaVu Sans Mono source by
+  supersampled from the bundled DejaVu Sans Mono Nerd Font source by
   `util/gen_cp437_font.py`, with the source version and license recorded
   beside the generated file. The generator stores the extra two source columns
   needed by the 80x25 VGA-compatible canvas and repeats the final glyph columns

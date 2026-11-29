@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <memory>
+#include <string>
 
 static uint32_t pixel(const Fl_RGB_Image &image, int x, int y)
 {
@@ -92,11 +93,61 @@ static bool text_placement()
 	return ink > 0 && check(*image, 2, 10, 0) && check(*image, 23, 10, 0);
 }
 
-int main()
+static bool color_emoji()
 {
+	Fl_Image_Surface surface(32, 24);
+	Fl_Surface_Device::push_current(&surface);
+	fl_color(0, 0, 0);
+	fl_rectf(0, 0, 32, 24);
+	fl_color(255, 255, 255);
+	fl_font(FL_COURIER, 16);
+	fl_draw("😀", 2, 18);
+	Fl_Surface_Device::pop_current();
+	std::unique_ptr<Fl_RGB_Image> image(surface.image());
+	if (!image)
+		return false;
+	for (int row = 0; row < image->data_h(); ++row)
+		for (int column = 0; column < image->data_w(); ++column) {
+			const auto color = pixel(*image, column, row);
+			const auto red = (color >> 16) & 255;
+			const auto green = (color >> 8) & 255;
+			const auto blue = color & 255;
+
+			if (red != green || green != blue)
+				return true;
+		}
+	return false;
+}
+
+static bool desktop_font_config()
+{
+	Fl_Image_Surface surface(80, 40);
+	Fl_Surface_Device::push_current(&surface);
+	fl_font(FL_COURIER, 16);
+	const int advance = static_cast<int>(fl_width("M"));
+	const int pair_width = static_cast<int>(fl_width("MM"));
+	const int height = fl_height();
+	Fl_Surface_Device::pop_current();
+	if (advance <= 10 || pair_width != 2 * advance || height < 20) {
+		std::printf("fltk-render: desktop config metrics %d, %d, %d\n",
+			    advance, pair_width, height);
+		return false;
+	}
+	return true;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 2 && std::string(argv[1]) == "--desktop-config") {
+		if (!desktop_font_config())
+			return 1;
+		std::puts("fltk-render: desktop font config applied");
+		return 0;
+	}
 	Fl_Image_Surface oversized(65536, 65536);
-	if (oversized.offscreen() || oversized.image() || !shapes_and_images() || !text_placement())
+	if (oversized.offscreen() || oversized.image() || !shapes_and_images() ||
+	    !text_placement() || !color_emoji())
 		return 1;
-	std::puts("fltk-render: clipping, ARGB, paths and font advances ok");
+	std::puts("fltk-render: clipping, ARGB, paths, font advances and color emoji ok");
 	return 0;
 }

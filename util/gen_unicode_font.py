@@ -12,7 +12,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent.parent
-FONT_PATH = ROOT / "app/gui/libmario-ui/assets/fonts/DejaVuSansMono.ttf"
+FONT_PATH = (
+    ROOT / "app/gui/libmario-ui/assets/fonts/DejaVuSansMNerdFontMono-Regular.ttf"
+)
 OUTPUT_PATH = ROOT / "src/video/font_unicode_18x32_gray.inc"
 FONT_SIZE = 26
 BASE_WIDTH = 16
@@ -53,8 +55,8 @@ def main() -> None:
     font = ImageFont.truetype(FONT_PATH, FONT_SIZE)
     lines = [
         "/*",
-        " * 18x32 grayscale Unicode bitmap generated from DejaVu Sans Mono 2.37.",
-        " * Source: app/gui/libmario-ui/assets/fonts/DejaVuSansMono.ttf.",
+        " * 18x32 grayscale Unicode bitmap generated from DejaVu Sans Mono Nerd Font 3.5.1.",
+        " * Source: app/gui/libmario-ui/assets/fonts/DejaVuSansMNerdFontMono-Regular.ttf.",
         " * Generator: util/gen_unicode_font.py (26 px, 256 levels).",
         " * License: Bitstream Vera / DejaVu Fonts license; see assets/fonts/LICENSE-DejaVu.txt.",
         " *",

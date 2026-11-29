@@ -8,10 +8,15 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <gui/font.h>
+
 #include "config.h"
 
 const terminal_config terminal_config_default = {
-	.font_size = 14, .padding = 0, .opacity = 100,
+	.font_size = 14, .color_emoji = 1, .font_ligatures = 0,
+	.line_height = 0, .line_wrap = 1,
+	.padding = 0, .opacity = 100,
+	.font_path = TERMINAL_CONFIG_DEFAULT_FONT_PATH,
 	.foreground = 0x00f8fafc, .background = 0x00111827, .cursor = 0x00f8fafc,
 	.palette = {
 		0x00111827, 0x00ef4444, 0x0022c55e, 0x00eab308,
@@ -51,6 +56,17 @@ static int config_color(const char *value, uint32_t *result)
 	if (*end)
 		return -1;
 	*result = (uint32_t)color;
+	return 0;
+}
+
+static int config_boolean(const char *value, unsigned int *result)
+{
+	if (!strcmp(value, "true") || !strcmp(value, "1"))
+		*result = 1;
+	else if (!strcmp(value, "false") || !strcmp(value, "0"))
+		*result = 0;
+	else
+		return -1;
 	return 0;
 }
 
@@ -102,8 +118,42 @@ static int config_setting(terminal_config *config, const char *key, const char *
 {
 	unsigned int index;
 
+	if (!strcmp(key, "font_family")) {
+		if (!strcmp(value, "Noto Color Emoji") || !strcmp(value, "Noto Emoji") ||
+		    !gui_font_resolve_family_or_fallback(value,
+						       TERMINAL_CONFIG_DEFAULT_FONT_PATH,
+						       config->font_path,
+						       sizeof(config->font_path)))
+			return -1;
+		return 0;
+	}
+	if (!strcmp(key, "font_path")) {
+		if (*value != '/' || strlen(value) >= sizeof(config->font_path))
+			return -1;
+		strcpy(config->font_path, value);
+		return 0;
+	}
+	if (!strcmp(key, "font_fallback")) {
+		char *path;
+
+		if (config->font_fallback_count >= TERMINAL_CONFIG_FONT_FALLBACK_MAX)
+			return -1;
+		path = config->font_fallback_paths[config->font_fallback_count];
+		if (!gui_font_resolve_family(value, path, TERMINAL_CONFIG_FONT_PATH_MAX))
+			return -1;
+		config->font_fallback_count++;
+		return 0;
+	}
 	if (!strcmp(key, "font_size"))
 		return config_number(value, 8, 48, &config->font_size);
+	if (!strcmp(key, "color_emoji"))
+		return config_boolean(value, &config->color_emoji);
+	if (!strcmp(key, "font_ligatures"))
+		return config_boolean(value, &config->font_ligatures);
+	if (!strcmp(key, "line_height"))
+		return config_number(value, 8, 96, &config->line_height);
+	if (!strcmp(key, "line_wrap"))
+		return config_boolean(value, &config->line_wrap);
 	if (!strcmp(key, "padding"))
 		return config_number(value, 0, UINT_MAX, &config->padding);
 	if (!strcmp(key, "opacity"))
@@ -140,7 +190,7 @@ int terminal_config_parse(terminal_config *config, const char *contents, size_t 
 		unsigned int number = 0;
 
 		while (offset < bytes) {
-			char line[256];
+			char line[TERMINAL_CONFIG_FONT_PATH_MAX + 32];
 			const char *newline = memchr(contents + offset, '\n', bytes - offset);
 			size_t length = newline ? (size_t)(newline - contents - offset) : bytes - offset;
 			char *key;

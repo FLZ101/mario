@@ -12,5 +12,6 @@ $(TERMINAL_EXE): terminal/main.c terminal/config.c terminal/config.h terminal/vt
 	$(CC) -o $@ terminal/main.c terminal/config.c terminal/vt.c -I$(ROOT)/../include \
 		-I$(MARIO_UI_DIR)/include \
 		-ggdb $(OPTIMIZE) -fno-omit-frame-pointer \
-		-L$(MARIO_UI_DIR) -L$(FREETYPE_INSTALL_DIR)/lib -static \
-		-lmario-ui -lfreetype
+		-L$(MARIO_UI_DIR) -L$(FREETYPE_INSTALL_DIR)/lib \
+		-L$(LIBPNG_INSTALL_DIR)/lib -L$(ZLIB_INSTALL_DIR)/lib -static \
+		-lmario-ui -lfreetype -lpng16 -lz

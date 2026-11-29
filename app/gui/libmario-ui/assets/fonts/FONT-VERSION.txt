@@ -22,3 +22,36 @@ License and icon attributions: see LICENSE-DejaVuNerdFont.txt and README-DejaVuN
 
 SHA-256:
 9b55ade625f2d3f2a273ed16d9db2d924ad6236222920f9fd1324941cdc3c712  DejaVuSansMNerdFontMono-Regular.ttf
+
+Sarasa Gothic SC 1.0.44
+
+Source archive:
+https://github.com/be5invis/Sarasa-Gothic/releases/download/v1.0.44/SarasaGothicSC-TTF-1.0.44.7z
+Source archive SHA-256: 86c342ca526ec5b9ca8bd6ed95b97afecf2dfd4cf46d812d0067f76a1b6379ea
+
+The bundle includes only SarasaGothicSC-Regular.ttf.
+License: SIL Open Font License 1.1; see LICENSE-Sarasa.txt.
+
+SHA-256:
+9b5be484045c34fa9e606963cc44a2ee6bd57417e5056d5dd5daf074ab02082c  SarasaGothicSC-Regular.ttf
+32c932e0dbae4f6e6386964bbc2d04178707665a05ca65cf636241af13d50a53  LICENSE-Sarasa.txt
+
+Noto Emoji variable font (Google Fonts commit b979dba422e445492b0eb9951ac52ee0b4d648c3)
+
+Source:
+https://github.com/google/fonts/blob/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji/NotoEmoji%5Bwght%5D.ttf
+License: SIL Open Font License 1.1; see LICENSE-NotoEmoji.txt.
+
+SHA-256:
+de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551  NotoEmoji-Regular.ttf
+500bb1ccf43df7bbb522112f9133a52b16e1c35e809632f5d8609b179152de5b  LICENSE-NotoEmoji.txt
+
+Noto Color Emoji 2.057 (Unicode 18.0, September 24, 2026 release)
+
+Source commit: 99701e07d3d1fe1bdbcdb14964547f0fd592966f
+https://github.com/googlefonts/noto-emoji/blob/99701e07d3d1fe1bdbcdb14964547f0fd592966f/2D/fonts/NotoColorEmoji.ttf
+License: SIL Open Font License 1.1; see LICENSE-NotoColorEmoji.txt.
+
+SHA-256:
+15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44  NotoColorEmoji.ttf
+6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2  LICENSE-NotoColorEmoji.txt

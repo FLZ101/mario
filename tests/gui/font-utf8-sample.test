@@ -1,0 +1,13 @@
+GUI-VISUAL-TEST:
+SERIAL: rm -f /tmp/mario-wm.* /tmp/font-utf8-wm.log /tmp/font-utf8-wm.pid /tmp/font-utf8-terminal.log /tmp/font-utf8-terminal.pid; /usr/bin/mario-wm >/tmp/font-utf8-wm.log 2>&1 & echo $! >/tmp/font-utf8-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/font-utf8-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+SERIAL: test -s /root/utf8-sample.txt
+SERIAL: /usr/bin/terminal --command 'cat /root/utf8-sample.txt | head -n 12; sleep 70' >/tmp/font-utf8-terminal.log 2>&1 & echo $! >/tmp/font-utf8-terminal.pid
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/font-utf8-terminal.log && kill -0 "$(cat /tmp/font-utf8-terminal.pid)" 2>/dev/null; do sleep 1; done
+SERIAL: cat /tmp/font-utf8-terminal.log
+SERIAL-CHECK: terminal: window ready
+GUI-WAIT-FRAME:
+GUI-CHECK-SCREEN-RECT: assets/font-utf8-sample.png,0,0,320,156,anywhere
+EXIT:

@@ -4,6 +4,13 @@
 
 #include <gui/text.h>
 
+typedef struct {
+	uint32_t first;
+	uint32_t last;
+} gui_text_codepoint_range;
+
+#include "unicode-text-data.inc"
+
 static int gui_utf8_continuation(unsigned char byte)
 {
 	return (byte & 0xc0) == 0x80;
@@ -85,6 +92,80 @@ int gui_text_next(const char **text, gui_text_glyph *glyph)
 	}
 	glyph->source = GUI_TEXT_GLYPH_FONT;
 	*text += length;
+	return 1;
+}
+
+int gui_text_codepoint_is_emoji_presentation(uint32_t codepoint)
+{
+	size_t first = 0;
+	size_t last = sizeof(gui_text_emoji_presentation_ranges) /
+		sizeof(gui_text_emoji_presentation_ranges[0]);
+
+	while (first < last) {
+		size_t middle = first + (last - first) / 2;
+		const gui_text_codepoint_range *range =
+			&gui_text_emoji_presentation_ranges[middle];
+
+		if (codepoint < range->first)
+			last = middle;
+		else if (codepoint > range->last)
+			first = middle + 1;
+		else
+			return 1;
+	}
+	return 0;
+}
+
+static int gui_text_codepoint_is_east_asian_wide(uint32_t codepoint)
+{
+	size_t first = 0;
+	size_t last = sizeof(gui_text_east_asian_wide_ranges) /
+		sizeof(gui_text_east_asian_wide_ranges[0]);
+
+	while (first < last) {
+		size_t middle = first + (last - first) / 2;
+		const gui_text_codepoint_range *range =
+			&gui_text_east_asian_wide_ranges[middle];
+
+		if (codepoint < range->first)
+			last = middle;
+		else if (codepoint > range->last)
+			first = middle + 1;
+		else
+			return 1;
+	}
+	return 0;
+}
+
+static int gui_text_codepoint_is_supplementary_emoji(uint32_t codepoint)
+{
+	size_t first = 0;
+	size_t last = sizeof(gui_text_supplementary_emoji_ranges) /
+		sizeof(gui_text_supplementary_emoji_ranges[0]);
+
+	while (first < last) {
+		size_t middle = first + (last - first) / 2;
+		const gui_text_codepoint_range *range =
+			&gui_text_supplementary_emoji_ranges[middle];
+
+		if (codepoint < range->first)
+			last = middle;
+		else if (codepoint > range->last)
+			first = middle + 1;
+		else
+			return 1;
+	}
+	return 0;
+}
+
+int gui_text_codepoint_columns(uint32_t codepoint)
+{
+	/* Heart is kept wide for the existing terminal emoji variation behavior. */
+	if (codepoint == 0x2764 ||
+	    gui_text_codepoint_is_east_asian_wide(codepoint) ||
+	    gui_text_codepoint_is_emoji_presentation(codepoint) ||
+	    gui_text_codepoint_is_supplementary_emoji(codepoint))
+		return 2;
 	return 1;
 }
 

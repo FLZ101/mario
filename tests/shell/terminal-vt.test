@@ -8,6 +8,7 @@ CHECK: terminal-vt: CSI ok
 CHECK: terminal-vt: unsupported CSI stays invisible across split reads
 CHECK: terminal-vt: insert and delete lines shift only the scrolling region
 CHECK: terminal-vt: delayed right-margin wrap preserves tmux peers ok
+CHECK: terminal-vt: configured and DEC line wrapping modes pass
 CHECK: terminal-vt: tmux resize cursor, erase and scroll controls ok
 CHECK: terminal-vt: attributes ok
 CHECK: terminal-vt: resize ok

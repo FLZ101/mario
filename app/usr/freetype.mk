@@ -10,8 +10,10 @@ export FREETYPE_INSTALL_DIR
 # The verified archive carries both texts in docs/FTL.TXT and docs/GPLv2.TXT.
 
 .PHONY build:: build-freetype
-build-freetype: src-freetype
-	CC=$(CC) FREETYPE_SRC_DIR=$(FREETYPE_SRC_DIR) ./build-freetype.sh
+build-freetype: src-freetype build-libpng
+	CC=$(CC) FREETYPE_SRC_DIR=$(FREETYPE_SRC_DIR) \
+		LIBPNG_INSTALL_DIR=$(LIBPNG_INSTALL_DIR) \
+		ZLIB_INSTALL_DIR=$(ZLIB_INSTALL_DIR) ./build-freetype.sh
 
 src-freetype: $(FREETYPE_SRC_DIR)/include/freetype/freetype.h
 

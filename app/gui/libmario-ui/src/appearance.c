@@ -9,9 +9,11 @@
 #include <unistd.h>
 
 #include <gui/appearance.h>
+#include <gui/font.h>
 
 const gui_appearance gui_appearance_default = {
 	.font_size = 10,
+	.color_emoji = 1,
 	.wallpaper_path = GUI_APPEARANCE_WALLPAPER_DEFAULT,
 	.colors = { 0x001f2933, 0x00111827, 0x002563eb, 0x00475569,
 		0x00f8fafc, 0x00ef4444, 0x000f172a, 0x00f8fafc },
@@ -57,21 +59,16 @@ static int appearance_scheme(gui_appearance *appearance, const char *name)
 
 static int appearance_font(gui_appearance *appearance, const char *name)
 {
-	static const struct { const char *family; const char *path; } fonts[] = {
-		{ "bitmap", "" },
-		{ "DejaVu Sans", "/usr/share/fonts/DejaVuSans.ttf" },
-		{ "DejaVu Sans Bold", "/usr/share/fonts/DejaVuSans-Bold.ttf" },
-		{ "DejaVu Sans Mono", "/usr/share/fonts/DejaVuSansMono.ttf" },
-		{ "DejaVu Sans Mono Bold", "/usr/share/fonts/DejaVuSansMono-Bold.ttf" },
-	};
-
-	for (size_t index = 0; index < sizeof(fonts) / sizeof(fonts[0]); index++) {
-		if (strcmp(name, fonts[index].family))
-			continue;
-		strcpy(appearance->font_path, fonts[index].path);
+	if (!strcmp(name, "bitmap")) {
+		appearance->font_path[0] = '\0';
 		return 0;
 	}
-	return -1;
+	if (!strcmp(name, "Noto Color Emoji") || !strcmp(name, "Noto Emoji"))
+		return -1;
+	return gui_font_resolve_family_or_fallback(name,
+						   "/usr/share/fonts/DejaVuSans.ttf",
+						   appearance->font_path,
+						   sizeof(appearance->font_path)) ? 0 : -1;
 }
 
 static int appearance_setting(gui_appearance *appearance, const char *key, const char *value)
@@ -83,6 +80,15 @@ static int appearance_setting(gui_appearance *appearance, const char *key, const
 
 	if (!strcmp(key, "font_family"))
 		return appearance_font(appearance, value);
+	if (!strcmp(key, "font_fallback")) {
+		char path[GUI_APPEARANCE_PATH_MAX];
+
+		if (appearance->font_fallback_count >= GUI_APPEARANCE_FONT_FALLBACK_MAX ||
+		    !gui_font_resolve_family(value, path, sizeof(path)))
+			return -1;
+		strcpy(appearance->font_fallback_paths[appearance->font_fallback_count++], path);
+		return 0;
+	}
 	if (!strcmp(key, "font_path")) {
 		if (*value != '/' || strlen(value) >= sizeof(appearance->font_path))
 			return -1;
@@ -103,6 +109,15 @@ static int appearance_setting(gui_appearance *appearance, const char *key, const
 		if (errno || *end || number < 8 || number > 32)
 			return -1;
 		appearance->font_size = (unsigned int)number;
+		return 0;
+	}
+	if (!strcmp(key, "color_emoji")) {
+		if (!strcmp(value, "true") || !strcmp(value, "1"))
+			appearance->color_emoji = 1;
+		else if (!strcmp(value, "false") || !strcmp(value, "0"))
+			appearance->color_emoji = 0;
+		else
+			return -1;
 		return 0;
 	}
 	if (*value != '#' || strlen(value) != 7)

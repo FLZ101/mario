@@ -458,6 +458,10 @@ static void desktop_setup_font(desktop_state *state)
 		state->font = NULL;
 		return;
 	}
+	gui_font_set_color_emoji(state->font, state->appearance.color_emoji);
+	for (unsigned int index = 0; index < state->appearance.font_fallback_count; index++)
+		gui_font_add_fallback(state->font,
+			state->appearance.font_fallback_paths[index]);
 	height = metrics->ascent - metrics->descent + metrics->line_gap;
 	state->button_height = height + 4 > DESKTOP_TASKBAR_BUTTON_HEIGHT ?
 		height + 4 : DESKTOP_TASKBAR_BUTTON_HEIGHT;

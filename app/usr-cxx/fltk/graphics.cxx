@@ -63,6 +63,18 @@ gui_color source_over(gui_color color, gui_color destination, unsigned alpha)
 	return result;
 }
 
+gui_color unpremultiply(gui_color color)
+{
+	const unsigned alpha = color >> 24;
+	if (!alpha)
+		return 0;
+	auto channel = [alpha](unsigned value) {
+		return std::min(255U, (value * 255 + alpha / 2) / alpha);
+	};
+	return (alpha << 24) | (channel((color >> 16) & 255) << 16) |
+	       (channel((color >> 8) & 255) << 8) | channel(color & 255);
+}
+
 template <typename Visit>
 void text_codepoints(const char *text, int count, Visit visit)
 {
@@ -434,6 +446,8 @@ gui_font *Graphics_Driver::font_for_size()
 {
 	static std::array<Font_Entry, 12> entries;
 	static size_t victim = 0;
+	static gui_appearance appearance;
+	static bool appearance_loaded;
 	static const char *const paths[] = {
 		"/usr/share/fonts/DejaVuSans.ttf",
 		"/usr/share/fonts/DejaVuSans-Bold.ttf",
@@ -445,12 +459,22 @@ gui_font *Graphics_Driver::font_for_size()
 	const bool bold = (font_ >= 0 && font_ <= FL_TIMES_BOLD_ITALIC && (font_ & 1)) ||
 			  font_ == FL_SCREEN_BOLD;
 	const int family = 2 * mono + bold;
-	const int size = std::clamp(size_ > 0 ? int(size_) : 14, 1, 128);
+	if (!appearance_loaded) {
+		gui_appearance_load(&appearance);
+		appearance_loaded = true;
+	}
+	const bool configured_font = appearance.font_path[0] != '\0';
+	const int size = std::clamp(configured_font ? int(appearance.font_size) :
+		(size_ > 0 ? int(size_) : 14), 1, 128);
 	for (auto &entry : entries)
 		if (entry.family == family && entry.size == size)
 			return entry.font.get();
 	auto &entry = entries[victim++ % entries.size()];
-	entry.font.reset(gui_font_load(paths[family], size));
+	entry.font.reset(gui_font_load_style(configured_font ? appearance.font_path :
+		paths[family], size, bold));
+	if (entry.font)
+		for (unsigned int index = 0; index < appearance.font_fallback_count; index++)
+			gui_font_add_fallback(entry.font.get(), appearance.font_fallback_paths[index]);
 	entry.family = family;
 	entry.size = size;
 	return entry.font.get();
@@ -506,7 +530,12 @@ void Graphics_Driver::draw(const char *text, int count, int x, int y)
 				for (int column = area.x; column < right(area); ++column) {
 					const auto offset = (int64_t(row) - baseline + glyph.y_offset) *
 						glyph.stride + column - cursor - glyph.x_offset;
-					blend(column, row, color, glyph.alpha[offset], clip);
+					if (glyph.color) {
+						const auto pixel = glyph.color[offset];
+						blend(column, row, unpremultiply(pixel), pixel >> 24, clip);
+					} else {
+						blend(column, row, color, glyph.alpha[offset], clip);
+					}
 				}
 			cursor += glyph.advance;
 		} else {

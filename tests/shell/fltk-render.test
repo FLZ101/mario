@@ -1,4 +1,7 @@
 TIMEOUT: 10
 RUN: /usr/bin/test/fltk-render.exe; printf 'fltk-render exit: %s\n' "$?"
-CHECK: fltk-render: clipping, ARGB, paths and font advances ok
+CHECK: fltk-render: clipping, ARGB, paths, font advances and color emoji ok
 CHECK: fltk-render exit: 0
+RUN: printf 'font_family=DejaVu Sans Mono Nerd\nfont_size=24\nfont_fallback=Sarasa Gothic SC\n' >/tmp/fltk-desktop-font.conf; MARIO_DESKTOP_CONFIG=/tmp/fltk-desktop-font.conf /usr/bin/test/fltk-render.exe --desktop-config; printf 'configured FLTK exit: %s\n' "$?"
+CHECK: fltk-render: desktop font config applied
+CHECK: configured FLTK exit: 0

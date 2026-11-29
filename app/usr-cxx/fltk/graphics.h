@@ -7,6 +7,7 @@
 #include <vector>
 
 extern "C" {
+#include <gui/appearance.h>
 #include <gui/font.h>
 #include <gui/surface.h>
 }

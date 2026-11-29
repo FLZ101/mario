@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #define TERMINAL_VT_CSI_PARAMETERS 16U
+#define TERMINAL_VT_CELL_SEQUENCE_MAX 16U
+#define TERMINAL_VT_CELL_TEXT_BYTES (4U * (TERMINAL_VT_CELL_SEQUENCE_MAX + 2U) + 1U)
 #define TERMINAL_VT_TITLE_BYTES 256U
 #define TERMINAL_VT_RESPONSE_BYTES 512U
 #define TERMINAL_VT_COLOR_DEFAULT UINT32_MAX
@@ -13,6 +15,9 @@
 #define TERMINAL_VT_ATTRIBUTE_BOLD 0x01U
 #define TERMINAL_VT_ATTRIBUTE_UNDERLINE 0x02U
 #define TERMINAL_VT_ATTRIBUTE_INVERSE 0x04U
+#define TERMINAL_VT_CELL_WIDE_TRAIL 0x01U
+/* Stored in the final cell so row moves preserve the soft-wrap boundary. */
+#define TERMINAL_VT_CELL_SOFT_WRAP 0x02U
 
 typedef enum {
 	TERMINAL_VT_CURSOR_BLOCK,
@@ -22,9 +27,13 @@ typedef enum {
 
 typedef struct {
 	uint32_t codepoint;
+	uint32_t variation_selector;
+	uint32_t sequence[TERMINAL_VT_CELL_SEQUENCE_MAX];
 	uint32_t foreground;
 	uint32_t background;
+	uint8_t sequence_length;
 	uint8_t attributes;
+	uint8_t flags;
 } terminal_vt_cell;
 
 typedef struct {
@@ -40,6 +49,8 @@ typedef struct {
 	uint32_t view_offset;
 	uint32_t cursor_row;
 	uint32_t cursor_column;
+	uint32_t last_printed_row;
+	uint32_t last_printed_column;
 	uint32_t saved_cursor_row;
 	uint32_t saved_cursor_column;
 	uint32_t primary_cursor_row;
@@ -85,9 +96,13 @@ typedef struct {
 	uint8_t cursor_visible;
 	terminal_vt_cursor_shape cursor_shape;
 	uint8_t cursor_blink;
+	uint8_t line_wrap_enabled;
+	uint8_t line_wrap_default;
 	uint8_t wrap_pending;
 	uint8_t saved_wrap_pending;
 	uint8_t primary_wrap_pending;
+	uint8_t last_printed_valid;
+	uint8_t join_pending;
 	uint8_t tab_stops[256];
 	uint8_t title[TERMINAL_VT_TITLE_BYTES];
 	uint8_t osc_title[TERMINAL_VT_TITLE_BYTES];

@@ -2,9 +2,13 @@
 
 These source assets are copied into the shared ramdisk image.
 
-- `fonts/`: bundled DejaVu fonts for the desktop and DejaVu Sans Mono Nerd Font
-  for the terminal, including the Braille glyphs used by `btop` graphs.
-- The ramdisk build copies the fonts and Nerd Font notices to `/usr/share/fonts/`.
+- `fonts/`: DejaVu Sans and DejaVu Sans Mono faces for desktop text,
+  DejaVu Sans Mono Nerd Font for terminal icons, Sarasa Gothic SC for CJK
+  fallback, color Noto Emoji for emoji fallback, and monochrome Noto Emoji as
+  a secondary fallback.
+- The ramdisk build copies the fonts and their license notices to
+  `/usr/share/fonts/`.
 
-The version, source archive, license, and SHA-256 checksums are recorded in
-`fonts/FONT-VERSION.txt`.
+The upstream versions, source URLs, licenses, and SHA-256 checksums are recorded
+in `fonts/FONT-VERSION.txt`. Font fallback is per Unicode codepoint; shaping
+multi-codepoint emoji sequences is not provided.

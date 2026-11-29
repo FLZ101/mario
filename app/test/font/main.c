@@ -4,7 +4,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#define FONT_PATH "/usr/share/fonts/DejaVuSansMono.ttf"
+#define FONT_PATH "/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"
 
 int main(void)
 {

@@ -33,29 +33,52 @@ the GTK filesystem overlay without changing the standard image or test defaults.
 
 ## Fonts
 
-`font_family` accepts the bundled `DejaVu Sans`, `DejaVu Sans Bold`,
-`DejaVu Sans Mono`, and `DejaVu Sans Mono Bold` families. `font_size` is a pixel
-height from 8 through 32. Specifying a size without a family selects DejaVu Sans.
-For another installed font, use an absolute guest path:
+`font_family` accepts `DejaVu Sans`, `DejaVu Sans Bold`, `DejaVu Sans Mono`,
+`DejaVu Sans Mono Bold`, `DejaVu Sans Mono Nerd`, and `Sarasa Gothic SC`.
+`font_size` is a pixel height from 8 through 32. Specifying a size without a
+family selects DejaVu Sans. Repeat `font_fallback` to choose up to five extra
+families, tried in order before the built-in Noto Color Emoji, Noto Emoji, and
+Sarasa Gothic SC fallbacks:
+
+```ini
+font_family=DejaVu Sans Mono Nerd
+font_fallback=Sarasa Gothic SC
+font_fallback=Noto Color Emoji
+font_size=16
+color_emoji=true
+```
+
+`color_emoji=true` (the default) prefers Noto Color Emoji for default-emoji
+characters; `false` prefers Noto Emoji's monochrome glyphs. An explicit VS16
+still requests color, and an explicitly selected Noto emoji primary font
+remains authoritative. Width and emoji-presentation properties come from
+generated Unicode 18.0.0 tables; the tables can be regenerated with
+`python3 util/gen_unicode_text_data.py`. The
+bundled fallbacks provide Chinese and emoji; multi-codepoint emoji sequences
+are not shaped. For another installed primary font, use an absolute guest path:
 
 ```ini
 font_path=/root/fonts/MyFont.ttf
 font_size=18
 ```
 
-The last valid `font_family` or `font_path` setting selects the font. These
-settings affect the launcher, menu, taskbar labels, and clock. Panel height,
-button sizes, reserved clock space, menu width, hit testing, and the WM work
-area follow font metrics. Text is clipped to its button and rendered into a
-reusable antialiased cache, not rasterized for each screen pixel.
+The last valid `font_family` or `font_path` setting selects the primary font.
+These settings affect the launcher, menu, taskbar labels, and clock. FLTK
+applications, including the system monitor and file manager, also read this
+desktop font configuration; they use their existing FLTK font when the desktop
+selects `bitmap`. Terminal fonts are configured separately in `terminal.conf`.
+Panel height, button sizes, reserved clock space, menu width, hit testing, and
+the WM work area follow desktop font metrics. Text is clipped to its button
+and rendered into a reusable antialiased cache, not rasterized for each screen
+pixel.
 
 With neither font setting, the original fixed 10-pixel bitmap font and layout
 remain unchanged. `font_family=bitmap` explicitly selects that legacy font;
 its size is fixed, so `font_size` does not scale it. A missing or invalid font
 falls back to the bitmap font without preventing GUI startup.
 
-These settings do not change terminal or application fonts. Window decorations
-use the configured colors but retain their existing geometry and icon rendering.
+Window decorations use the configured colors but retain their existing geometry
+and icon rendering.
 
 ## Colors
 

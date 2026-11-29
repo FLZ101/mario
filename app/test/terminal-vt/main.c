@@ -149,6 +149,127 @@ static void test_cases(void)
 	}
 }
 
+static void test_wide_characters(void)
+{
+	terminal_vt_cell cells[10];
+	terminal_vt_cell alternate_cells[10];
+	terminal_vt terminal;
+	static const uint8_t sample[] = "A中B";
+	static const uint8_t heart_emoji[] = "❤️X";
+	static const uint8_t coffee_emoji[] = "☕X";
+	static const uint8_t joined_after_cursor_move[] = "🐈‍\033[1;3H⬛\033[1;5HX";
+	static const uint8_t overwrite_trail[] = "\033[1;2HZ";
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, sample, sizeof(sample) - 1);
+	assert(cells[0].codepoint == 'A');
+	assert(cells[1].codepoint == 0x4e2d);
+	assert(cells[2].codepoint == 0);
+	assert(cells[2].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[3].codepoint == 'B');
+	assert(terminal.cursor_column == 4);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"👩‍💻X",
+			 sizeof("👩‍💻X") - 1);
+	assert(cells[0].codepoint == 0x1f469);
+	assert(cells[0].sequence_length == 2);
+	assert(cells[0].sequence[0] == 0x200d &&
+	       cells[0].sequence[1] == 0x1f4bb);
+	assert(cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, joined_after_cursor_move,
+			 sizeof(joined_after_cursor_move) - 1);
+	assert(cells[0].codepoint == 0x1f408);
+	assert(cells[0].sequence_length == 2);
+	assert(cells[0].sequence[0] == 0x200d &&
+	       cells[0].sequence[1] == 0x2b1b);
+	assert(cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[4].codepoint == 'X');
+	assert(terminal.cursor_column == 4 && terminal.wrap_pending);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"🏳️‍🌈X",
+			 sizeof("🏳️‍🌈X") - 1);
+	assert(cells[0].codepoint == 0x1f3f3);
+	assert(cells[0].variation_selector == 0xfe0f);
+	assert(cells[0].sequence_length == 2);
+	assert(cells[0].sequence[0] == 0x200d &&
+	       cells[0].sequence[1] == 0x1f308);
+	assert(cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"👩‍💻X",
+			 sizeof("👩‍💻X") - 1);
+	assert(cells[0].codepoint == 0x1f469);
+	assert(cells[0].sequence_length == 2);
+	assert(cells[0].sequence[0] == 0x200d &&
+	       cells[0].sequence[1] == 0x1f4bb);
+	assert(cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"🏳️‍🌈X",
+			 sizeof("🏳️‍🌈X") - 1);
+	assert(cells[0].codepoint == 0x1f3f3);
+	assert(cells[0].variation_selector == 0xfe0f);
+	assert(cells[0].sequence_length == 2);
+	assert(cells[0].sequence[0] == 0x200d &&
+	       cells[0].sequence[1] == 0x1f308);
+	assert(cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, heart_emoji, sizeof(heart_emoji) - 1);
+	assert(cells[0].codepoint == 0x2764);
+	assert(cells[0].variation_selector == 0xfe0f);
+	assert(cells[1].codepoint == 0 &&
+	       (cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL));
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, coffee_emoji, sizeof(coffee_emoji) - 1);
+	assert(cells[0].codepoint == 0x2615);
+	assert(cells[1].codepoint == 0 &&
+	       (cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL));
+	assert(cells[2].codepoint == 'X');
+	assert(terminal.cursor_column == 3);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"中", sizeof("中") - 1);
+	terminal_vt_feed(&terminal, overwrite_trail, sizeof(overwrite_trail) - 1);
+	assert(cells[0].codepoint == 0 && cells[0].flags == 0);
+	assert(cells[1].codepoint == 'Z');
+	assert(cells[1].flags == 0);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 3) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"AB中", sizeof("AB中") - 1);
+	assert(cells[3].codepoint == 0x4e2d);
+	assert(cells[4].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(terminal.cursor_row == 1 && terminal.cursor_column == 2);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 3) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"AB❤️X", sizeof("AB❤️X") - 1);
+	assert(cells[3].codepoint == 0x2764);
+	assert(cells[3].variation_selector == 0xfe0f);
+	assert(cells[4].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+	assert(cells[5].codepoint == 'X');
+	assert(terminal.cursor_row == 1 && terminal.cursor_column == 2);
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 5) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"A\033[1;1H️",
+		sizeof("A\033[1;1H️") - 1);
+	assert(cells[0].variation_selector == 0);
+}
+
 static void test_csi_cursor(void)
 {
 	typedef struct {
@@ -402,6 +523,34 @@ static void test_delayed_wrap(void)
 	puts("terminal-vt: delayed right-margin wrap preserves tmux peers ok");
 }
 
+static void test_line_wrap_mode(void)
+{
+	static const uint8_t disable[] = "\033[?7l";
+	static const uint8_t enable[] = "\033[?7h";
+	static const uint8_t text[] = "abcd";
+	terminal_vt_cell cells[6];
+	terminal_vt_cell alternate_cells[6];
+	terminal_vt terminal;
+
+	assert(terminal_vt_init(&terminal, cells, alternate_cells, 2, 3) == 0);
+	assert(terminal.line_wrap_enabled && terminal.line_wrap_default);
+	terminal_vt_feed(&terminal, disable, sizeof(disable) - 1);
+	terminal_vt_feed(&terminal, text, sizeof(text) - 1);
+	assert(cells[0].codepoint == 'a' && cells[1].codepoint == 'b');
+	assert(cells[2].codepoint == 'd' && cells[3].codepoint == 0);
+	assert(!terminal.wrap_pending && terminal.cursor_row == 0 && terminal.cursor_column == 2);
+	terminal_vt_feed(&terminal, (const uint8_t *)"\033c", 2);
+	terminal_vt_feed(&terminal, enable, sizeof(enable) - 1);
+	terminal_vt_feed(&terminal, text, sizeof(text) - 1);
+	assert(cells[0].codepoint == 'a' && cells[1].codepoint == 'b' && cells[2].codepoint == 'c');
+	assert(cells[3].codepoint == 'd' && terminal.cursor_row == 1 && terminal.cursor_column == 1);
+	terminal.line_wrap_default = 0;
+	terminal_vt_feed(&terminal, enable, sizeof(enable) - 1);
+	terminal_vt_feed(&terminal, (const uint8_t *)"\033c", 2);
+	assert(!terminal.line_wrap_enabled);
+	puts("terminal-vt: configured and DEC line wrapping modes pass");
+}
+
 static void test_tmux_resize_controls(void)
 {
 	static const uint8_t cursor_prefix[] = "\x1b[";
@@ -589,6 +738,76 @@ static void test_primary_reflow(void)
 	       resized_cells[3].codepoint == 0);
 	assert(resized_cells[4].codepoint == 0 &&
 	       resized_cells[5].codepoint == 0);
+}
+
+static void test_resize_round_trip_preserves_wrapped_text(void)
+{
+	terminal_vt_cell source_cells[8];
+	terminal_vt_cell source_alternate_cells[8];
+	terminal_vt_cell narrow_cells[9];
+	terminal_vt_cell narrow_alternate_cells[9];
+	terminal_vt_cell wide_cells[8];
+	terminal_vt_cell wide_alternate_cells[8];
+	terminal_vt_cell source_scrollback[32];
+	terminal_vt_cell narrow_scrollback[24];
+	terminal_vt_cell wide_scrollback[32];
+	terminal_vt terminal;
+
+	assert(terminal_vt_init(&terminal, source_cells,
+		source_alternate_cells, 2, 4) == 0);
+	assert(terminal_vt_set_scrollback(&terminal, source_scrollback, 8) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"abcdefgh",
+		sizeof("abcdefgh") - 1);
+	assert(source_cells[3].flags & TERMINAL_VT_CELL_SOFT_WRAP);
+	assert(terminal_vt_resize(&terminal, narrow_cells, narrow_alternate_cells,
+		narrow_scrollback, 8, 3, 3) == 0);
+	assert(narrow_cells[0].codepoint == 'a' && narrow_cells[2].codepoint == 'c');
+	assert(narrow_cells[3].codepoint == 'd' && narrow_cells[5].codepoint == 'f');
+	assert(narrow_cells[6].codepoint == 'g' && narrow_cells[7].codepoint == 'h');
+	assert(narrow_cells[2].flags & TERMINAL_VT_CELL_SOFT_WRAP);
+	assert(narrow_cells[5].flags & TERMINAL_VT_CELL_SOFT_WRAP);
+	assert(terminal.cursor_row == 2 && terminal.cursor_column == 2);
+	assert(!terminal.wrap_pending);
+	assert(terminal_vt_resize(&terminal, wide_cells, wide_alternate_cells,
+		wide_scrollback, 8, 2, 4) == 0);
+	assert(wide_cells[0].codepoint == 'a' && wide_cells[3].codepoint == 'd');
+	assert(wide_cells[4].codepoint == 'e' && wide_cells[7].codepoint == 'h');
+	assert(terminal.cursor_row == 1 && terminal.cursor_column == 3);
+	assert(terminal.wrap_pending);
+}
+
+static void test_resize_reflows_scrollback_without_losing_lines(void)
+{
+	terminal_vt_cell source_cells[8];
+	terminal_vt_cell source_alternate_cells[8];
+	terminal_vt_cell narrow_cells[4];
+	terminal_vt_cell narrow_alternate_cells[4];
+	terminal_vt_cell wide_cells[8];
+	terminal_vt_cell wide_alternate_cells[8];
+	terminal_vt_cell source_scrollback[32];
+	terminal_vt_cell narrow_scrollback[48];
+	terminal_vt_cell wide_scrollback[32];
+	terminal_vt terminal;
+	const terminal_vt_cell *line;
+
+	assert(terminal_vt_init(&terminal, source_cells,
+		source_alternate_cells, 2, 4) == 0);
+	assert(terminal_vt_set_scrollback(&terminal, source_scrollback, 8) == 0);
+	terminal_vt_feed(&terminal, (const uint8_t *)"abcd\r\nefgh\r\nijkl",
+		sizeof("abcd\r\nefgh\r\nijkl") - 1);
+	assert(terminal.scrollback_count == 1);
+	assert(terminal_vt_resize(&terminal, narrow_cells, narrow_alternate_cells,
+		narrow_scrollback, 12, 2, 2) == 0);
+	assert(terminal.scrollback_count == 4);
+	assert(narrow_cells[0].codepoint == 'i' && narrow_cells[1].codepoint == 'j');
+	assert(narrow_cells[2].codepoint == 'k' && narrow_cells[3].codepoint == 'l');
+	assert(terminal_vt_resize(&terminal, wide_cells, wide_alternate_cells,
+		wide_scrollback, 8, 2, 4) == 0);
+	assert(terminal.scrollback_count == 1);
+	line = terminal_vt_scrollback_line(&terminal, 0);
+	assert(line != NULL && line[0].codepoint == 'a' && line[3].codepoint == 'd');
+	assert(wide_cells[0].codepoint == 'e' && wide_cells[3].codepoint == 'h');
+	assert(wide_cells[4].codepoint == 'i' && wide_cells[7].codepoint == 'l');
 }
 
 static void test_scrollback_and_tabs(void)
@@ -845,6 +1064,8 @@ static void assert_renderer_oracle(terminal_state *state)
 			gui_color background = terminal_color(state, cell->background, settings->background);
 			int cell_x = column * cell_width;
 			int cell_y = row * cell_height;
+			uint32_t column_count;
+			gui_font_glyph glyph;
 
 			if (cell->attributes & TERMINAL_VT_ATTRIBUTE_INVERSE) {
 				gui_color color = foreground;
@@ -853,18 +1074,38 @@ static void assert_renderer_oracle(terminal_state *state)
 				background = color;
 			}
 			(void)background;
+			if (terminal_find_ligature(state,
+				state->vt.cells + (size_t)row * state->vt.columns,
+				column, &column_count, &glyph)) {
+				terminal_draw_ligature(state, &content, row, column,
+					column_count, cell, &glyph,
+					state->content.x, state->content.y);
+				column += column_count - 1;
+				continue;
+			}
 			if (cell->codepoint != 0) {
-				char bytes[5] = { 0 };
+				char bytes[TERMINAL_VT_CELL_TEXT_BYTES] = { 0 };
 
-				terminal_encode_utf8(cell->codepoint, bytes);
-				gui_font_draw_text(&content, cell_x, cell_y + baseline, state->font, bytes, foreground);
+				terminal_encode_cell_utf8(cell, bytes);
+				gui_font_draw_text(&content, cell_x, cell_y + baseline,
+					terminal_cell_font(state, cell), bytes, foreground);
 			}
 			if (cell->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE)
 				gui_fill_rect(&content, (gui_rect) { cell_x, cell_y + cell_height - 2,
 					cell_width, 1 }, foreground);
 		}
 	if (terminal_cursor_visible(state)) {
-		gui_rect bounds = { state->vt.cursor_column * cell_width,
+		uint32_t cursor_column = state->vt.cursor_column;
+		const terminal_vt_cell *cell = state->vt.cells +
+			(size_t)state->vt.cursor_row * state->vt.columns + cursor_column;
+		gui_rect bounds;
+
+		if (state->vt.cursor_shape != TERMINAL_VT_CURSOR_BAR && cursor_column != 0 &&
+		    (cell->flags & TERMINAL_VT_CELL_WIDE_TRAIL)) {
+			cursor_column--;
+			cell--;
+		}
+		bounds = (gui_rect) { cursor_column * cell_width,
 			state->vt.cursor_row * cell_height, cell_width, cell_height };
 
 		if (state->vt.cursor_shape == TERMINAL_VT_CURSOR_UNDERLINE) {
@@ -872,19 +1113,33 @@ static void assert_renderer_oracle(terminal_state *state)
 			bounds.h = 2;
 		} else if (state->vt.cursor_shape == TERMINAL_VT_CURSOR_BAR)
 			bounds.w = 2;
+		if (state->vt.cursor_shape != TERMINAL_VT_CURSOR_BAR &&
+		    cursor_column + 1 < state->vt.columns &&
+		    (state->vt.cells[(size_t)state->vt.cursor_row * state->vt.columns +
+		     cursor_column + 1].flags & TERMINAL_VT_CELL_WIDE_TRAIL))
+			bounds.w *= 2;
 		gui_fill_rect(&content, bounds, settings->cursor);
 		if (state->vt.cursor_shape == TERMINAL_VT_CURSOR_BLOCK) {
-			const terminal_vt_cell *cell = state->vt.cells +
-				(size_t)state->vt.cursor_row * state->vt.columns + state->vt.cursor_column;
 			gui_surface cursor = { .width = bounds.w, .height = bounds.h,
 				.stride = content.stride, .pixels = content.pixels +
 					(size_t)bounds.y * content.stride + bounds.x };
+			uint32_t start;
+			uint32_t column_count;
+			gui_font_glyph glyph;
 
-			if (cell->codepoint != 0) {
-				char bytes[5] = { 0 };
+			if (terminal_find_ligature_covering(state,
+				state->vt.cells + (size_t)state->vt.cursor_row * state->vt.columns,
+				cursor_column, &start, &column_count, &glyph)) {
+				gui_font_draw_glyph(&cursor,
+					(int)start * cell_width - bounds.x,
+					(int)state->vt.cursor_row * cell_height - bounds.y + baseline,
+					&glyph, settings->background);
+			} else if (cell->codepoint != 0) {
+				char bytes[TERMINAL_VT_CELL_TEXT_BYTES] = { 0 };
 
-				terminal_encode_utf8(cell->codepoint, bytes);
-				gui_font_draw_text(&cursor, 0, baseline, state->font, bytes, settings->background);
+				terminal_encode_cell_utf8(cell, bytes);
+				gui_font_draw_text(&cursor, 0, baseline,
+					terminal_cell_font(state, cell), bytes, settings->background);
 			}
 			if (cell->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE)
 				gui_fill_rect(&cursor, (gui_rect) { 0, cell_height - 2,
@@ -903,8 +1158,10 @@ static void test_cursor_renderer(void)
 	uint8_t payload[sizeof(gui_protocol_wire_input_event)] = { 0 };
 
 	assert(terminal_resize_grid(&state, 320, 192) == 0);
-	state.font = gui_font_load(TERMINAL_FONT_PATH, TERMINAL_FONT_HEIGHT);
-	assert(state.font != NULL);
+	state.font = gui_font_load(TERMINAL_CONFIG_DEFAULT_FONT_PATH, TERMINAL_FONT_HEIGHT);
+	state.bold_font = gui_font_load_style(TERMINAL_CONFIG_DEFAULT_FONT_PATH,
+		TERMINAL_FONT_HEIGHT, 1);
+	assert(state.font != NULL && state.bold_font != NULL);
 	terminal_vt_feed(&state.vt, (const uint8_t *)"W\033[H", 4);
 	terminal_update_cursor_blink(&state, now);
 	assert(terminal_render(&state) == 0);
@@ -921,6 +1178,55 @@ static void test_cursor_renderer(void)
 				light_pixels += pixel == TERMINAL_CURSOR;
 			}
 		assert(dark_pixels > 0 && light_pixels > 0);
+	}
+	{
+		static const uint8_t wide_character[] = "\033c中\033[1;1H";
+		static const uint8_t trail_column[] = "\033[1;2H";
+		static const uint8_t next_character[] = "\033[1;5H";
+		unsigned int first_cell_cursor_pixels = 0;
+		unsigned int second_cell_cursor_pixels = 0;
+
+		terminal_vt_feed(&state.vt, wide_character, sizeof(wide_character) - 1);
+		terminal_reset_cursor_blink(&state);
+		terminal_update_cursor_blink(&state, now);
+		assert(state.vt.cells[0].codepoint == 0x4e2d);
+		assert(state.vt.cells[1].flags & TERMINAL_VT_CELL_WIDE_TRAIL);
+		assert(terminal_render(&state) == 0);
+		assert_renderer_oracle(&state);
+		for (uint32_t row = 0; row < terminal_cell_height(&state); row++) {
+			for (uint32_t column = 0; column < terminal_cell_width(&state) * 2; column++) {
+				gui_color pixel = state.pixels[(size_t)row * state.width +
+					state.content.x + column] & 0x00ffffffU;
+
+				if (pixel == (TERMINAL_CURSOR & 0x00ffffffU)) {
+					if (column < terminal_cell_width(&state))
+						first_cell_cursor_pixels++;
+					else
+						second_cell_cursor_pixels++;
+				}
+			}
+		}
+		assert(first_cell_cursor_pixels > 0 && second_cell_cursor_pixels > 0);
+		terminal_vt_feed(&state.vt, (const uint8_t *)"\033[4 q", 5);
+		terminal_reset_cursor_blink(&state);
+		terminal_update_cursor_blink(&state, now);
+		assert(terminal_render(&state) == 0);
+		assert(state.render_damage.w == terminal_cell_width(&state) * 2);
+		assert_renderer_oracle(&state);
+		for (uint32_t row = terminal_cell_height(&state) - 2;
+		     row < terminal_cell_height(&state); row++)
+			for (uint32_t column = 0; column < terminal_cell_width(&state) * 2; column++)
+				assert((state.pixels[(size_t)(state.content.y + row) * state.width +
+					state.content.x + column] & 0x00ffffffU) ==
+					(terminal_settings(&state)->cursor & 0x00ffffffU));
+		terminal_vt_feed(&state.vt, trail_column, sizeof(trail_column) - 1);
+		assert(terminal_render(&state) == 0);
+		assert(state.render_damage.x == state.content.x);
+		assert(state.render_damage.w == terminal_cell_width(&state) * 2);
+		assert_renderer_oracle(&state);
+		terminal_vt_feed(&state.vt, next_character, sizeof(next_character) - 1);
+		assert(terminal_render(&state) == 0);
+		assert_renderer_oracle(&state);
 	}
 	for (unsigned int style = 1; style <= 6; style++) {
 		char sequence[16];
@@ -988,6 +1294,7 @@ static void test_cursor_renderer(void)
 	assert(terminal_render(&state) == 0);
 	assert_renderer_oracle(&state);
 	gui_font_destroy(state.font);
+	gui_font_destroy(state.bold_font);
 	free(state.primary_cells);
 	free(state.alternate_cells);
 	free(state.scrollback_cells);
@@ -1001,6 +1308,7 @@ static void test_incremental_renderer(void)
 	static terminal_state state = { .fd = -1, .master = -1, .window_id = 1, .configure_serial = 1 };
 	static const char *sequences[] = {
 		"\033[?25l", "\033[4;8H\033[4;7;38;2;239;68;68mUnicode: \xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80",
+		"\033[1mBold\033[22m regular",
 		"\033[0m\033[2J\033[H", "0123456789\r\nsecond\r\nthird\r\nfourth\r\nfifth\r\nsixth\r\nseventh\r\neighth\r\nninth\r\ntenth\r\n",
 		"\033[2;5r\033[5;1Hscroll\nscroll\nscroll\033[r", "\033[?1049h\033[Halternate",
 		"\033[?1049l\033[?25h\033[2;3H", "\033[2K\033[3;4H\033[48;2;19;83;137m\033[K",
@@ -1014,8 +1322,10 @@ static void test_incremental_renderer(void)
 	gui_color *saved_pixels;
 
 	assert(terminal_resize_grid(&state, 320, 192) == 0);
-	state.font = gui_font_load(TERMINAL_FONT_PATH, TERMINAL_FONT_HEIGHT);
-	assert(state.font != NULL);
+	state.font = gui_font_load(TERMINAL_CONFIG_DEFAULT_FONT_PATH, TERMINAL_FONT_HEIGHT);
+	state.bold_font = gui_font_load_style(TERMINAL_CONFIG_DEFAULT_FONT_PATH,
+		TERMINAL_FONT_HEIGHT, 1);
+	assert(state.font != NULL && state.bold_font != NULL);
 	state.vt.cursor_row = state.vt.cursor_column = 1;
 	assert(terminal_render(&state) == 0);
 	assert(state.rendered_cell_bytes == (size_t)state.vt.rows * state.vt.columns * sizeof(terminal_vt_cell));
@@ -1080,6 +1390,7 @@ static void test_incremental_renderer(void)
 	assert(terminal_render(&state) == 0 && state.render_damage.w == 400 && state.render_damage.h == 256);
 	assert_renderer_oracle(&state);
 	gui_font_destroy(state.font);
+	gui_font_destroy(state.bold_font);
 	free(state.primary_cells);
 	free(state.alternate_cells);
 	free(state.scrollback_cells);
@@ -1093,6 +1404,7 @@ static void test_configured_renderer(void)
 	static const unsigned int sizes[] = { 8, 20, 48 };
 	static const char *sequences[] = {
 		"\033[?25l\033[38;2;1;2;3;48;2;4;5;6mWj",
+		"\033[1mBold\033[22m regular",
 		"\033[4;7m\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80",
 		"\033[0m\033[2J\033[H", "\033[44m\033[2K\033[1X",
 		"\033[?1049hW\033[?1049l", "\033[?25h\033[H\033[2 q",
@@ -1104,6 +1416,8 @@ static void test_configured_renderer(void)
 		struct winsize size;
 
 		state.config.font_size = sizes[size_index];
+		strcpy(state.config.font_path, "/usr/share/fonts/DejaVuSans.ttf");
+		state.config.font_ligatures = 1;
 		state.config.padding = 8;
 		state.config.foreground = 0x00123456;
 		state.config.background = 0x00abcdef;
@@ -1117,6 +1431,10 @@ static void test_configured_renderer(void)
 			assert(terminal_render(&state) == 0);
 			assert_renderer_oracle(&state);
 		}
+		terminal_vt_feed(&state.vt, (const uint8_t *)"\033[?25h\033[Hfi ffi -> =>",
+			strlen("\033[?25h\033[Hfi ffi -> =>"));
+		assert(terminal_render(&state) == 0);
+		assert_renderer_oracle(&state);
 		assert(terminal_resize_grid(&state, 640, 384) == 0);
 		assert(state.vt.columns == 624 / terminal_cell_width(&state));
 		assert(state.vt.rows == 368 / terminal_cell_height(&state));
@@ -1131,6 +1449,7 @@ static void test_configured_renderer(void)
 		assert(terminal_render(&state) == 0);
 		assert_renderer_oracle(&state);
 		gui_font_destroy(state.font);
+		gui_font_destroy(state.bold_font);
 		free(state.primary_cells);
 		free(state.alternate_cells);
 		free(state.scrollback_cells);
@@ -1166,9 +1485,16 @@ static void test_terminal_config(void)
 {
 	static const char settings[] =
 		"# terminal settings\nforeground = #123456\ncolor1=#abcdef\n"
-		"color_scheme=light\nfont_size=20\npadding=16\nopacity=50\ncursor=#010203\n";
+		"color_scheme=light\nfont_size=20\ncolor_emoji=false\nfont_ligatures=true\n"
+		"line_height=28\nline_wrap=false\n"
+		"padding=16\nopacity=50\ncursor=#010203\n";
+	static const char font_settings[] =
+		"font_family=DejaVu Sans Mono Nerd\nfont_fallback=Sarasa Gothic SC\n"
+		"font_fallback=Noto Color Emoji\nfont_size=18\nfont_ligatures=true\n";
 	static const char invalid[] =
 		"font_size=0\nfont_size=49\npadding=-1\npadding=3px\nopacity=-1\nopacity=101\n"
+		"line_height=7\nline_height=97\nline_wrap=maybe\ncolor_emoji=maybe\n"
+		"font_ligatures=maybe\n"
 		"background=#bad\ncolor16=#ffffff\nunknown=1\ncolor_scheme=bad\nopaque=maybe\n";
 	terminal_config config;
 	terminal_state state = { 0 };
@@ -1177,16 +1503,38 @@ static void test_terminal_config(void)
 	char path[] = "/tmp/terminal-config.XXXXXX";
 	int descriptor;
 
-	assert(access("/root/.config/mario/terminal.conf", R_OK) == 0);
-	assert(setenv("MARIO_TERMINAL_CONFIG", "/root/.config/mario/terminal.conf", 1) == 0);
+	assert(setenv("MARIO_TERMINAL_CONFIG", "", 1) == 0);
 	terminal_config_load(&config);
 	assert(!memcmp(&config, &terminal_config_default, sizeof(config)));
 	assert(unsetenv("MARIO_TERMINAL_CONFIG") == 0);
 	assert(terminal_config_parse(&config, "", 0) == 0);
 	assert(!memcmp(&config, &terminal_config_default, sizeof(config)));
 	assert(config.padding == 0);
+	assert(config.line_height == 0 && config.line_wrap == 1);
+	assert(config.color_emoji == 1);
+	assert(config.font_ligatures == 0);
+	assert(!strcmp(config.font_path, TERMINAL_CONFIG_DEFAULT_FONT_PATH));
+	assert(terminal_config_parse(&config, font_settings, sizeof(font_settings) - 1) == 0);
+	assert(config.font_size == 18);
+	assert(config.font_ligatures == 1);
+	assert(!strcmp(config.font_path,
+		"/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"));
+	assert(config.font_fallback_count == 2);
+	assert(!strcmp(config.font_fallback_paths[0],
+		"/usr/share/fonts/SarasaGothicSC-Regular.ttf"));
+	assert(!strcmp(config.font_fallback_paths[1],
+		"/usr/share/fonts/NotoColorEmoji.ttf"));
+	assert(terminal_config_parse(&config, "font_family=not an installed family",
+		sizeof("font_family=not an installed family") - 1) == 0);
+	assert(!strcmp(config.font_path, TERMINAL_CONFIG_DEFAULT_FONT_PATH));
+	assert(terminal_config_parse(&config,
+		"font_family=DejaVu Sans Mono Nerd\nfont_fallback=not an installed family",
+		sizeof("font_family=DejaVu Sans Mono Nerd\nfont_fallback=not an installed family") - 1) == 0);
+	assert(config.font_fallback_count == 0);
 	assert(terminal_config_parse(&config, settings, sizeof(settings) - 1) == 0);
-	assert(config.font_size == 20 && config.opacity == 50);
+	assert(config.font_size == 20 && config.opacity == 50 && config.color_emoji == 0 &&
+		config.font_ligatures == 1);
+	assert(config.line_height == 28 && config.line_wrap == 0);
 	assert(config.padding == 16);
 	assert(config.foreground == 0x00123456 && config.background == 0x00f8fafc);
 	assert(config.cursor == 0x00010203 && config.palette[1] == 0x00abcdef);
@@ -1204,10 +1552,11 @@ static void test_terminal_config(void)
 	assert(state.config.font_size == 20 && state.config.opacity == 50);
 	assert(state.config.padding == 16);
 	assert(terminal_setup_font(&state) == 0);
-	assert(terminal_cell_width(&state) == 13 && terminal_cell_height(&state) == 24);
-	assert(terminal_baseline(&state) == 19);
+	assert(terminal_cell_width(&state) == 13 && terminal_cell_height(&state) == 28);
+	assert(terminal_baseline(&state) == 21);
 	assert(terminal_resize_grid(&state, 320, 192) == 0);
-	assert(state.vt.columns == 22 && state.vt.rows == 6);
+	assert(state.vt.columns == 22 && state.vt.rows == 5);
+	assert(!state.vt.line_wrap_enabled && !state.vt.line_wrap_default);
 	terminal_cell_colors(&state, &state.vt.cells[0], &foreground, &background);
 	assert(foreground == 0x00123456 && background == 0x00f8fafc);
 	assert(terminal_color(&state, 1, 0) == 0x00abcdef);
@@ -1217,6 +1566,7 @@ static void test_terminal_config(void)
 	assert(state.pixels[16 * state.width + 16] == 0x00010203);
 	assert_renderer_oracle(&state);
 	gui_font_destroy(state.font);
+	gui_font_destroy(state.bold_font);
 	free(state.primary_cells);
 	free(state.alternate_cells);
 	free(state.scrollback_cells);
@@ -1241,17 +1591,21 @@ int main(void)
 	test_configured_renderer();
 	test_blank_colors();
 	test_cases();
+	test_wide_characters();
 	test_csi_cursor();
 	test_csi_erase();
 	test_unsupported_csi();
 	test_scroll_region();
 	test_insert_delete_lines();
 	test_delayed_wrap();
+	test_line_wrap_mode();
 	test_tmux_resize_controls();
 	test_attributes_and_saved_cursor();
 	test_alternate_screen_and_reset();
 	test_resize();
 	test_primary_reflow();
+	test_resize_round_trip_preserves_wrapped_text();
+	test_resize_reflows_scrollback_without_losing_lines();
 	test_scrollback_and_tabs();
 	test_scrollback_view();
 	test_wheel_reporting();

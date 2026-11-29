@@ -75,11 +75,27 @@ static void test_layout(void)
 	assert(lookups == 1);
 }
 
+static void test_codepoint_columns(void)
+{
+	assert(gui_text_codepoint_columns('A') == 1);
+	assert(gui_text_codepoint_columns(0x4e2d) == 2);
+	assert(gui_text_codepoint_columns(0xff1a) == 2);
+	assert(gui_text_codepoint_columns(0x2764) == 2);
+	assert(gui_text_codepoint_columns(0x2615) == 2);
+	assert(gui_text_codepoint_columns(0x1f600) == 2);
+	assert(gui_text_codepoint_columns(0x1f3f3) == 2);
+	assert(gui_text_codepoint_columns(0x00a9) == 1);
+	assert(gui_text_codepoint_is_emoji_presentation(0x2615));
+	assert(gui_text_codepoint_is_emoji_presentation(0x1f600));
+	assert(!gui_text_codepoint_is_emoji_presentation(0x2764));
+}
+
 int main(void)
 {
 	test_utf8_decode();
 	test_malformed_utf8();
 	test_layout();
+	test_codepoint_columns();
 	puts("gui-text: decode ok");
 	puts("gui-text: layout ok");
 	return 0;

@@ -40,6 +40,8 @@ typedef struct {
 } gui_text_layout;
 
 int gui_text_next(const char **text, gui_text_glyph *glyph);
+int gui_text_codepoint_is_emoji_presentation(uint32_t codepoint);
+int gui_text_codepoint_columns(uint32_t codepoint);
 int gui_text_measure(const char *text, const gui_font_metrics *font_metrics,
 		     gui_text_lookup_fn lookup, void *context, gui_text_layout *layout);
 

@@ -1,7 +1,10 @@
 #include "vt.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include <gui/text.h>
 
 #define TERMINAL_VT_REPLACEMENT 0xfffdu
 #define TERMINAL_VT_STATE_TEXT 0U
@@ -23,6 +26,89 @@ static void terminal_vt_blank_cells(terminal_vt_cell *cells, size_t count,
 
 static void terminal_vt_set_cursor(terminal_vt *terminal, uint32_t row,
 				   uint32_t column);
+
+static int terminal_vt_row_soft_wrapped(const terminal_vt_cell *row,
+					uint32_t columns)
+{
+	return (row[columns - 1].flags & TERMINAL_VT_CELL_SOFT_WRAP) != 0;
+}
+
+static void terminal_vt_set_row_soft_wrapped(terminal_vt_cell *row,
+					     uint32_t columns, int soft_wrapped)
+{
+	if (soft_wrapped)
+		row[columns - 1].flags |= TERMINAL_VT_CELL_SOFT_WRAP;
+	else
+		row[columns - 1].flags &= (uint8_t)~TERMINAL_VT_CELL_SOFT_WRAP;
+}
+
+static void terminal_vt_clear_wide_at(terminal_vt *terminal, uint32_t row,
+				      uint32_t column)
+{
+	terminal_vt_cell *line = terminal->cells + (size_t)row * terminal->columns;
+	terminal_vt_cell *cell = line + column;
+
+	if (cell->flags & TERMINAL_VT_CELL_WIDE_TRAIL) {
+		if (column != 0) {
+			line[column - 1].codepoint = 0;
+			line[column - 1].variation_selector = 0;
+			line[column - 1].sequence_length = 0;
+			memset(line[column - 1].sequence, 0,
+			       sizeof(line[column - 1].sequence));
+			line[column - 1].flags &= TERMINAL_VT_CELL_SOFT_WRAP;
+		}
+		cell->codepoint = 0;
+		cell->variation_selector = 0;
+		cell->sequence_length = 0;
+		memset(cell->sequence, 0, sizeof(cell->sequence));
+		cell->flags &= TERMINAL_VT_CELL_SOFT_WRAP;
+	} else if (cell->codepoint != 0 &&
+		   gui_text_codepoint_columns(cell->codepoint) == 2 &&
+		   column + 1 < terminal->columns &&
+		   (line[column + 1].flags & TERMINAL_VT_CELL_WIDE_TRAIL)) {
+		line[column + 1].codepoint = 0;
+		line[column + 1].variation_selector = 0;
+		line[column + 1].sequence_length = 0;
+		memset(line[column + 1].sequence, 0,
+		       sizeof(line[column + 1].sequence));
+		line[column + 1].flags &= TERMINAL_VT_CELL_SOFT_WRAP;
+	}
+}
+
+static void terminal_vt_repair_wide_row(terminal_vt *terminal, uint32_t row)
+{
+	terminal_vt_cell *line = terminal->cells + (size_t)row * terminal->columns;
+
+	for (uint32_t column = 0; column < terminal->columns; column++) {
+		terminal_vt_cell *cell = line + column;
+
+		if (cell->flags & TERMINAL_VT_CELL_WIDE_TRAIL) {
+			if (column == 0 || line[column - 1].codepoint == 0 ||
+			    gui_text_codepoint_columns(line[column - 1].codepoint) != 2) {
+				cell->codepoint = 0;
+				cell->variation_selector = 0;
+				cell->sequence_length = 0;
+				memset(cell->sequence, 0, sizeof(cell->sequence));
+				cell->flags &= TERMINAL_VT_CELL_SOFT_WRAP;
+			}
+		} else if (terminal->columns > 1 && cell->codepoint != 0 &&
+			   gui_text_codepoint_columns(cell->codepoint) == 2 &&
+			   (column + 1 == terminal->columns ||
+			    !(line[column + 1].flags & TERMINAL_VT_CELL_WIDE_TRAIL))) {
+			cell->codepoint = 0;
+			cell->variation_selector = 0;
+			cell->sequence_length = 0;
+			memset(cell->sequence, 0, sizeof(cell->sequence));
+			cell->flags &= TERMINAL_VT_CELL_SOFT_WRAP;
+		}
+	}
+}
+
+static void terminal_vt_repair_wide_cells(terminal_vt *terminal)
+{
+	for (uint32_t row = 0; row < terminal->rows; row++)
+		terminal_vt_repair_wide_row(terminal, row);
+}
 
 static void terminal_vt_scroll_region(terminal_vt *terminal)
 {
@@ -70,26 +156,119 @@ static void terminal_vt_line_feed(terminal_vt *terminal)
 
 static void terminal_vt_put(terminal_vt *terminal, uint32_t codepoint)
 {
+	uint32_t width = gui_text_codepoint_columns(codepoint);
+	uint32_t row;
+	uint32_t column;
+
+	/* Variation selectors and joined emoji extend the previous cell. */
+	if ((codepoint >= 0xfe00 && codepoint <= 0xfe0f) ||
+	    (codepoint >= 0xe0100 && codepoint <= 0xe01ef)) {
+		if (terminal->last_printed_valid) {
+			terminal_vt_cell *cell = terminal->cells +
+				(size_t)terminal->last_printed_row * terminal->columns +
+				terminal->last_printed_column;
+
+			if (cell->codepoint != 0) {
+				if (cell->sequence_length != 0 &&
+				    cell->sequence[cell->sequence_length - 1] != 0x200d &&
+				    cell->sequence_length < TERMINAL_VT_CELL_SEQUENCE_MAX)
+					cell->sequence[cell->sequence_length++] = codepoint;
+				else if (cell->sequence_length == 0)
+					cell->variation_selector = codepoint;
+			}
+		}
+		return;
+	}
+	if (codepoint == 0x200d) {
+		if (terminal->last_printed_valid) {
+			terminal_vt_cell *cell = terminal->cells +
+				(size_t)terminal->last_printed_row * terminal->columns +
+				terminal->last_printed_column;
+
+			if (cell->sequence_length < TERMINAL_VT_CELL_SEQUENCE_MAX &&
+			    (gui_text_codepoint_is_emoji_presentation(cell->codepoint) ||
+			     cell->variation_selector == 0xfe0f)) {
+				cell->sequence[cell->sequence_length++] = codepoint;
+				terminal->join_pending = 1;
+			}
+		}
+		return;
+	}
+	if (terminal->join_pending && terminal->last_printed_valid) {
+		terminal_vt_cell *cell = terminal->cells +
+			(size_t)terminal->last_printed_row * terminal->columns +
+			terminal->last_printed_column;
+
+		if (cell->sequence_length < TERMINAL_VT_CELL_SEQUENCE_MAX) {
+			cell->sequence[cell->sequence_length++] = codepoint;
+			terminal->join_pending = 0;
+			return;
+		}
+	}
+	terminal->join_pending = 0;
+	terminal->last_printed_valid = 0;
+	if (width > terminal->columns)
+		width = 1;
+	if (width == 2 && terminal->cursor_column + 1 == terminal->columns) {
+		if (terminal->line_wrap_enabled)
+			terminal->wrap_pending = 1;
+		else
+			width = 1;
+	}
 	if (terminal->wrap_pending) {
 		terminal->wrap_pending = 0;
-		terminal->cursor_column = 0;
-		terminal_vt_line_feed(terminal);
+		if (terminal->line_wrap_enabled) {
+			terminal_vt_set_row_soft_wrapped(terminal->cells +
+				(size_t)terminal->cursor_row * terminal->columns,
+				terminal->columns, 1);
+			terminal->cursor_column = 0;
+			terminal_vt_line_feed(terminal);
+		}
 	}
-	terminal->cells[(size_t)terminal->cursor_row * terminal->columns +
-		terminal->cursor_column] = (terminal_vt_cell) {
+	row = terminal->cursor_row;
+	column = terminal->cursor_column;
+	terminal_vt_clear_wide_at(terminal, row, column);
+	if (width == 2)
+		terminal_vt_clear_wide_at(terminal, row, column + 1);
+	terminal->cells[(size_t)row * terminal->columns + column] = (terminal_vt_cell) {
 			.codepoint = codepoint,
 			.foreground = terminal->foreground,
 			.background = terminal->background,
 			.attributes = terminal->attributes,
+				.flags = column + 1 == terminal->columns &&
+				 terminal_vt_row_soft_wrapped(terminal->cells +
+					 (size_t)row * terminal->columns, terminal->columns) ?
+				 TERMINAL_VT_CELL_SOFT_WRAP : 0,
 		};
-	if (terminal->cursor_column + 1 == terminal->columns)
-		terminal->wrap_pending = 1;
-	else
-		terminal->cursor_column++;
+	if (width == 2)
+		terminal->cells[(size_t)row * terminal->columns + column + 1] =
+			(terminal_vt_cell) {
+				.foreground = terminal->foreground,
+				.background = terminal->background,
+				.attributes = terminal->attributes,
+				.flags = TERMINAL_VT_CELL_WIDE_TRAIL |
+					 (column + width == terminal->columns &&
+					  terminal_vt_row_soft_wrapped(terminal->cells +
+						  (size_t)row * terminal->columns,
+						  terminal->columns) ?
+					  TERMINAL_VT_CELL_SOFT_WRAP : 0),
+			};
+	if (column + width >= terminal->columns) {
+		terminal->cursor_column = terminal->columns - 1;
+		terminal->wrap_pending = terminal->line_wrap_enabled;
+	} else {
+		terminal->cursor_column += width;
+	}
+	terminal->last_printed_row = row;
+	terminal->last_printed_column = column;
+	terminal->last_printed_valid = 1;
 }
 
 static void terminal_vt_control(terminal_vt *terminal, uint8_t byte)
 {
+	terminal->last_printed_valid = 0;
+	terminal->join_pending = 0;
+	terminal->join_pending = 0;
 	if (byte == 0x0e) {
 		terminal->charset_g1_selected = 1;
 		return;
@@ -105,6 +284,9 @@ static void terminal_vt_control(terminal_vt *terminal, uint8_t byte)
 	}
 	if (byte == '\n') {
 		terminal->wrap_pending = 0;
+		terminal_vt_set_row_soft_wrapped(terminal->cells +
+			(size_t)terminal->cursor_row * terminal->columns,
+			terminal->columns, 0);
 		terminal_vt_line_feed(terminal);
 		return;
 	}
@@ -290,6 +472,7 @@ static void terminal_vt_clear_screen(terminal_vt *terminal, uint32_t mode)
 		terminal_vt_blank_cells(terminal->cells, cursor + 1, terminal->background);
 	else if (mode == 2)
 		terminal_vt_blank_cells(terminal->cells, count, terminal->background);
+	terminal_vt_repair_wide_cells(terminal);
 }
 
 static void terminal_vt_clear_line(terminal_vt *terminal, uint32_t mode)
@@ -304,6 +487,7 @@ static void terminal_vt_clear_line(terminal_vt *terminal, uint32_t mode)
 		terminal_vt_blank_cells(line, terminal->cursor_column + 1, terminal->background);
 	else if (mode == 2)
 		terminal_vt_blank_cells(line, terminal->columns, terminal->background);
+	terminal_vt_repair_wide_row(terminal, terminal->cursor_row);
 }
 
 static void terminal_vt_edit_lines(terminal_vt *terminal, uint32_t amount, int insert)
@@ -331,15 +515,24 @@ static void terminal_vt_edit_lines(terminal_vt *terminal, uint32_t amount, int i
 		memmove(start, start + shift_cells, move_cells * sizeof(*start));
 		terminal_vt_blank_cells(start + move_cells, shift_cells, terminal->background);
 	}
+	terminal_vt_repair_wide_cells(terminal);
 }
 
 static void terminal_vt_set_cursor(terminal_vt *terminal, uint32_t row,
 				   uint32_t column)
 {
-	terminal->wrap_pending = 0;
-	terminal->cursor_row = row >= terminal->rows ? terminal->rows - 1 : row;
-	terminal->cursor_column = column >= terminal->columns ?
+	uint32_t target_row = row >= terminal->rows ? terminal->rows - 1 : row;
+	uint32_t target_column = column >= terminal->columns ?
 		terminal->columns - 1 : column;
+	if (!terminal->join_pending || !terminal->last_printed_valid ||
+	    target_row != terminal->cursor_row ||
+	    target_column != terminal->cursor_column) {
+		terminal->last_printed_valid = 0;
+		terminal->join_pending = 0;
+	}
+	terminal->wrap_pending = 0;
+	terminal->cursor_row = target_row;
+	terminal->cursor_column = target_column;
 }
 
 static void terminal_vt_clear_buffer(const terminal_vt *terminal,
@@ -405,7 +598,9 @@ static void terminal_vt_reset(terminal_vt *terminal)
 	terminal->application_cursor = 0;
 	terminal->mouse_tracking = 0;
 	terminal->mouse_sgr = 0;
+	terminal->line_wrap_enabled = terminal->line_wrap_default;
 	terminal->wrap_pending = 0;
+	terminal->last_printed_valid = 0;
 	terminal->cursor_visible = 1;
 	terminal->cursor_shape = TERMINAL_VT_CURSOR_BLOCK;
 	terminal->cursor_blink = 1;
@@ -568,7 +763,11 @@ static void terminal_vt_execute_private_csi(terminal_vt *terminal,
 
 		if (parameter == 1)
 			terminal->application_cursor = final == 'h';
-		else if (parameter == 12)
+		else if (parameter == 7) {
+			terminal->line_wrap_enabled = final == 'h';
+			if (!terminal->line_wrap_enabled)
+				terminal->wrap_pending = 0;
+		} else if (parameter == 12)
 			terminal->cursor_blink = final == 'h';
 		else if (parameter == 25)
 			terminal->cursor_visible = final == 'h';
@@ -590,6 +789,14 @@ static void terminal_vt_execute_csi(terminal_vt *terminal, uint8_t final)
 {
 	uint32_t amount;
 
+	if (terminal->join_pending &&
+	    (terminal->csi_intermediate != 0 || terminal->csi_secondary ||
+	     terminal->csi_private ||
+	     (final != 'm' && final != 'G' && final != 'd' &&
+	      final != 'H' && final != 'f'))) {
+		terminal->last_printed_valid = 0;
+		terminal->join_pending = 0;
+	}
 	if (terminal->csi_intermediate != 0) {
 		uint32_t style = terminal_vt_csi_value(terminal, 0);
 
@@ -678,6 +885,7 @@ static void terminal_vt_execute_csi(terminal_vt *terminal, uint8_t final)
 			amount = terminal->columns - terminal->cursor_column;
 		terminal_vt_blank_cells(terminal->cells + (size_t)terminal->cursor_row * terminal->columns +
 			terminal->cursor_column, amount, terminal->background);
+		terminal_vt_repair_wide_row(terminal, terminal->cursor_row);
 		break;
 	case 'g':
 		if (terminal_vt_csi_value(terminal, 0) == 0 &&
@@ -889,6 +1097,9 @@ again:
 		return;
 	}
 	if (byte == 0x1b) {
+		/* Vim may address the next cell between a ZWJ and its emoji. */
+		if (!terminal->join_pending)
+			terminal->last_printed_valid = 0;
 		terminal->parser_state = TERMINAL_VT_STATE_ESCAPE;
 		return;
 	}
@@ -936,6 +1147,8 @@ int terminal_vt_init(terminal_vt *terminal, terminal_vt_cell *primary_cells,
 		.alternate_cells = alternate_cells,
 		.rows = rows,
 		.columns = columns,
+		.line_wrap_enabled = 1,
+		.line_wrap_default = 1,
 	};
 	terminal_vt_reset(terminal);
 	return 0;
@@ -978,43 +1191,168 @@ static void terminal_vt_copy_resize_cells(terminal_vt_cell *destination,
 static uint32_t terminal_vt_row_used_columns(const terminal_vt_cell *row,
 					     uint32_t columns)
 {
-	while (columns != 0 && row[columns - 1].codepoint == 0)
+	while (columns != 0 && row[columns - 1].codepoint == 0 &&
+	       !(row[columns - 1].flags & TERMINAL_VT_CELL_WIDE_TRAIL))
 		columns--;
 	return columns;
 }
 
-static void terminal_vt_reflow_cells(terminal_vt_cell *destination,
-				     uint32_t destination_rows,
-				     uint32_t destination_columns,
-				     const terminal_vt_cell *source,
-				     uint32_t source_rows,
-				     uint32_t source_columns)
+typedef struct {
+	size_t source_row;
+	size_t output_row;
+	uint32_t source_column;
+	uint32_t output_column;
+	uint8_t source_wrap_pending;
+	uint8_t output_wrap_pending;
+	uint8_t mapped;
+} terminal_vt_resize_position;
+
+static const terminal_vt_cell *terminal_vt_resize_source_row(
+	const terminal_vt *terminal, size_t row)
 {
-	uint32_t output_row = 0;
-	uint32_t output_column = 0;
+	if (row < terminal->scrollback_count) {
+		size_t source_row = ((size_t)terminal->scrollback_head + row) %
+			terminal->scrollback_lines;
 
-	for (uint32_t source_row = 0; source_row < source_rows; source_row++) {
-		const terminal_vt_cell *row = source +
-			(size_t)source_row * source_columns;
-		uint32_t used_columns = terminal_vt_row_used_columns(row,
-			source_columns);
-
-		for (uint32_t column = 0; column < used_columns; column++) {
-			if (output_row >= destination_rows)
-				return;
-			destination[(size_t)output_row * destination_columns +
-				output_column] = row[column];
-			output_column++;
-			if (output_column == destination_columns) {
-				output_column = 0;
-				output_row++;
-			}
-		}
-		if (output_column != 0 || used_columns == 0) {
-			output_row++;
-			output_column = 0;
-		}
+		return terminal->scrollback_cells +
+			(size_t)source_row * terminal->columns;
 	}
+	return terminal->primary_cells +
+		(row - terminal->scrollback_count) * terminal->columns;
+}
+
+static void terminal_vt_map_resize_position(terminal_vt_resize_position *position,
+					    size_t line_start,
+					    size_t cell_offset,
+					    size_t line_length,
+					    int line_end,
+					    uint32_t columns)
+{
+	position->output_row = line_start + cell_offset / columns;
+	position->output_column = (uint32_t)(cell_offset % columns);
+	position->output_wrap_pending = 0;
+	if ((position->source_wrap_pending ||
+	     (line_end && cell_offset == line_length)) && cell_offset != 0 &&
+	    position->output_column == 0) {
+		position->output_row--;
+		position->output_column = columns - 1;
+		position->output_wrap_pending = 1;
+	}
+	position->mapped = 1;
+}
+
+static int terminal_vt_reflow_primary(terminal_vt_cell *destination,
+				      size_t destination_rows,
+				      uint32_t destination_columns,
+				      const terminal_vt *terminal,
+				      terminal_vt_resize_position *first_position,
+				      terminal_vt_resize_position *second_position,
+				      size_t *output_rows)
+{
+	size_t source_rows = (size_t)terminal->scrollback_count + terminal->rows;
+	size_t source_row = 0;
+	size_t output_row = 0;
+
+	for (size_t index = 0; index < destination_rows * destination_columns; index++)
+		destination[index] = (terminal_vt_cell) {
+			.foreground = TERMINAL_VT_COLOR_DEFAULT,
+			.background = TERMINAL_VT_COLOR_DEFAULT,
+		};
+
+	while (source_row < source_rows) {
+		size_t line_start = output_row;
+		size_t line_offset = 0;
+		size_t first_offset = 0;
+		size_t second_offset = 0;
+		uint32_t output_column = 0;
+		int first_in_line = 0;
+		int second_in_line = 0;
+
+		for (;;) {
+			const terminal_vt_cell *row =
+				terminal_vt_resize_source_row(terminal, source_row);
+			int soft_wrapped = terminal_vt_row_soft_wrapped(row,
+				terminal->columns);
+			uint32_t used_columns = soft_wrapped ? terminal->columns :
+				terminal_vt_row_used_columns(row, terminal->columns);
+
+			if (first_position != NULL && !first_position->mapped &&
+			    first_position->source_row == source_row) {
+				first_offset = line_offset + first_position->source_column +
+					(first_position->source_wrap_pending ? 1U : 0U);
+				if (used_columns < first_position->source_column +
+				    (first_position->source_wrap_pending ? 1U : 0U))
+					used_columns = first_position->source_column +
+						(first_position->source_wrap_pending ? 1U : 0U);
+				first_in_line = 1;
+			}
+			if (second_position != NULL && !second_position->mapped &&
+			    second_position->source_row == source_row) {
+				second_offset = line_offset + second_position->source_column +
+					(second_position->source_wrap_pending ? 1U : 0U);
+				if (used_columns < second_position->source_column +
+				    (second_position->source_wrap_pending ? 1U : 0U))
+					used_columns = second_position->source_column +
+						(second_position->source_wrap_pending ? 1U : 0U);
+				second_in_line = 1;
+			}
+
+			for (uint32_t column = 0; column < used_columns; column++) {
+				terminal_vt_cell cell = row[column];
+				uint32_t cell_width;
+
+				if (cell.flags & TERMINAL_VT_CELL_WIDE_TRAIL)
+					continue;
+				cell_width = cell.codepoint != 0 ?
+					gui_text_codepoint_columns(cell.codepoint) : 1;
+				if (cell_width > destination_columns ||
+				    (cell_width == 2 && (column + 1 >= used_columns ||
+				     !(row[column + 1].flags &
+				       TERMINAL_VT_CELL_WIDE_TRAIL))))
+					cell_width = 1;
+				if (output_column + cell_width > destination_columns) {
+					terminal_vt_set_row_soft_wrapped(destination +
+						(size_t)output_row * destination_columns,
+						destination_columns, 1);
+					output_row++;
+					output_column = 0;
+					if (output_row >= destination_rows)
+						return -1;
+				}
+				cell.flags &= (uint8_t)~TERMINAL_VT_CELL_SOFT_WRAP;
+				destination[(size_t)output_row * destination_columns +
+					output_column] = cell;
+				if (cell_width == 2) {
+					terminal_vt_cell trail = row[++column];
+
+					trail.flags &= (uint8_t)~TERMINAL_VT_CELL_SOFT_WRAP;
+					destination[(size_t)output_row * destination_columns +
+						output_column + 1] = trail;
+				}
+				output_column += cell_width;
+			}
+			line_offset += used_columns;
+			source_row++;
+			if (!soft_wrapped || source_row == source_rows)
+				break;
+		}
+
+		if (first_in_line)
+			terminal_vt_map_resize_position(first_position, line_start,
+				first_offset, line_offset,
+				first_position->source_row + 1 == source_row,
+				destination_columns);
+		if (second_in_line)
+			terminal_vt_map_resize_position(second_position, line_start,
+				second_offset, line_offset,
+				second_position->source_row + 1 == source_row,
+				destination_columns);
+		output_row++;
+		if (output_row > destination_rows)
+			return -1;
+	}
+	*output_rows = output_row;
+	return 0;
 }
 
 int terminal_vt_resize(terminal_vt *terminal, terminal_vt_cell *primary_cells,
@@ -1024,47 +1362,98 @@ int terminal_vt_resize(terminal_vt *terminal, terminal_vt_cell *primary_cells,
 {
 	terminal_vt resized;
 	size_t cell_count;
-	uint32_t copied_scrollback;
-	uint32_t first_scrollback;
+	size_t destination_rows;
+	size_t output_rows;
+	size_t visible_rows;
+	size_t first_visible_row;
+	size_t scrollback_count;
+	terminal_vt_cell *reflow_cells;
+	terminal_vt_resize_position primary_position = { 0 };
+	terminal_vt_resize_position saved_position = { 0 };
+	int primary_cursor_active;
 
 	if (terminal == NULL || primary_cells == NULL || alternate_cells == NULL ||
 	    primary_cells == alternate_cells || rows == 0 || columns == 0 ||
 	    rows > SIZE_MAX / columns / sizeof(*primary_cells) ||
 	    (scrollback_lines != 0 && scrollback_cells == NULL) ||
-	    scrollback_lines > SIZE_MAX / columns / sizeof(*scrollback_cells))
+	    scrollback_lines > SIZE_MAX / columns / sizeof(*scrollback_cells) ||
+	    scrollback_lines > SIZE_MAX - rows ||
+	    terminal->scrollback_count > SIZE_MAX - terminal->rows ||
+	    (terminal->scrollback_count != 0 &&
+	     (terminal->scrollback_cells == NULL || terminal->scrollback_lines == 0)))
+		return -1;
+	if ((size_t)terminal->scrollback_count + terminal->rows >
+	    SIZE_MAX / terminal->columns)
 		return -1;
 	cell_count = (size_t)rows * columns;
+	destination_rows = (size_t)rows + scrollback_lines;
+	if (destination_rows > SIZE_MAX / columns / sizeof(*reflow_cells))
+		return -1;
+	reflow_cells = malloc(destination_rows * columns * sizeof(*reflow_cells));
+	if (reflow_cells == NULL)
+		return -1;
 	terminal_vt_blank_cells(primary_cells, cell_count, TERMINAL_VT_COLOR_DEFAULT);
 	terminal_vt_blank_cells(alternate_cells, cell_count, TERMINAL_VT_COLOR_DEFAULT);
-	if (terminal->columns == columns)
-		terminal_vt_copy_resize_cells(primary_cells, columns,
-			terminal->primary_cells, terminal->rows,
-			terminal->columns, rows, columns);
-	else
-		terminal_vt_reflow_cells(primary_cells, rows, columns,
-			terminal->primary_cells, terminal->rows,
-			terminal->columns);
+	if (scrollback_lines != 0)
+		terminal_vt_blank_cells(scrollback_cells,
+			(size_t)scrollback_lines * columns, TERMINAL_VT_COLOR_DEFAULT);
+	primary_cursor_active = !terminal->using_alternate;
+	primary_position.source_row = terminal->scrollback_count +
+		(primary_cursor_active ?
+		 (terminal->cursor_row < terminal->rows ? terminal->cursor_row : terminal->rows - 1) :
+		 (terminal->primary_cursor_row < terminal->rows ?
+		  terminal->primary_cursor_row : terminal->rows - 1));
+	primary_position.source_column = primary_cursor_active ?
+		(terminal->cursor_column < terminal->columns ? terminal->cursor_column :
+		 terminal->columns - 1) :
+		(terminal->primary_cursor_column < terminal->columns ?
+		 terminal->primary_cursor_column : terminal->columns - 1);
+	primary_position.source_wrap_pending = primary_cursor_active ?
+		terminal->wrap_pending : terminal->primary_wrap_pending;
+	if (primary_cursor_active) {
+		saved_position.source_row = terminal->scrollback_count +
+			(terminal->saved_cursor_row < terminal->rows ?
+			 terminal->saved_cursor_row : terminal->rows - 1);
+		saved_position.source_column = terminal->saved_cursor_column <
+			terminal->columns ? terminal->saved_cursor_column : terminal->columns - 1;
+		saved_position.source_wrap_pending = terminal->saved_wrap_pending;
+	}
+	if (terminal_vt_reflow_primary(reflow_cells, destination_rows, columns,
+		terminal, &primary_position,
+		primary_cursor_active ? &saved_position : NULL, &output_rows) < 0 ||
+	    output_rows > destination_rows) {
+		free(reflow_cells);
+		return -1;
+	}
 	terminal_vt_copy_resize_cells(alternate_cells, columns, terminal->alternate_cells,
 		terminal->rows, terminal->columns, rows, columns);
-	if (scrollback_lines != 0)
-		terminal_vt_blank_cells(scrollback_cells, (size_t)scrollback_lines * columns,
-			TERMINAL_VT_COLOR_DEFAULT);
-	copied_scrollback = terminal->scrollback_count < scrollback_lines ?
-		terminal->scrollback_count : scrollback_lines;
-	first_scrollback = terminal->scrollback_count - copied_scrollback;
-	for (uint32_t line = 0; line < copied_scrollback; line++) {
-		uint32_t source_line = (terminal->scrollback_head + first_scrollback + line) %
-			terminal->scrollback_lines;
-
-		terminal_vt_copy_resize_cells(scrollback_cells + (size_t)line * columns,
-			columns, terminal->scrollback_cells +
-			(size_t)source_line * terminal->columns, 1, terminal->columns, 1,
-			columns);
+	scrollback_count = output_rows > rows ? output_rows - rows : 0;
+	visible_rows = output_rows - scrollback_count;
+	first_visible_row = scrollback_count;
+	for (size_t line = 0; line < scrollback_count; line++)
+		memcpy(scrollback_cells + line * columns,
+			reflow_cells + line * columns,
+			(size_t)columns * sizeof(*reflow_cells));
+	for (size_t line = 0; line < visible_rows; line++)
+		memcpy(primary_cells + line * columns,
+			reflow_cells + (first_visible_row + line) * columns,
+			(size_t)columns * sizeof(*reflow_cells));
+	free(reflow_cells);
+	resized = *terminal;
+	resized.cells = primary_cells;
+	resized.rows = rows;
+	resized.columns = columns;
+	terminal_vt_repair_wide_cells(&resized);
+	resized.cells = alternate_cells;
+	terminal_vt_repair_wide_cells(&resized);
+	if (scrollback_count != 0) {
+		resized = *terminal;
+		resized.cells = scrollback_cells;
+		resized.rows = (uint32_t)scrollback_count;
+		resized.columns = columns;
+		terminal_vt_repair_wide_cells(&resized);
 	}
 	resized = *terminal;
-	resized.wrap_pending = 0;
-	resized.saved_wrap_pending = 0;
-	resized.primary_wrap_pending = 0;
 	resized.cells = terminal->using_alternate ? alternate_cells : primary_cells;
 	resized.primary_cells = primary_cells;
 	resized.alternate_cells = alternate_cells;
@@ -1073,28 +1462,48 @@ int terminal_vt_resize(terminal_vt *terminal, terminal_vt_cell *primary_cells,
 	resized.scrollback_cells = scrollback_cells;
 	resized.scrollback_lines = scrollback_lines;
 	resized.scrollback_head = 0;
-	resized.scrollback_count = copied_scrollback;
-	if (resized.view_offset > copied_scrollback)
-		resized.view_offset = copied_scrollback;
+	resized.scrollback_count = (uint32_t)scrollback_count;
+	if (resized.view_offset > scrollback_count)
+		resized.view_offset = (uint32_t)scrollback_count;
 	for (uint32_t column = terminal->columns;
 	     column < columns && column < sizeof(resized.tab_stops); column++)
 		resized.tab_stops[column] = column != 0 && column % 8 == 0;
-	resized.cursor_row = resized.cursor_row < rows ? resized.cursor_row : rows - 1;
-	resized.cursor_column = resized.cursor_column < columns ?
-		resized.cursor_column : columns - 1;
-	resized.saved_cursor_row = resized.saved_cursor_row < rows ?
-		resized.saved_cursor_row : rows - 1;
-	resized.saved_cursor_column = resized.saved_cursor_column < columns ?
-		resized.saved_cursor_column : columns - 1;
-	resized.primary_cursor_row = resized.primary_cursor_row < rows ?
-		resized.primary_cursor_row : rows - 1;
-	resized.primary_cursor_column = resized.primary_cursor_column < columns ?
-		resized.primary_cursor_column : columns - 1;
+	if (primary_cursor_active) {
+		resized.cursor_row = primary_position.output_row < first_visible_row ? 0 :
+			(uint32_t)(primary_position.output_row - first_visible_row);
+		if (resized.cursor_row >= rows)
+			resized.cursor_row = rows - 1;
+		resized.cursor_column = primary_position.output_column;
+		resized.wrap_pending = primary_position.output_wrap_pending;
+		resized.saved_cursor_row = saved_position.output_row < first_visible_row ? 0 :
+			(uint32_t)(saved_position.output_row - first_visible_row);
+		if (resized.saved_cursor_row >= rows)
+			resized.saved_cursor_row = rows - 1;
+		resized.saved_cursor_column = saved_position.output_column;
+		resized.saved_wrap_pending = saved_position.output_wrap_pending;
+	} else {
+		resized.cursor_row = resized.cursor_row < rows ? resized.cursor_row : rows - 1;
+		resized.cursor_column = resized.cursor_column < columns ?
+			resized.cursor_column : columns - 1;
+		resized.wrap_pending = 0;
+		resized.saved_cursor_row = resized.saved_cursor_row < rows ?
+			resized.saved_cursor_row : rows - 1;
+		resized.saved_cursor_column = resized.saved_cursor_column < columns ?
+			resized.saved_cursor_column : columns - 1;
+		resized.saved_wrap_pending = 0;
+		resized.primary_cursor_row = primary_position.output_row < first_visible_row ? 0 :
+			(uint32_t)(primary_position.output_row - first_visible_row);
+		if (resized.primary_cursor_row >= rows)
+			resized.primary_cursor_row = rows - 1;
+		resized.primary_cursor_column = primary_position.output_column;
+		resized.primary_wrap_pending = primary_position.output_wrap_pending;
+	}
 	/* Old margins cannot describe the new grid, so reset them to full screen. */
 	resized.scroll_top = 0;
 	resized.scroll_bottom = rows - 1;
 	resized.primary_scroll_top = 0;
 	resized.primary_scroll_bottom = rows - 1;
+	resized.last_printed_valid = 0;
 	*terminal = resized;
 	return 0;
 }

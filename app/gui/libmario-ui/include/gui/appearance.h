@@ -6,6 +6,7 @@
 
 #define GUI_APPEARANCE_MAX_BYTES 65536U
 #define GUI_APPEARANCE_PATH_MAX 256U
+#define GUI_APPEARANCE_FONT_FALLBACK_MAX 5U
 #define GUI_APPEARANCE_WALLPAPER_DEFAULT "/usr/share/mario/wallpaper.png"
 
 typedef enum {
@@ -22,7 +23,10 @@ typedef enum {
 
 typedef struct {
 	unsigned int font_size;
+	unsigned int color_emoji;
 	char font_path[GUI_APPEARANCE_PATH_MAX];
+	char font_fallback_paths[GUI_APPEARANCE_FONT_FALLBACK_MAX][GUI_APPEARANCE_PATH_MAX];
+	unsigned int font_fallback_count;
 	char wallpaper_path[GUI_APPEARANCE_PATH_MAX];
 	uint32_t colors[GUI_APPEARANCE_COLOR_COUNT];
 } gui_appearance;

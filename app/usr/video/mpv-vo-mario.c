@@ -27,7 +27,7 @@
 #define WM_SOCKET_PATH "/tmp/mario-wm.sock"
 #define MARIO_MAX_SURFACE_PIXELS (APP_GUI_PEER_SURFACE_BYTES / 2 / sizeof(gui_color))
 #define MARIO_UPLOAD_TIMEOUT MP_TIME_S_TO_NS(10)
-#define OSD_FONT_PATH "/usr/share/fonts/DejaVuSans.ttf"
+#define OSD_FONT_PATH "/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"
 #define OSD_FONT_SIZE 12
 #define OSD_BAR_MARGIN 8
 #define OSD_BAR_HEIGHT 6

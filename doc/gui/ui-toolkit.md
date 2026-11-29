@@ -303,36 +303,44 @@ pattern.
 FreeType build notes:
 
 - Disable unused modules: no auto-hinter needed initially, no Type 1/CID, no
-  bitmap strike, no OpenType validation, no subpixel LCD filtering.
+  standalone bitmap-font driver, no OpenType validation, no subpixel LCD
+  filtering. Keep SFNT embedded bitmap support for color emoji.
 - Enable the SFNT, TrueType, CFF, and basic outline modules needed by common
   `.ttf` and `.otf` files.
-- Keep `FT_CONFIG_OPTION_USE_PNG` off unless image fonts are required.
+- Enable `FT_CONFIG_OPTION_USE_PNG` for Noto Color Emoji's PNG-backed CBDT
+  glyphs; FreeType links against the bundled libpng and zlib archives.
 
 Font loading:
 
-- Keep the bundled DejaVu sources under `app/gui/libmario-ui/assets/fonts/`
-  and install them under `rd/usr/share/fonts/` in the common image. DejaVu Sans is
-  the proportional desktop font; DejaVu Sans Mono is used for the terminal and
-  file-manager columns. `FONT-VERSION.txt` records the upstream version and
-  SHA-256 of every bundled font file; a changed hash requires regenerating and
-  reviewing font goldens.
+- Keep DejaVu Sans Mono Nerd Font under
+  `app/gui/libmario-ui/assets/fonts/` for Latin text, terminal icons, and
+  generated console bitmaps. Install Sarasa Gothic SC, color Noto Emoji, and
+  monochrome Noto Emoji as lazy CJK and emoji fallbacks. The color face is tried
+  before the retained monochrome face. The ramdisk includes these fonts and
+  their licenses; `FONT-VERSION.txt` records upstream versions and SHA-256
+  checksums.
 - `gui_font_load(path)` calls `FT_New_Memory_Face()` on the file contents and
   selects an integer pixel height with `FT_Set_Pixel_Sizes()`, never a
   host-DPI-dependent point size. `gui_font` owns that file buffer and frees it
-  only after `FT_Done_Face()`. Reject a font file larger than 8 MiB before
-  reading it into memory.
+  only after `FT_Done_Face()`. Reject a primary font larger than 8 MiB before
+  reading it into memory. Fallback faces open lazily from their paths, with a
+  32 MiB limit, so applications that use only Latin text do not load CJK data.
 
 Glyph rendering:
 
-1. Convert a UTF-8 sequence to a Unicode codepoint.
-2. Look up the codepoint in the glyph cache.
-3. Rasterize a miss as 8-bit alpha using `FT_Load_Glyph()` and
-   `FT_Render_Glyph()` with normal grayscale rendering, no hinting, no subpixel
-   positioning, and no LCD filter.
-4. Convert alpha to a `gui_color` while drawing, so one glyph cache can render
-   in any foreground color.
+1. Convert UTF-8 text to Unicode codepoints.
+2. Look up each codepoint in the primary face, then the configured fallback
+   faces, and cache the first matching glyph.
+3. Rasterize grayscale glyphs as 8-bit alpha and color glyphs as premultiplied
+   BGRA using `FT_LOAD_COLOR`, with no hinting or LCD filtering.
+4. Tint alpha glyphs with the foreground color; composite embedded color glyphs
+   using their original palette colors.
 5. Apply horizontal advance and kerning from `FT_Get_Advance()` and
    `FT_Get_Kerning()`.
+
+Fallback is per codepoint; this does not provide complex-script shaping or
+multi-codepoint emoji composition. Noto Color Emoji supplies colored glyphs;
+the retained monochrome Noto Emoji face is used when the color face lacks one.
 6. Fall back to the embedded CP437 glyph when the TTF does not contain the
    requested codepoint.
 

@@ -34,6 +34,16 @@ class SerialPacingTests(unittest.TestCase):
         self.assertEqual(sleep.call_count, len(bursts))
 
     @patch("pexpect_utils.time.sleep")
+    def test_unicode_text_is_sent_as_utf8_bytes(self, sleep):
+        child = Mock()
+        text = "café 中文 😀"
+        send_text(child, text, delay=0)
+        bursts = [arguments.args[0] for arguments in child.send.call_args_list]
+        self.assertEqual("".join(bursts).encode("latin-1"), text.encode("utf-8"))
+        self.assertTrue(all(0 < len(burst) <= 8 for burst in bursts))
+        sleep.assert_not_called()
+
+    @patch("pexpect_utils.time.sleep")
     def test_explicit_chunk_and_delay_overrides(self, sleep):
         child = Mock()
         send_text(child, "abcdefgh", chunk_size=3, delay=0)

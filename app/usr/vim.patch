@@ -1,0 +1,362 @@
+diff --git a/src/mbyte.c b/src/mbyte.c
+--- a/src/mbyte.c
++++ b/src/mbyte.c
+@@ -1633,6 +1633,9 @@
+ {
+     int		c;
+     int		len;
++    int		pcc[MAX_MCO];
++    int		i;
++    int		cells;
+ 
+     // Need to convert to a character number.
+     if (*p >= 0x80)
+@@ -1644,7 +1647,15 @@
+ 	// If the char is ASCII it must be an overlong sequence.
+ 	if (c < 0x80)
+ 	    return char2cells(c);
+-	return utf_char2cells(c);
++	cells = utf_char2cells(c);
++	if (cells == 1)
++	{
++	    (void)utfc_ptr2char(p, pcc);
++	    for (i = 0; i < MAX_MCO && pcc[i] != 0; ++i)
++		if (pcc[i] == 0xfe0f)
++		    return 2;
++	}
++	return cells;
+     }
+     return 1;
+ }
+@@ -1675,6 +1686,9 @@
+ {
+     int		c;
+     int		len;
++    int		pcc[MAX_MCO];
++    int		i;
++    int		cells;
+ 
+     // Need to convert to a wide character.
+     if (size > 0 && *p >= 0x80)
+@@ -1688,7 +1702,15 @@
+ 	// If the char is ASCII it must be an overlong sequence.
+ 	if (c < 0x80)
+ 	    return char2cells(c);
+-	return utf_char2cells(c);
++	cells = utf_char2cells(c);
++	if (cells == 1)
++	{
++	    (void)utfc_ptr2char_len(p, pcc, size);
++	    for (i = 0; i < MAX_MCO && pcc[i] != 0; ++i)
++		if (pcc[i] == 0xfe0f)
++		    return 2;
++	}
++	return cells;
+     }
+     return 1;
+ }
+@@ -2129,6 +2129,7 @@
+     int		cc;
+     int		cc_len;
+     int		i = 0;
++    int		join_next = FALSE;
+ 
+     c = utf_ptr2char_and_len(p, &len);
+ 
+@@ -2144,10 +2145,11 @@
+ 		if (i == MAX_MCO)
+ 		    break;
+ 		len += cc_len;
++		join_next = cc == 0x200d;
+ 		if (p[len] < 0x80)
+ 		    break;
+ 		cc = utf_ptr2char_and_len(p + len, &cc_len);
+-		if (!utf_iscomposing(cc))
++		if (!join_next && !utf_iscomposing(cc))
+ 		    break;
+ 	    }
+ 	}
+@@ -2174,6 +2176,7 @@
+     int		cc;
+     int		cc_len;
+     int		i = 0;
++    int		join_next = FALSE;
+ 
+     c = utf_ptr2char_and_len_len(p, maxlen, &len);
+     // Only accept a composing char when the first char isn't illegal.
+@@ -2188,10 +2191,11 @@
+ 		if (i == MAX_MCO)
+ 		    break;
+ 		len += cc_len;
++		join_next = cc == 0x200d;
+ 		if (len >= maxlen || p[len] < 0x80)
+ 		    break;
+ 		cc = utf_ptr2char_and_len_len(p + len, maxlen - len, &cc_len);
+-		if (cc_len > maxlen - len || !utf_iscomposing(cc))
++		if (cc_len > maxlen - len || (!join_next && !utf_iscomposing(cc)))
+ 		    break;
+ 	    }
+ 	}
+@@ -2293,6 +2297,7 @@
+     int		cc;
+     int		cc_len;
+     int		b0 = *p;
++    int		join_next = FALSE;
+ 
+     if (b0 == NUL)
+ 	return 0;
+@@ -2321,10 +2326,11 @@
+     {
+ 	// Skip over composing char
+ 	len += cc_len;
++	join_next = cc == 0x200d;
+ 	if (p[len] < 0x80)
+ 	    return len;
+ 	cc = utf_ptr2char_and_len(p + len, &cc_len);
+-	if (!utf_iscomposing(cc))
++	if (!join_next && !utf_iscomposing(cc))
+ 	    return len;
+     }
+ }
+@@ -2342,6 +2348,7 @@
+     int		c;
+     int		cc;
+     int		cc_len;
++    int		join_next = FALSE;
+ 
+     if (size < 1 || *p == NUL)
+ 	return 0;
+@@ -2370,13 +2377,14 @@
+     {
+ 	// Skip over composing char
+ 	len += cc_len;
++	join_next = cc == 0x200d;
+ 	if (len >= size || p[len] < 0x80)
+ 	    break;
+ 	cc = utf_ptr2char_and_len_len(p + len, size - len, &cc_len);
+ 	if (cc_len > size - len)
+ 	    break;
+-	if (!utf_iscomposing(cc))
++	if (!join_next && !utf_iscomposing(cc))
+ 	    break;
+     }
+     return len;
+ }
+@@ -2835,1 +2835,5 @@ utf_iscomposing(int c)
++    // Keep ZWJ with the preceding emoji instead of showing it as <200d>.
++    if (c == 0x200d)
++	return TRUE;
++
+     return intable(combining, sizeof(combining), c);
+@@ -2854,1 +2858,2 @@ utf_printable(int c)
+-    return !intable(nonprint, sizeof(nonprint), c);
++    // Preserve ZWJ for terminal emoji shaping instead of marking it unprintable.
++    return c == 0x200d || !intable(nonprint, sizeof(nonprint), c);
+diff --git a/src/option.h b/src/option.h
+--- a/src/option.h
++++ b/src/option.h
+@@ -136,1 +136,1 @@
+-# define ENC_DFLT	"latin1"
++# define ENC_DFLT	"utf-8"
+diff --git a/src/optiondefs.h b/src/optiondefs.h
+--- a/src/optiondefs.h
++++ b/src/optiondefs.h
+@@ -1733,1 +1733,1 @@
+-			    {(char_u *)2, (char_u *)0L} SCTX_INIT},
++			    {(char_u *)6, (char_u *)0L} SCTX_INIT},
+diff --git a/src/option.c b/src/option.c
+--- a/src/option.c
++++ b/src/option.c
+@@ -554,1 +554,2 @@ set_init_default_encoding(void)
+-    p = enc_locale();
++    // Mario's terminal protocol is UTF-8 even when no UTF-8 locale is installed.
++    p = vim_strnsave((char_u *)ENC_DFLT, STRLEN_LITERAL(ENC_DFLT));
+diff --git a/src/drawline.c b/src/drawline.c
+--- a/src/drawline.c
++++ b/src/drawline.c
+@@ -15,7 +15,22 @@
+ 
+ #include "vim.h"
+ 
++// Account for emoji presentation selectors when determining screen width.
++    static int
++drawline_char2cells(int c, int mb_utf8, int *u8cc)
++{
++    int		cells = (*mb_char2cells)(c);
++    int		i;
++
++    if (!mb_utf8 || cells != 1)
++	return cells;
++    for (i = 0; i < MAX_MCO && u8cc[i] != 0; ++i)
++	if (u8cc[i] == 0xfe0f)
++	    return 2;
++    return cells;
++}
++
+ /*
+  * Get the 'listchars' "extends" characters to use for "wp", or NUL if it
+  * shouldn't be used.
+  */
+@@ -2795,7 +2810,7 @@
+ 			    wp->w_p_rl ? (wlv.col <= 0) :
+ #endif
+ 				    (wlv.col >= wp->w_width - 1))
+-			    && (*mb_char2cells)(mb_c) == 2)
++			    && drawline_char2cells(mb_c, mb_utf8, u8cc) == 2)
+ 		    {
+ 			c = '>';
+ 			mb_c = c;
+@@ -2928,6 +2943,7 @@
+ 			c = *wlv.p_extra;
+ 			mb_c = mb_ptr2char_adv(&wlv.p_extra);
+ 			mb_utf8 = (c >= 0x80);
++			u8cc[0] = 0;
+ 			wlv.n_extra = (int)STRLEN(wlv.p_extra);
+ 			wlv.c_extra = NUL;
+ 			wlv.c_final = NUL;
+@@ -3022,7 +3038,7 @@
+ 			    wp->w_p_rl ? (wlv.col <= 0) :
+ #endif
+ 				(wlv.col >= wp->w_width - 1))
+-			&& (*mb_char2cells)(mb_c) == 2)
++			&& drawline_char2cells(mb_c, mb_utf8, u8cc) == 2)
+ 		{
+ 		    c = '>';
+ 		    mb_c = c;
+@@ -3723,7 +3739,7 @@
+ 		    else
+ 			c = ' ';
+ 
+-		    if (has_mbyte && (*mb_char2cells)(mb_c) > 1)
++		    if (has_mbyte && drawline_char2cells(mb_c, mb_utf8, u8cc) > 1)
+ 			// When the first char to be concealed is double-width,
+ 			// need to advance one more virtual column.
+ 			wlv.n_extra++;
+@@ -3887,7 +3903,7 @@
+ 	{
+ 	    c = wp->w_lcs_chars.prec;
+ 	    lcs_prec_todo = NUL;
+-	    if (has_mbyte && (*mb_char2cells)(mb_c) > 1)
++	    if (has_mbyte && drawline_char2cells(mb_c, mb_utf8, u8cc) > 1)
+ 	    {
+ 		// Double-width character being overwritten by the "precedes"
+ 		// character, need to fill up half the character.
+@@ -4122,7 +4138,7 @@
+ 	{
+ 	    // Store the character.
+ #if defined(FEAT_RIGHTLEFT)
+-	    if (has_mbyte && wp->w_p_rl && (*mb_char2cells)(mb_c) > 1)
++	    if (has_mbyte && wp->w_p_rl && drawline_char2cells(mb_c, mb_utf8, u8cc) > 1)
+ 	    {
+ 		// A double-wide character is: put first half in left cell.
+ 		--wlv.off;
+@@ -4172,7 +4188,7 @@
+ 	    else
+ 		ScreenCols[wlv.off] = -1;
+ 
+-	    if (has_mbyte && (*mb_char2cells)(mb_c) > 1)
++	    if (has_mbyte && drawline_char2cells(mb_c, mb_utf8, u8cc) > 1)
+ 	    {
+ 		// Need to fill two screen columns.
+ 		++wlv.off;
+@@ -4223,7 +4239,7 @@
+ #ifdef FEAT_CONCEAL
+ 	else if (wp->w_p_cole > 0 && is_concealing)
+ 	{
+-	    int concealed_wide = has_mbyte && (*mb_char2cells)(mb_c) > 1;
++	    int concealed_wide = has_mbyte && drawline_char2cells(mb_c, mb_utf8, u8cc) > 1;
+ 
+ 	    --skip_cells;
+ 	    ++wlv.vcol_off_co;
+
+diff --git a/src/screen.c b/src/screen.c
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -56,6 +56,24 @@
+ static void msg_pos_mode(void);
+ static void recording_mode(int attr);
+ 
++static int
++screen_char_cells(unsigned off)
++{
++    int		cells = utf_char2cells(ScreenLinesUC[off]);
++    int		i;
++
++    if (cells != 1)
++	return cells;
++    for (i = 0; i < Screen_mco; ++i)
++    {
++	if (ScreenLinesC[i][off] == 0)
++	    break;
++	if (ScreenLinesC[i][off] == 0xfe0f)
++	    return 2;
++    }
++    return cells;
++}
++
+ // Ugly global: overrule attribute used by screen_char()
+ static int screen_char_attr = 0;
+ 
+@@ -685,7 +703,7 @@
+ 		&& (!enc_utf8 || ScreenLinesUC[off_to] == 0)
+ 		&& off_to > 0
+ 		&& enc_utf8 && ScreenLinesUC[off_to - 1] != 0
+-		&& utf_char2cells(ScreenLinesUC[off_to - 1]) == 2)
++		&& screen_char_cells(off_to - 1) == 2)
+ 	{
+ 	    // This is the second cell of a wide character. Don't overwrite it.
+ 	    opacity_blank = TRUE;
+@@ -700,7 +718,7 @@
+ 	{
+ 	    int bg_char_cells = 1;
+ 	    if (enc_utf8 && ScreenLinesUC[off_to] != 0)
+-		bg_char_cells = utf_char2cells(ScreenLinesUC[off_to]);
++		bg_char_cells = screen_char_cells(off_to);
+ 
+ 	    // For wide background character, check if the next popup cell
+ 	    // is also a space.  If not, the wide char would be partially
+@@ -2405,7 +2423,7 @@
+ 	// popup but right half is not, clear the right half so the old
+ 	// blended value doesn't remain as a ghost after popup_move().
+ 	if (enc_utf8 && ScreenLinesUC[off] != 0
+-		&& utf_char2cells(ScreenLinesUC[off]) == 2
++		&& screen_char_cells(off) == 2
+ 		&& col + 1 < screen_Columns
+ 		&& !popup_is_under_opacity(row, col + 1))
+ 	{
+@@ -2418,7 +2436,7 @@
+ 	return;
+     }
+     if (enc_utf8 && ScreenLinesUC[off] != 0
+-	    && utf_char2cells(ScreenLinesUC[off]) == 2
++	    && screen_char_cells(off) == 2
+ 	    && col + 1 < screen_Columns
+ 	    && popup_is_under_opacity(row, col + 1))
+     {
+@@ -2493,7 +2511,7 @@
+ 	    // character
+ 	    screen_cur_col = 9999;
+ 	}
+-	else if (utf_char2cells(ScreenLinesUC[off]) > 1)
++	else if (screen_char_cells(off) > 1)
+ 	    ++screen_cur_col;
+ 
+ 	// Convert the UTF-8 character to bytes and write it.
+@@ -2783,7 +2801,7 @@
+ 		    if (ScreenLines[off] == 0
+ 			    && off > 0
+ 			    && enc_utf8 && ScreenLinesUC[off - 1] != 0
+-			    && utf_char2cells(ScreenLinesUC[off - 1]) == 2)
++			    && screen_char_cells(off - 1) == 2)
+ 			goto next_col;
+ 		}
+ 		if (screen_opacity_popup != NULL && c == ' '
+@@ -2791,7 +2809,7 @@
+ 		{
+ 		    int bg_char_cells = 1;
+ 		    if (enc_utf8 && ScreenLinesUC[off] != 0)
+-			bg_char_cells = utf_char2cells(ScreenLinesUC[off]);
++			bg_char_cells = screen_char_cells(off);
+ 
+ 		    // For wide background character, check if the next cell
+ 		    // is also being filled with space.  If not, the wide char

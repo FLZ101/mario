@@ -1,3 +1,8 @@
 CFLAGS += -I$(ROOT)/gui/libmario-ui/include
-LDFLAGS += -L$(ROOT)/gui/libmario-ui -lmario-ui
+FREETYPE_INSTALL_DIR := $(ROOT)/usr/freetype-2.13.3-install
+LIBPNG_INSTALL_DIR := $(ROOT)/usr/libpng-1.6.59-install
+ZLIB_INSTALL_DIR := $(ROOT)/usr/zlib-1.3.2-install
+LDFLAGS += -L$(ROOT)/gui/libmario-ui -L$(FREETYPE_INSTALL_DIR)/lib \
+	-L$(LIBPNG_INSTALL_DIR)/lib -L$(ZLIB_INSTALL_DIR)/lib \
+	-lmario-ui -lfreetype -lpng16 -lz
 $(EXE): $(ROOT)/gui/libmario-ui/libmario-ui.a

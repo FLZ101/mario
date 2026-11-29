@@ -5,9 +5,20 @@
 #include <stdint.h>
 
 #define TERMINAL_CONFIG_MAX_BYTES 65536U
+#define TERMINAL_CONFIG_FONT_PATH_MAX 256U
+#define TERMINAL_CONFIG_FONT_FALLBACK_MAX 5U
+#define TERMINAL_CONFIG_DEFAULT_FONT_PATH \
+	"/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"
 
 typedef struct {
 	unsigned int font_size;
+	unsigned int color_emoji;
+	unsigned int font_ligatures;
+	unsigned int line_height;
+	unsigned int line_wrap;
+	char font_path[TERMINAL_CONFIG_FONT_PATH_MAX];
+	char font_fallback_paths[TERMINAL_CONFIG_FONT_FALLBACK_MAX][TERMINAL_CONFIG_FONT_PATH_MAX];
+	unsigned int font_fallback_count;
 	unsigned int padding;
 	unsigned int opacity;
 	uint32_t foreground;

@@ -2,14 +2,18 @@
 
 set -e
 
-if [[ -z $CC || -z $FREETYPE_SRC_DIR || -z $FREETYPE_INSTALL_DIR ]] ; then
-    echo "CC, FREETYPE_SRC_DIR and FREETYPE_INSTALL_DIR are not all set"
+if [[ -z $CC || -z $FREETYPE_SRC_DIR || -z $FREETYPE_INSTALL_DIR || \
+      -z $LIBPNG_INSTALL_DIR || -z $ZLIB_INSTALL_DIR ]] ; then
+    echo "FreeType, libpng and zlib build paths are required"
     exit 1
 fi
 
-if [[ -e $FREETYPE_INSTALL_DIR ]] ; then
+if [[ -f $FREETYPE_INSTALL_DIR/include/freetype/config/ftoption.h ]] &&
+        grep -q '^#define FT_CONFIG_OPTION_USE_PNG$' \
+            "$FREETYPE_INSTALL_DIR/include/freetype/config/ftoption.h" ; then
     exit 0
 fi
+rm -rf "$FREETYPE_INSTALL_DIR"
 
 pushd $FREETYPE_SRC_DIR
 
@@ -38,7 +42,9 @@ pushd "$build_dir"
 
 export CC
 export CFLAGS="-c -ggdb ${OPTIMIZE} -fno-omit-frame-pointer \
-    -DFT_CONFIG_MODULES_H='<ftmodule.h>'"
+	-DFT_CONFIG_MODULES_H='<ftmodule.h>' \
+	-DFT_CONFIG_OPTION_USE_PNG \
+	-I$LIBPNG_INSTALL_DIR/include -I$ZLIB_INSTALL_DIR/include"
 # The Unix backend invokes autotools and probes host libraries.  Its ANSI
 # backend builds a static archive directly, avoiding accidental host deps.
 cp "$source_dir/builds/ansi/ansi.mk" config.mk
@@ -53,6 +59,8 @@ cp libfreetype.a "$FREETYPE_INSTALL_DIR/lib/"
 cp "$source_dir/include/ft2build.h" "$FREETYPE_INSTALL_DIR/include/"
 cp -R "$source_dir/include/freetype/." "$FREETYPE_INSTALL_DIR/include/freetype/"
 cp ftmodule.h "$FREETYPE_INSTALL_DIR/include/freetype/config/"
+sed -i 's@^/\* #define FT_CONFIG_OPTION_USE_PNG \*/@#define FT_CONFIG_OPTION_USE_PNG@' \
+	"$FREETYPE_INSTALL_DIR/include/freetype/config/ftoption.h"
 
 popd
 

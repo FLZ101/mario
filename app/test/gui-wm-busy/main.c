@@ -1,10 +1,13 @@
 #include <assert.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <gui/appearance.h>
+#include <gui/font.h>
 #include <mario/input.h>
 #include <gui/surface.h>
 #include <gui/surface_upload.h>
@@ -187,6 +190,34 @@ static void *test_desktop_allocate(size_t bytes)
 	return malloc(bytes);
 }
 
+static void test_runtime_font_discovery(char *resolved_path, size_t path_size)
+{
+	char data_home[] = "/tmp/gui-font-search.XXXXXX";
+	char font_directory[GUI_APPEARANCE_PATH_MAX];
+	char font_path[GUI_APPEARANCE_PATH_MAX];
+	const char *xdg_data_home = getenv("XDG_DATA_HOME");
+	char *saved_xdg_data_home = xdg_data_home ? strdup(xdg_data_home) : NULL;
+
+	assert(xdg_data_home == NULL || saved_xdg_data_home != NULL);
+	assert(mkdtemp(data_home) != NULL);
+	assert(snprintf(font_directory, sizeof(font_directory), "%s/fonts", data_home) > 0);
+	assert(snprintf(font_path, sizeof(font_path), "%s/RuntimeFont.ttf", font_directory) > 0);
+	assert(mkdir(font_directory, 0700) == 0);
+	assert(symlink("/usr/share/fonts/DejaVuSansMono.ttf", font_path) == 0);
+	assert(setenv("XDG_DATA_HOME", data_home, 1) == 0);
+	assert(gui_font_resolve_family("DejaVu Sans Mono", resolved_path, path_size));
+	assert(!strcmp(resolved_path, font_path));
+	if (saved_xdg_data_home != NULL) {
+		assert(setenv("XDG_DATA_HOME", saved_xdg_data_home, 1) == 0);
+		free(saved_xdg_data_home);
+	} else {
+		assert(unsetenv("XDG_DATA_HOME") == 0);
+	}
+	assert(unlink(font_path) == 0);
+	assert(rmdir(font_directory) == 0);
+	assert(rmdir(data_home) == 0);
+}
+
 #define main desktop_program_main
 #define malloc test_desktop_allocate
 #include "../../gui/desktop/mario-desktop/main.c"
@@ -200,13 +231,15 @@ static void cleanup_server(wm_server *server);
 static void test_desktop_appearance(void)
 {
 	static const char settings[] = "foreground=#123456\ncolor_scheme=light\n"
-		"font_family=DejaVu Sans\nfont_size=20\nactive=#abcdef\nborder=#010203\n";
-	static const char invalid[] = "font_family=unknown\nfont_size=0\nfont_size=33\n"
+		"font_family=DejaVu Sans\nfont_fallback=Sarasa Gothic SC\n"
+		"font_fallback=Noto Color Emoji\nfont_size=20\nactive=#abcdef\nborder=#010203\n";
+	static const char invalid[] = "font_size=0\nfont_size=33\n"
 		"font_path=relative.ttf\nwallpaper=relative.png\ncolor_scheme=unknown\nforeground=#bad\nunknown=1\n";
 	static const unsigned int sizes[] = { 8, 20, 32 };
 	static const char *families[] = { "DejaVu Sans", "DejaVu Sans Mono" };
 	gui_appearance appearance;
 	char path[] = "/tmp/desktop-appearance.XXXXXX";
+	char resolved_path[GUI_APPEARANCE_PATH_MAX];
 	int descriptor;
 	static wm_server server;
 	wm_window *window;
@@ -217,6 +250,7 @@ static void test_desktop_appearance(void)
 	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
 	assert(unsetenv("MARIO_DESKTOP_CONFIG") == 0);
 	assert(gui_appearance_parse(&appearance, "", 0) == 0);
+	assert(appearance.color_emoji == 1);
 	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
 	assert(gui_appearance_parse(&appearance, "wallpaper=/tmp/background.png",
 		sizeof("wallpaper=/tmp/background.png") - 1) == 0);
@@ -228,15 +262,50 @@ static void test_desktop_appearance(void)
 	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
 	assert(gui_appearance_parse(&appearance, "font_size=16", 12) == 0);
 	assert(!strcmp(appearance.font_path, "/usr/share/fonts/DejaVuSans.ttf"));
-	assert(gui_appearance_parse(&appearance, "font_family=bitmap\nfont_size=20",
-		sizeof("font_family=bitmap\nfont_size=20") - 1) == 0);
+	assert(gui_font_resolve_family("DejaVu Sans Mono", resolved_path,
+					       sizeof(resolved_path)));
+	assert(!strcmp(resolved_path, "/usr/share/fonts/DejaVuSansMono.ttf"));
+	test_runtime_font_discovery(resolved_path, sizeof(resolved_path));
+	assert(!gui_font_resolve_family("not an installed family", resolved_path,
+					 sizeof(resolved_path)));
+	assert(gui_font_resolve_family_or_fallback("not an installed family",
+						   "/usr/share/fonts/DejaVuSans.ttf",
+						   resolved_path, sizeof(resolved_path)));
+	assert(!strcmp(resolved_path, "/usr/share/fonts/DejaVuSans.ttf"));
+	assert(gui_appearance_parse(&appearance, "font_family=not an installed family",
+		sizeof("font_family=not an installed family") - 1) == 0);
+	assert(!strcmp(appearance.font_path, "/usr/share/fonts/DejaVuSans.ttf"));
+	assert(gui_appearance_parse(&appearance,
+		"font_family=DejaVu Sans\nfont_fallback=not an installed family",
+		sizeof("font_family=DejaVu Sans\nfont_fallback=not an installed family") - 1) == 0);
+	assert(appearance.font_fallback_count == 0);
+	assert(gui_appearance_parse(&appearance, "font_family=DejaVu Sans Mono Bold",
+		sizeof("font_family=DejaVu Sans Mono Bold") - 1) == 0);
+	assert(!strcmp(appearance.font_path, "/usr/share/fonts/DejaVuSansMono-Bold.ttf"));
+	assert(gui_appearance_parse(&appearance,
+		"font_family=DejaVu Sans Mono Nerd\nfont_fallback=Sarasa Gothic SC\n"
+		"font_fallback=Noto Color Emoji",
+		sizeof("font_family=DejaVu Sans Mono Nerd\nfont_fallback=Sarasa Gothic SC\n"
+		"font_fallback=Noto Color Emoji") - 1) == 0);
+	assert(!strcmp(appearance.font_path,
+		"/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"));
+	assert(appearance.font_fallback_count == 2);
+	assert(!strcmp(appearance.font_fallback_paths[0],
+		"/usr/share/fonts/SarasaGothicSC-Regular.ttf"));
+	assert(!strcmp(appearance.font_fallback_paths[1],
+		"/usr/share/fonts/NotoColorEmoji.ttf"));
+	assert(gui_appearance_parse(&appearance,
+		"font_family=bitmap\nfont_size=20\ncolor_emoji=false",
+		sizeof("font_family=bitmap\nfont_size=20\ncolor_emoji=false") - 1) == 0);
 	assert(appearance.font_path[0] == '\0' && appearance.font_size == 20);
+	assert(appearance.color_emoji == 0);
 	assert(gui_appearance_parse(&appearance, settings, GUI_APPEARANCE_MAX_BYTES + 1) < 0);
 	descriptor = mkstemp(path);
 	assert(descriptor >= 0 && write(descriptor, settings, sizeof(settings) - 1) == sizeof(settings) - 1);
 	assert(close(descriptor) == 0 && setenv("MARIO_DESKTOP_CONFIG", path, 1) == 0);
 	gui_appearance_load(&appearance);
 	assert(appearance.font_size == 20 && appearance.colors[GUI_APPEARANCE_FOREGROUND] == 0x00123456);
+	assert(appearance.font_fallback_count == 2);
 	assert(appearance.colors[GUI_APPEARANCE_BACKGROUND] == 0x00f8fafc);
 	assert(appearance.colors[GUI_APPEARANCE_ACTIVE] == 0x00abcdef);
 	assert(unlink(path) == 0 && mkfifo(path, 0600) == 0);

@@ -278,7 +278,7 @@ Change:
   buffers, uses a fixed CP437 bitmap/palette, honors real stride and masks, and
   implements a software cursor without depending on `/dev/fb0` or userspace.
 - `src/video/font_cp437_18x32_gray.inc`: add the checked-in 256-glyph bitmap generated
-  once from the bundled DejaVu Sans Mono source, with source/license metadata.
+  once from the bundled DejaVu Sans Mono Nerd Font source, with source/license metadata.
 - `src/fs/char/console.c`: render the existing 80x25 text-VT cell buffers with
   a VGA-compatible 9x16 CP437 renderer centered in a 9x18 cell, leaving a
   two-unit line gap, whenever a framebuffer is enabled; retain the legacy-VGA
@@ -663,12 +663,11 @@ Change:
   rather than misusing a 32-bit `gui_surface` for glyph coverage.
 - `app/gui/libmario-ui/src/event.c`: keyboard/mouse translation and event queue.
 - `app/gui/libmario-ui/src/widget.c`: first `gui_label`/`gui_button` widgets.
-- `app/gui/libmario-ui/assets/fonts/`: bundle the pinned DejaVu Sans and
-  DejaVu Sans Mono sources; `rd/copy_files.py` installs them under
+- `app/gui/libmario-ui/assets/fonts/`: bundle the pinned DejaVu Sans Mono Nerd
+  Font; `rd/copy_files.py` installs it under
   `/usr/share/fonts` in the common image.
-- `tests/gui/gui-font.test`: render a known string and compare the screen.
-- `tests/gui/gui-font.test`: also render the same codepoint in DejaVu Sans and
-  DejaVu Sans Mono to prove that cache entries are face-specific.
+- `tests/gui/gui-font.test`: render glyphs from the bundled DejaVu Sans Mono
+  Nerd Font and its CJK and emoji fallbacks.
 - `tests/gui/gui-event.test`: inject keyboard/mouse input and verify a moving
   cursor or button state, focus-reset behavior, and cancellation of a drag
   during a graphics/text transition.

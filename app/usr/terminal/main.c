@@ -40,7 +40,7 @@
 #define TERMINAL_CURSOR_BLINK_MS 500U
 #define TERMINAL_SCROLLBACK_LINES 128U
 #define TERMINAL_WHEEL_LINES 3
-#define TERMINAL_FONT_PATH "/usr/share/fonts/DejaVuSansMNerdFontMono-Regular.ttf"
+#define TERMINAL_LIGATURE_MAX_COLUMNS 8U
 
 typedef struct {
 	int fd;
@@ -80,6 +80,7 @@ typedef struct {
 	gui_rect content;
 	gui_color *pixels;
 	gui_font *font;
+	gui_font *bold_font;
 	terminal_config config;
 	uint32_t cell_width;
 	uint32_t cell_height;
@@ -171,19 +172,46 @@ static int terminal_setup_font(terminal_state *state)
 {
 	gui_font_metrics metrics;
 	gui_font_glyph glyph;
+	uint32_t natural_cell_height = TERMINAL_CELL_HEIGHT;
+	int natural_baseline = TERMINAL_FONT_HEIGHT;
 
-	state->font = gui_font_load(TERMINAL_FONT_PATH, terminal_settings(state)->font_size);
+	state->font = gui_font_load(terminal_settings(state)->font_path,
+		terminal_settings(state)->font_size);
 	if (state->font == NULL)
 		return -1;
-	if (terminal_settings(state)->font_size == TERMINAL_FONT_HEIGHT)
-		return 0;
-	if (!gui_font_get_metrics(state->font, &metrics) ||
-	    !gui_font_get_glyph(state->font, 'M', &glyph) || glyph.advance <= 0 ||
-	    metrics.ascent <= 0 || metrics.descent > 0 || metrics.line_gap < 0)
-		return -1;
-	state->cell_width = (uint32_t)glyph.advance;
-	state->cell_height = (uint32_t)(metrics.ascent - metrics.descent + metrics.line_gap);
-	state->font_baseline = metrics.ascent;
+	gui_font_set_color_emoji(state->font,
+		terminal_settings(state)->color_emoji);
+	gui_font_set_ligatures(state->font,
+		terminal_settings(state)->font_ligatures);
+	state->bold_font = gui_font_load_style(terminal_settings(state)->font_path,
+		terminal_settings(state)->font_size, 1);
+	gui_font_set_color_emoji(state->bold_font,
+		terminal_settings(state)->color_emoji);
+	gui_font_set_ligatures(state->bold_font,
+		terminal_settings(state)->font_ligatures);
+	for (unsigned int index = 0;
+	     index < terminal_settings(state)->font_fallback_count; index++) {
+		gui_font_add_fallback(state->font,
+			terminal_settings(state)->font_fallback_paths[index]);
+		if (state->bold_font != NULL)
+			gui_font_add_fallback(state->bold_font,
+				terminal_settings(state)->font_fallback_paths[index]);
+	}
+	if (terminal_settings(state)->font_size != TERMINAL_FONT_HEIGHT) {
+		if (!gui_font_get_metrics(state->font, &metrics) ||
+		    !gui_font_get_glyph(state->font, 'M', &glyph) || glyph.advance <= 0 ||
+		    metrics.ascent <= 0 || metrics.descent > 0 || metrics.line_gap < 0)
+			return -1;
+		state->cell_width = (uint32_t)glyph.advance;
+		natural_cell_height = (uint32_t)(metrics.ascent - metrics.descent + metrics.line_gap);
+		natural_baseline = metrics.ascent;
+	}
+	state->cell_height = natural_cell_height;
+	state->font_baseline = natural_baseline;
+	if (terminal_settings(state)->line_height != 0) {
+		state->cell_height = terminal_settings(state)->line_height;
+		state->font_baseline += ((int)state->cell_height - (int)natural_cell_height) / 2;
+	}
 	return 0;
 }
 
@@ -303,6 +331,18 @@ static size_t terminal_encode_utf8(uint32_t codepoint, char bytes[4])
 	return 4;
 }
 
+static void terminal_encode_cell_utf8(const terminal_vt_cell *cell,
+				      char bytes[TERMINAL_VT_CELL_TEXT_BYTES])
+{
+	size_t length = terminal_encode_utf8(cell->codepoint, bytes);
+
+	if (cell->variation_selector != 0)
+		length += terminal_encode_utf8(cell->variation_selector, bytes + length);
+	for (uint8_t index = 0; index < cell->sequence_length; index++)
+		length += terminal_encode_utf8(cell->sequence[index], bytes + length);
+	bytes[length] = '\0';
+}
+
 static uint32_t terminal_axis_padding(uint32_t size, uint32_t cell_size, uint32_t padding)
 {
 	uint32_t limit = size > cell_size ? (size - cell_size) / 2 : 0;
@@ -324,6 +364,11 @@ static int terminal_resize_grid(terminal_state *state, uint32_t width,
 	uint32_t padding = terminal_settings(state)->padding;
 	uint32_t rows;
 	uint32_t columns;
+	uint32_t scrollback_lines = TERMINAL_SCROLLBACK_LINES;
+	uint64_t source_rows;
+	uint64_t expansion_factor;
+	uint64_t required_rows;
+	uint64_t required_scrollback;
 	size_t cell_count;
 	size_t scrollback_cell_count;
 	size_t pixel_count;
@@ -341,12 +386,24 @@ static int terminal_resize_grid(terminal_state *state, uint32_t width,
 	content.h = height - 2 * (uint32_t)content.y;
 	columns = (uint32_t)content.w >= cell_width ? content.w / cell_width : 1;
 	rows = (uint32_t)content.h >= cell_height ? content.h / cell_height : 1;
+	if (state->primary_cells != NULL) {
+		source_rows = (uint64_t)state->vt.scrollback_count + state->vt.rows;
+		expansion_factor = ((uint64_t)state->vt.columns + columns - 1) / columns;
+		if (source_rows != 0 && expansion_factor > UINT64_MAX / source_rows)
+			return -1;
+		required_rows = source_rows * expansion_factor;
+		required_scrollback = required_rows > rows ? required_rows - rows : 0;
+		if (required_scrollback > UINT32_MAX)
+			return -1;
+		if (scrollback_lines < required_scrollback)
+			scrollback_lines = (uint32_t)required_scrollback;
+	}
 	if (rows > SIZE_MAX / columns / sizeof(*primary_cells))
 		return -1;
 	cell_count = (size_t)rows * columns;
-	if (TERMINAL_SCROLLBACK_LINES > SIZE_MAX / columns)
+	if (scrollback_lines > SIZE_MAX / columns)
 		return -1;
-	scrollback_cell_count = (size_t)TERMINAL_SCROLLBACK_LINES * columns;
+	scrollback_cell_count = (size_t)scrollback_lines * columns;
 	pixel_count = (size_t)width * height;
 	if (pixel_count > SIZE_MAX / sizeof(*pixels))
 		return -1;
@@ -362,13 +419,15 @@ static int terminal_resize_grid(terminal_state *state, uint32_t width,
 		if (terminal_vt_init(&resized, primary_cells, alternate_cells, rows,
 			columns) < 0)
 			goto out;
+		resized.line_wrap_default = terminal_settings(state)->line_wrap;
+		resized.line_wrap_enabled = resized.line_wrap_default;
 		if (terminal_vt_set_scrollback(&resized, scrollback_cells,
-			TERMINAL_SCROLLBACK_LINES) < 0)
+			scrollback_lines) < 0)
 			goto out;
 	} else {
 		resized = state->vt;
 		if (terminal_vt_resize(&resized, primary_cells, alternate_cells,
-			scrollback_cells, TERMINAL_SCROLLBACK_LINES, rows, columns) < 0)
+			scrollback_cells, scrollback_lines, rows, columns) < 0)
 			goto out;
 	}
 	free(state->primary_cells);
@@ -412,22 +471,23 @@ static gui_rect terminal_cell_bounds(const terminal_state *state, uint32_t row, 
 }
 
 static gui_rect terminal_glyph_bounds(terminal_state *state, uint32_t row,
-				     uint32_t column, uint32_t codepoint)
+				     uint32_t column, const terminal_vt_cell *cell)
 {
 	gui_rect bounds = terminal_cell_bounds(state, row, column);
+	gui_font *font = (cell->attributes & TERMINAL_VT_ATTRIBUTE_BOLD) &&
+		state->bold_font != NULL ? state->bold_font : state->font;
 	gui_font_glyph glyph;
-	gui_text_glyph decoded;
-	char bytes[5] = { 0 };
-	const char *cursor = bytes;
 
-	if (codepoint == 0)
+	if (cell->codepoint == 0)
 		return (gui_rect) { 0 };
-	terminal_encode_utf8(codepoint, bytes);
-	if (gui_text_next(&cursor, &decoded) && decoded.source == GUI_TEXT_GLYPH_FONT &&
-	    gui_font_get_glyph(state->font, decoded.codepoint, &glyph)) {
+	if (gui_font_get_glyph_variant(font, cell->codepoint,
+				       cell->variation_selector, &glyph)) {
 		bounds.x += glyph.x_offset;
 		bounds.y += terminal_baseline(state) - glyph.y_offset;
 		bounds.w = glyph.width;
+		if (gui_text_codepoint_columns(cell->codepoint) == 2 &&
+		    bounds.w < (int)(terminal_cell_width(state) * 2))
+			bounds.w = terminal_cell_width(state) * 2;
 		bounds.h = glyph.height;
 	} else {
 		bounds.y += terminal_baseline(state) - 14;
@@ -476,7 +536,114 @@ static void terminal_add_damage(gui_rect content, gui_rect *damage,
 static int terminal_same_cell(const terminal_vt_cell *first, const terminal_vt_cell *second)
 {
 	return first->codepoint == second->codepoint && first->foreground == second->foreground &&
-		first->background == second->background && first->attributes == second->attributes;
+		first->background == second->background && first->attributes == second->attributes &&
+		first->variation_selector == second->variation_selector &&
+		first->sequence_length == second->sequence_length &&
+		!memcmp(first->sequence, second->sequence,
+			(size_t)first->sequence_length * sizeof(first->sequence[0])) &&
+		first->flags == second->flags;
+}
+
+static gui_font *terminal_cell_font(const terminal_state *state,
+				    const terminal_vt_cell *cell)
+{
+	return (cell->attributes & TERMINAL_VT_ATTRIBUTE_BOLD) && state->bold_font != NULL ?
+		state->bold_font : state->font;
+}
+
+static int terminal_find_ligature(const terminal_state *state,
+				  const terminal_vt_cell *line, uint32_t column,
+				  uint32_t *column_count, gui_font_glyph *glyph)
+{
+	const terminal_vt_cell *first = line + column;
+	uint32_t codepoints[TERMINAL_LIGATURE_MAX_COLUMNS];
+	uint32_t available = state->vt.columns - column;
+	uint32_t count = available < TERMINAL_LIGATURE_MAX_COLUMNS ?
+		available : TERMINAL_LIGATURE_MAX_COLUMNS;
+	gui_font *font;
+
+	/* Shape only uniform single-cell runs; VT cursor and wrap positions stay unchanged. */
+	if (!terminal_settings(state)->font_ligatures || first->codepoint <= 0x20 ||
+	    first->sequence_length != 0 || first->variation_selector != 0 ||
+	    (first->flags & TERMINAL_VT_CELL_WIDE_TRAIL))
+		return 0;
+	font = terminal_cell_font(state, first);
+	for (uint32_t index = 0; index < count; index++) {
+		const terminal_vt_cell *cell = first + index;
+
+		if (cell->codepoint <= 0x20 || cell->sequence_length != 0 ||
+		    cell->variation_selector != 0 ||
+		    (cell->flags & TERMINAL_VT_CELL_WIDE_TRAIL) ||
+		    gui_text_codepoint_columns(cell->codepoint) != 1 ||
+		    cell->attributes != first->attributes ||
+		    cell->foreground != first->foreground ||
+		    cell->background != first->background ||
+		    terminal_cell_font(state, cell) != font) {
+			count = index;
+			break;
+		}
+		codepoints[index] = cell->codepoint;
+	}
+	for (uint32_t length = count; length > 1; length--)
+		if (gui_font_get_ligature(font, codepoints, length, glyph)) {
+			*column_count = length;
+			return 1;
+		}
+	return 0;
+}
+
+static int terminal_find_ligature_covering(const terminal_state *state,
+					   const terminal_vt_cell *line,
+					   uint32_t column, uint32_t *start,
+					   uint32_t *column_count,
+					   gui_font_glyph *glyph)
+{
+	uint32_t first = column >= TERMINAL_LIGATURE_MAX_COLUMNS - 1 ?
+		column - (TERMINAL_LIGATURE_MAX_COLUMNS - 1) : 0;
+
+	for (uint32_t candidate = first; candidate <= column; candidate++) {
+		uint32_t count;
+
+		if (terminal_find_ligature(state, line, candidate, &count, glyph) &&
+		    candidate + count > column) {
+			*start = candidate;
+			*column_count = count;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* Block and underline cursors cover the glyph even when VT points at its trail cell. */
+static const terminal_vt_cell *terminal_cursor_cell(const terminal_vt_cell *cells,
+						    uint32_t columns, uint32_t row,
+						    uint32_t *column,
+						    terminal_vt_cursor_shape shape)
+{
+	const terminal_vt_cell *cell = cells + (size_t)row * columns + *column;
+
+	if (shape != TERMINAL_VT_CURSOR_BAR && *column != 0 &&
+	    (cell->flags & TERMINAL_VT_CELL_WIDE_TRAIL)) {
+		(*column)--;
+		cell--;
+	}
+	return cell;
+}
+
+static gui_rect terminal_cursor_bounds(const terminal_state *state,
+				       const terminal_vt_cell *cells, uint32_t row,
+				       uint32_t column, terminal_vt_cursor_shape shape)
+{
+	gui_rect bounds;
+
+	terminal_cursor_cell(cells, state->vt.columns, row, &column, shape);
+	bounds = terminal_cell_bounds(state, row, column);
+
+	if (shape != TERMINAL_VT_CURSOR_BAR && column + 1 < state->vt.columns &&
+	    (cells[(size_t)row * state->vt.columns + column + 1].flags &
+	     TERMINAL_VT_CELL_WIDE_TRAIL))
+		bounds.w *= 2;
+	return bounds;
 }
 
 static void terminal_cell_colors(const terminal_state *state, const terminal_vt_cell *cell,
@@ -522,29 +689,68 @@ static void terminal_draw_cell_foreground(const terminal_state *state,
 	terminal_cell_colors(state, cell, &foreground, &background);
 	(void)background;
 	if (cell->codepoint != 0) {
-		char bytes[5] = { 0 };
+		char bytes[TERMINAL_VT_CELL_TEXT_BYTES] = { 0 };
 
-		terminal_encode_utf8(cell->codepoint, bytes);
+		terminal_encode_cell_utf8(cell, bytes);
 		gui_font_draw_text(surface, bounds.x, bounds.y + terminal_baseline(state),
-			state->font, bytes, foreground);
+			terminal_cell_font(state, cell), bytes, foreground);
 	}
 	if (cell->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE)
 		gui_fill_rect(surface, (gui_rect) { bounds.x, bounds.y + (int)terminal_cell_height(state) - 2,
 			terminal_cell_width(state), 1 }, foreground);
 }
 
+static void terminal_draw_ligature(const terminal_state *state, gui_surface *surface,
+				   uint32_t row, uint32_t column,
+				   uint32_t column_count,
+				   const terminal_vt_cell *cell,
+				   const gui_font_glyph *glyph,
+				   int offset_x, int offset_y)
+{
+	gui_rect bounds = terminal_cell_bounds(state, row, column);
+	gui_color foreground;
+	gui_color background;
+
+	bounds.x -= offset_x;
+	bounds.y -= offset_y;
+	terminal_cell_colors(state, cell, &foreground, &background);
+	(void)background;
+	gui_font_draw_glyph(surface, bounds.x, bounds.y + terminal_baseline(state),
+		glyph, foreground);
+	for (uint32_t index = 0; index < column_count; index++) {
+		const terminal_vt_cell *member = cell + index;
+		gui_rect member_bounds;
+		gui_color member_foreground;
+		gui_color member_background;
+
+		if (!(member->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE))
+			continue;
+		member_bounds = terminal_cell_bounds(state, row, column + index);
+		member_bounds.x -= offset_x;
+		member_bounds.y -= offset_y;
+		terminal_cell_colors(state, member, &member_foreground, &member_background);
+		(void)member_background;
+		gui_fill_rect(surface, (gui_rect) { member_bounds.x,
+			member_bounds.y + (int)terminal_cell_height(state) - 2,
+			terminal_cell_width(state), 1 }, member_foreground);
+	}
+}
+
 static void terminal_draw_cursor(const terminal_state *state, gui_surface *surface,
 				 int offset_x, int offset_y)
 {
-	gui_rect bounds = terminal_cell_bounds(state, state->vt.cursor_row, state->vt.cursor_column);
-	const terminal_vt_cell *cell = state->vt.cells +
-		(size_t)state->vt.cursor_row * state->vt.columns + state->vt.cursor_column;
+	uint32_t column = state->vt.cursor_column;
+	gui_rect bounds;
+	const terminal_vt_cell *cell = terminal_cursor_cell(state->vt.cells,
+		state->vt.columns, state->vt.cursor_row, &column, state->vt.cursor_shape);
 	gui_surface clipped;
 	int left;
 	int top;
 	int right;
 	int bottom;
 
+	bounds = terminal_cursor_bounds(state, state->vt.cells, state->vt.cursor_row,
+		state->vt.cursor_column, state->vt.cursor_shape);
 	bounds.x -= offset_x;
 	bounds.y -= offset_y;
 	if (state->vt.cursor_shape == TERMINAL_VT_CURSOR_UNDERLINE) {
@@ -564,12 +770,35 @@ static void terminal_draw_cursor(const terminal_state *state, gui_surface *surfa
 	clipped = (gui_surface) { .width = right - left, .height = bottom - top,
 		.stride = surface->stride, .pixels = surface->pixels +
 			(size_t)top * surface->stride + left };
-	if (cell->codepoint != 0) {
-		char bytes[5] = { 0 };
+	if (terminal_settings(state)->font_ligatures) {
+		uint32_t start;
+		uint32_t column_count;
+		gui_font_glyph glyph;
 
-		terminal_encode_utf8(cell->codepoint, bytes);
+		if (terminal_find_ligature_covering(state,
+			state->vt.cells + (size_t)state->vt.cursor_row * state->vt.columns,
+			column, &start, &column_count, &glyph)) {
+			gui_rect ligature_bounds = terminal_cell_bounds(state,
+				state->vt.cursor_row, start);
+
+			gui_font_draw_glyph(&clipped,
+				ligature_bounds.x - offset_x - left,
+				ligature_bounds.y - offset_y - top + terminal_baseline(state),
+				&glyph, terminal_settings(state)->background);
+			if (cell->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE)
+				gui_fill_rect(&clipped, (gui_rect) { bounds.x - left,
+					bounds.y - top + (int)terminal_cell_height(state) - 2,
+					terminal_cell_width(state), 1 },
+					terminal_settings(state)->background);
+			return;
+		}
+	}
+	if (cell->codepoint != 0) {
+		char bytes[TERMINAL_VT_CELL_TEXT_BYTES] = { 0 };
+
+		terminal_encode_cell_utf8(cell, bytes);
 		gui_font_draw_text(&clipped, bounds.x - left, bounds.y - top + terminal_baseline(state),
-			state->font, bytes, terminal_settings(state)->background);
+			terminal_cell_font(state, cell), bytes, terminal_settings(state)->background);
 	}
 	if (cell->attributes & TERMINAL_VT_ATTRIBUTE_UNDERLINE)
 		gui_fill_rect(&clipped, (gui_rect) { bounds.x - left,
@@ -600,8 +829,8 @@ static int terminal_render(terminal_state *state)
 				if (terminal_same_cell(cell, old))
 					continue;
 				terminal_add_damage(state->content, &damage, terminal_cell_bounds(state, row, column));
-				terminal_add_damage(state->content, &damage, terminal_glyph_bounds(state, row, column, old->codepoint));
-				terminal_add_damage(state->content, &damage, terminal_glyph_bounds(state, row, column, cell->codepoint));
+				terminal_add_damage(state->content, &damage, terminal_glyph_bounds(state, row, column, old));
+				terminal_add_damage(state->content, &damage, terminal_glyph_bounds(state, row, column, cell));
 			}
 		}
 		if (cursor_visible != state->rendered_cursor_visible ||
@@ -609,11 +838,35 @@ static int terminal_render(terminal_state *state)
 		    state->vt.cursor_row != state->rendered_cursor_row ||
 		    state->vt.cursor_column != state->rendered_cursor_column) {
 			if (state->rendered_cursor_visible)
-				terminal_add_damage(state->content, &damage, terminal_cell_bounds(state,
-					state->rendered_cursor_row, state->rendered_cursor_column));
+				terminal_add_damage(state->content, &damage, terminal_cursor_bounds(state,
+					state->rendered_cells, state->rendered_cursor_row,
+					state->rendered_cursor_column, state->rendered_cursor_shape));
 			if (cursor_visible)
-				terminal_add_damage(state->content, &damage, terminal_cell_bounds(state, state->vt.cursor_row, state->vt.cursor_column));
+				terminal_add_damage(state->content, &damage, terminal_cursor_bounds(state,
+					state->vt.cells, state->vt.cursor_row, state->vt.cursor_column,
+					state->vt.cursor_shape));
 		}
+	}
+	if (terminal_settings(state)->font_ligatures && damage.w > 0 && damage.h > 0) {
+		int64_t top = damage.y > state->content.y ? damage.y : state->content.y;
+		int64_t bottom = (int64_t)damage.y + damage.h;
+		int64_t content_bottom = (int64_t)state->content.y + state->content.h;
+		uint32_t cell_height = terminal_cell_height(state);
+		uint32_t first_row;
+		uint32_t end_row;
+
+		/* Redraw whole affected rows so edits invalidate neighboring ligature runs. */
+		if (bottom > content_bottom)
+			bottom = content_bottom;
+		first_row = (uint32_t)(top - state->content.y) / cell_height;
+		end_row = (uint32_t)(bottom - state->content.y + cell_height - 1) /
+			cell_height;
+		if (end_row > state->vt.rows)
+			end_row = state->vt.rows;
+		damage.x = state->content.x;
+		damage.y = state->content.y + first_row * cell_height;
+		damage.w = state->content.w;
+		damage.h = (end_row - first_row) * cell_height;
 	}
 	state->render_damage = damage;
 	if (damage.w == 0 || damage.h == 0)
@@ -634,7 +887,7 @@ static int terminal_render(terminal_state *state)
 			const terminal_vt_cell *cell = line + column;
 
 			if (terminal_rect_intersects(damage, terminal_cell_bounds(state, row, column)) ||
-			    terminal_rect_intersects(damage, terminal_glyph_bounds(state, row, column, cell->codepoint)))
+			    terminal_rect_intersects(damage, terminal_glyph_bounds(state, row, column, cell)))
 				terminal_draw_cell_background(state, &clipped, row, column, cell,
 					damage.x, damage.y);
 		}
@@ -646,9 +899,20 @@ static int terminal_render(terminal_state *state)
 			const terminal_vt_cell *cell = line + column;
 
 			if (terminal_rect_intersects(damage, terminal_cell_bounds(state, row, column)) ||
-			    terminal_rect_intersects(damage, terminal_glyph_bounds(state, row, column, cell->codepoint)))
+			    terminal_rect_intersects(damage, terminal_glyph_bounds(state, row, column, cell))) {
+				uint32_t column_count;
+				gui_font_glyph glyph;
+
+				if (terminal_find_ligature(state, line, column,
+						   &column_count, &glyph)) {
+					terminal_draw_ligature(state, &clipped, row, column,
+						column_count, cell, &glyph, damage.x, damage.y);
+					column += column_count - 1;
+					continue;
+				}
 				terminal_draw_cell_foreground(state, &clipped, row, column, cell,
 					damage.x, damage.y);
+			}
 		}
 		if (state->vt.view_offset != 0)
 			memcpy(state->rendered_cells + (size_t)row * state->vt.columns, line,
@@ -1347,6 +1611,7 @@ out:
 	if (master >= 0)
 		close(master);
 	gui_font_destroy(state.font);
+	gui_font_destroy(state.bold_font);
 	free(state.primary_cells);
 	free(state.alternate_cells);
 	free(state.scrollback_cells);

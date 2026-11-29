@@ -3,6 +3,9 @@ CFLAGS += -I$(ROOT)/usr/terminal
 OBJS += $(ROOT)/usr/terminal/vt.o
 OBJS += $(ROOT)/usr/terminal/config.o
 CFLAGS += -I$(ROOT)/gui/libmario-ui/include
-LDFLAGS += -L$(ROOT)/gui/libmario-ui -lmario-ui
-LDFLAGS += -static -L$(ROOT)/usr/freetype-2.13.3-install/lib -lfreetype
+LDFLAGS += -L$(ROOT)/gui/libmario-ui
+LDFLAGS += -static -L$(ROOT)/usr/freetype-2.13.3-install/lib \
+	-L$(ROOT)/usr/libpng-1.6.59-install/lib \
+	-L$(ROOT)/usr/zlib-1.3.2-install/lib \
+	-lmario-ui -lfreetype -lpng16 -lz
 $(EXE): $(ROOT)/gui/libmario-ui/libmario-ui.a
