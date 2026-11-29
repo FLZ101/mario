@@ -5,9 +5,9 @@
 Implement a system-level Pinyin input method that works in Mario GUI
 applications and the Mario terminal. The first release targets offline
 Simplified Chinese, full Pinyin on a US QWERTY layout, and a small, auditable
-runtime footprint. The MVP uses an in-tree, project-maintained phrase table and
-a standalone C engine; it adds no external engine dependency or third-party
-dictionary corpus.
+runtime footprint. The MVP uses an in-tree, project-maintained phrase table,
+a compact MIT-licensed per-character reading map, and a standalone C engine; it
+adds no external engine dependency or third-party phrase corpus.
 
 ## Resolved Design Choices
 
@@ -22,7 +22,7 @@ dictionary corpus.
 - Show a WM-owned, window-anchored candidate panel at the focused content
   area's upper-left corner, clamped to the screen. It shows the preedit,
   numbered candidates, and the current page; caret positioning remains deferred.
-- Keep the dictionary read-only and in-tree. Bound Pinyin input to 64 bytes,
+- Keep phrase entries in-tree and reading data read-only. Bound Pinyin input to 64 bytes,
   visible candidates to 9, committed text to 1024 UTF-8 bytes, dictionary data
   to 128 KiB, and engine heap use to 256 KiB. Target engine initialization below
   25 ms on the QEMU guest; record actual image and startup measurements during
@@ -133,7 +133,8 @@ dictionary corpus.
   activation chord and finalize the composing-key contract above.
 - The engine choice is standalone C because Mario's target runtime is a small
   statically linked userspace and the MVP needs no online or personalized data.
-  Keep the phrase table in-tree; do not import a third-party dictionary.
+  Keep phrase entries in-tree; use a compact, attributed reading map rather than
+  importing a third-party phrase corpus.
 - Build a host-side probe using representative inputs such as `nihao`,
   `zhongguo`, and `xi'an`; record binary/data size, initialization time, and
   peak allocation against the limits above.

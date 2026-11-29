@@ -1,0 +1,2 @@
+RUN: /usr/bin/test/gui-pinyin.exe
+CHECK: gui-pinyin: segmentation, ranking, paging and editing pass

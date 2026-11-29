@@ -210,6 +210,8 @@ def copy_rootfs_files(
         "app/gui/desktop/mario-desktop/mario-desktop.exe": "usr/bin/mario-desktop",
         "app/gui/desktop/mario-wm/mario-wm.exe": "usr/bin/mario-wm",
         "app/gui/desktop/assets/cursor-arrow-16.rgba": "usr/share/mario/cursor-arrow-16.rgba",
+        "rd/assets/pinyin/pinyin-chars.tsv": "usr/share/mario/pinyin-chars.tsv",
+        "rd/assets/pinyin/LICENSE-pinyin-data.txt": "usr/share/doc/mario-pinyin/LICENSE-pinyin-data.txt",
         "app/gui/libmario-ui/assets/fonts/*.ttf": "usr/share/fonts",
         "app/gui/libmario-ui/assets/fonts/LICENSE-DejaVu.txt": "usr/share/fonts/LICENSE-DejaVu.txt",
         "app/gui/libmario-ui/assets/fonts/LICENSE-DejaVuNerdFont.txt": "usr/share/fonts/LICENSE-DejaVuNerdFont.txt",
