@@ -1,148 +1,224 @@
 # Mario Pinyin Input Method Plan
 
-## Goal
+## Status and Goal
 
-Add a system-level Chinese Pinyin input method that works consistently in Mario
-desktop applications and the Mario terminal. The first release targets
-Simplified Chinese with full Pinyin on a QWERTY keyboard, offline operation, and
-a small, auditable runtime footprint.
+Implement a system-level Pinyin input method that works in Mario GUI
+applications and the Mario terminal. The first release targets offline
+Simplified Chinese, full Pinyin on a US QWERTY layout, and a small, auditable
+runtime footprint. The MVP uses an in-tree, project-maintained phrase table and
+a standalone C engine; it adds no external engine dependency or third-party
+dictionary corpus.
 
-## Initial Scope
+## Resolved Design Choices
 
-- Support composition, candidate selection, commit, and cancellation.
-- Deliver committed UTF-8 text to native GUI applications and terminal programs.
-- Keep composition isolated to the focused window and reset it on focus/input
-  state changes.
-- Bundle all required engine data in the boot image; do not require network
-  access.
-- Defer Traditional Chinese, fuzzy Pinyin, tone input, personalized learning,
-  voice input, and non-graphical text VTs until the basic path is reliable.
+- The feature is enabled by default, but starts in Latin mode. `Super+Space`
+  toggles Chinese composition for the desktop session; the mode is not persisted
+  across WM restarts. This avoids changing ordinary typing unexpectedly and
+  does not take terminal `Ctrl+Space` away from applications.
+- When no candidate matches, `Space` commits the raw Pinyin and then inserts one
+  space. Punctuation commits raw Pinyin and passes the punctuation through once.
+  `Enter` commits raw Pinyin and is consumed, so it cannot also submit a shell
+  command.
+- Show a WM-owned, window-anchored candidate panel at the focused content
+  area's upper-left corner, clamped to the screen. It shows the preedit,
+  numbered candidates, and the current page; caret positioning remains deferred.
+- Keep the dictionary read-only and in-tree. Bound Pinyin input to 64 bytes,
+  visible candidates to 9, committed text to 1024 UTF-8 bytes, dictionary data
+  to 128 KiB, and engine heap use to 256 KiB. Target engine initialization below
+  25 ms on the QEMU guest; record actual image and startup measurements during
+  implementation.
+
+## MVP Contract
+
+- Support lowercase full Pinyin, preedit editing, candidate selection, commit,
+  and cancellation. Do not require tone marks or personalized learning.
+- Keep the input-method enabled state at desktop scope, but bind each active
+  composition to the currently focused window. A focus change clears preedit
+  without silently sending it to the next window.
+- Do not log composition text or committed text. Bundle the engine data and
+  dictionary in the boot image; do not require network access or writable user
+  data for the MVP.
+- Use `Super+Space` for the MVP activation shortcut. It does not conflict with
+  the reserved `Super+W` / `Super+F` shortcuts or terminal `Ctrl+Space`; make
+  the binding configurable.
+- Defer Traditional Chinese conversion, fuzzy Pinyin, tone input, voice input,
+  learning, editable dictionaries, and non-graphical text VTs.
+
+### Key Behavior While Composing
+
+- `a`–`z` extend the Pinyin preedit; `Backspace` removes its last input
+  character. Invalid or incomplete input remains editable and produces no
+  commit by itself.
+- An apostrophe between Pinyin letters is a syllable separator (for example,
+  `xi'an`); outside a composition it is ordinary punctuation.
+- `Space` selects the highlighted candidate (the first candidate initially).
+  `Up`/`Down` move the highlight and `PageUp`/`PageDown` change candidate
+  pages. Number keys select visible candidates only when a candidate list is
+  active; otherwise the number is passed through after resolving preedit.
+- `Enter` commits the highlighted candidate and is consumed; it must not also
+  submit a terminal command. If there are no candidates, commit the raw Pinyin
+  first, requiring another `Enter` to submit. `Escape` cancels preedit without
+  committing it.
+- If `Space` or punctuation arrives with no candidates, commit the raw Pinyin
+  first. Punctuation then passes through exactly once. With no active preedit,
+  ordinary keys go to the focused client unchanged.
+- Reserved WM shortcuts take precedence and are never added to Pinyin. A
+  non-focus-changing shortcut or mode toggle commits the highlighted candidate
+  when available, otherwise cancels incomplete preedit, then forwards the
+  shortcut exactly once. A focus change always cancels preedit.
 
 ## Current Constraints
 
-- `mario-wm` translates keyboard scancodes to keysyms and routes input to the
-  focused client. Its current mapping is primarily US QWERTY.
+- `mario-wm` receives physical key events, maps scancodes to keysyms, owns focus,
+  and routes input to the focused client. The current mapping is primarily US
+  QWERTY.
 - `GUI_PROTOCOL_INPUT_EVENT` carries one keysym, not an arbitrary UTF-8 text
-  commit or composition update.
-- FLTK receives printable key events through its text-event path; it needs a
-  UTF-8 commit path that does not pretend a multi-byte phrase is one keypress.
-- The terminal currently writes ASCII keysyms to the PTY and ignores
-  non-ASCII keysyms. Committed Pinyin output therefore needs a separate UTF-8
-  path to the PTY.
-- The kernel already provides the physical key events needed for this feature;
-  keep Pinyin composition and candidate logic in userspace.
+  commit. Do not change its existing wire layout to add text.
+- FLTK receives printable key events through its text-event path. A committed
+  multi-byte phrase needs a distinct text-commit path, not a fabricated
+  multi-character keysym.
+- The terminal maps keysyms to terminal/PTY bytes and currently has no separate
+  UTF-8 commit path. Add one without changing existing arrow, control-key, or
+  modifier mappings.
+- The terminal and GUI renderer already handle UTF-8 display, but the candidate
+  overlay must resolve CJK glyphs through the configured font fallbacks.
+- Keep engine and candidate logic in userspace; no kernel changes are expected.
 
 ## Recommended Architecture
 
-1. **Engine library:** Keep Pinyin parsing and candidate lookup independent of
-   the WM. First run a portability, dependency, license, and image-size spike
-   on a reusable engine such as `libime`. If it does not fit Mario's toolchain
-   or footprint, implement a small standalone engine using a licensed bundled
-   dictionary. Do not begin by porting a complete Linux input-method framework.
-2. **WM integration:** Initially let `mario-wm` own the active composition
-   session and send printable key input to the engine before forwarding it to
-   the client. Preserve normal shortcuts and non-printable key handling. Keep
-   composition state scoped to the current input owner and clear it on focus
-   changes, input resets, and mode changes.
-3. **Text protocol:** Add a capability-gated protocol message for committed
-   UTF-8 text. Keep key events for navigation and shortcuts. Design the message
-   with explicit byte length, bounded payload size, and validation; append new
-   protocol message types rather than changing existing wire layouts.
-4. **Client delivery:** Update FLTK to dispatch committed UTF-8 text to the
-   focused widget through its normal text-input event path. Update the terminal
-   to queue the exact UTF-8 bytes to its PTY, preserving its existing key
-   mappings for arrows, control keys, and other non-text input.
-5. **Candidate UI:** Draw preedit and candidates as a small compositor overlay
-   so terminal and GUI clients use the same presentation. Initially anchor it
-   to the focused window; add a client-provided caret rectangle later if
-   accurate inline positioning is needed.
-6. **Configuration:** Add a desktop-level enable/toggle setting and a
-   configurable activation shortcut, defaulting to `Ctrl+Space` unless it
-   conflicts with existing Mario behavior. Display the active input mode in the
-   desktop UI. Keep dictionary/user data paths explicit and writable only where
-   needed.
+1. **Engine boundary:** Define a small engine API for key input, backspace,
+   reset, candidate retrieval, paging, and commit. Keep parsing, dictionary
+   lookup, and ranking independent of the WM, protocol, and UI so the engine
+   can be unit-tested and replaced without changing those layers.
+2. **Engine selection:** First evaluate a reusable engine such as `libime` with
+   Mario's toolchain. Check transitive dependencies, data format, license of
+   both code and dictionary, static image-size impact, memory use, startup time,
+   and dictionary quality. If it does not fit, compare a small standalone
+   syllable parser plus licensed dictionary. Do not port a complete Linux input
+   method framework for the MVP.
+3. **Input ownership:** Keep the initial composition session in `mario-wm`,
+   where keys and focus are already managed. Link it to the isolated engine
+   boundary; do not place Pinyin parsing or dictionary logic in the protocol
+   layer. This avoids a new daemon and gives the WM one authoritative focused
+   window. Revisit a separate input-method process only if the WM integration
+   proves too coupled or future methods need independent lifecycle management.
+4. **Text-commit protocol:** Append a new message type and capability for
+   committed UTF-8 text. Include the target window ID, explicit byte length, and
+   bounded payload; validate UTF-8 and reject empty, malformed, oversized, or
+   control-containing commits atomically. Keep composition/preedit in the WM
+   overlay for the MVP. Preserve all existing wire layouts.
+5. **Compatibility:** Clients advertise text-commit support. If the focused
+   client does not support it, leave its keys unmodified and do not consume
+   Pinyin input; never fall back to sending UTF-8 bytes as key events. Ensure
+   disconnect, focus loss, and input reset clear the active preedit.
+6. **Client delivery:** FLTK dispatches committed text to the focused widget
+   through its text-input path. The terminal queues the exact UTF-8 bytes to
+   its PTY using the existing nonblocking/partial-write handling. Do not route
+   text through the terminal's keysym-to-control-byte mapper.
+7. **Candidate UI:** Render preedit and candidates in a WM-owned overlay so
+   GUI and terminal clients share presentation. Initially anchor it to the
+   focused window, keep it on-screen, and use the CJK font fallback. The
+   protocol has no caret rectangle, so precise caret placement is deferred.
+8. **Configuration and data:** Add a desktop-level enable setting, activation
+   shortcut, candidate count, and engine/dictionary selection only where
+   justified. Keep bundled data read-only. Engine or dictionary load failure
+   must leave ordinary keyboard input working and report a useful diagnostic
+   without logging typed text.
 
 ## Implementation Phases
 
-### Phase 0: Engine and footprint spike
+### Phase 0: Behavior, shortcut, and engine spike
 
-- Confirm the first-release scope and Pinyin interaction rules.
-- Build a minimal engine probe with Mario's toolchain; record dependencies,
-  static image-size impact, runtime memory, dictionary license, and load time.
-- Compare the reusable-engine result with a small custom trie/dictionary
-  approach. Select one before implementing the WM integration.
-- **Exit criteria:** documented engine choice, licensed data source, size/memory
-  budget, and a tiny host-side proof that `nihao` produces ranked candidates.
+- Inventory reserved WM shortcuts and terminal control-key behavior; choose the
+  activation chord and finalize the composing-key contract above.
+- The engine choice is standalone C because Mario's target runtime is a small
+  statically linked userspace and the MVP needs no online or personalized data.
+  Keep the phrase table in-tree; do not import a third-party dictionary.
+- Build a host-side probe using representative inputs such as `nihao`,
+  `zhongguo`, and `xi'an`; record binary/data size, initialization time, and
+  peak allocation against the limits above.
+- **Exit criteria:** finalized key behavior, an auditable in-tree phrase table,
+  measured footprint within the stated budgets, and deterministic UTF-8
+  candidates from the host-side probe.
 
-### Phase 1: UTF-8 text-input contract
+### Phase 1: Text-commit contract and client paths
 
-- Define the new committed-text protocol message and capability negotiation.
-- Add protocol validation and host-side tests for empty, malformed, oversized,
-  and valid UTF-8 payloads.
-- Add FLTK text-commit dispatch and terminal-to-PTY UTF-8 queuing without
-  changing existing key event behavior.
-- **Exit criteria:** an integration test can commit a known Chinese phrase into
-  a GUI text field and a terminal PTY, with the expected UTF-8 bytes.
+- Specify the appended protocol message, capability negotiation, maximum
+  payload, UTF-8/control validation, and no-partial-commit behavior.
+- Add protocol tests for supported and unsupported clients, valid text,
+  malformed UTF-8, embedded NUL/control bytes, empty input, and oversized input.
+- Implement FLTK widget delivery and terminal PTY queuing using a fake text
+  provider; preserve all existing key-event behavior.
+- **Exit criteria:** a test provider commits a known Chinese phrase into a GUI
+  text field and a PTY, and both receive exactly the expected UTF-8 bytes.
 
 ### Phase 2: Pinyin engine MVP
 
-- Implement the engine API for key input, backspace, reset, candidate retrieval,
-  candidate paging, and commit.
-- Support lowercase full Pinyin, incomplete syllables, and apostrophe-based
-  syllable boundaries (for example, distinguishing `xian` from `xi'an`).
-- Return a bounded, ordered candidate list using the selected dictionary and
-  available frequency data. Keep user learning out of the first release.
-- **Exit criteria:** deterministic unit tests cover parsing, segmentation,
-  lookup, ranking, pagination, cancellation, and UTF-8 output.
+- Implement lowercase full-Pinyin parsing, incomplete input, backspace, reset,
+  candidate retrieval, stable ranking, paging, and commit.
+- Support apostrophe syllable boundaries (for example, distinguish `xian` from
+  `xi'an`). Do not add fuzzy matching or learning until the base behavior is
+  stable.
+- **Exit criteria:** deterministic unit tests cover valid/invalid syllables,
+  segmentation, candidate order, pagination, cancellation, and UTF-8 output;
+  the engine has no UI, protocol, or filesystem side effects beyond loading its
+  selected read-only data.
 
 ### Phase 3: WM composition and candidate UI
 
-- Add Pinyin mode state and route printable keys to the engine only when the
-  mode is enabled.
-- Define initial key behavior: `Space` selects the first candidate, number keys
-  select visible candidates, arrows/page keys navigate, `Enter` commits, and
-  `Escape` cancels. `Backspace` edits the current composition.
-- Render the preedit string and candidate list in an overlay; redraw and remove
-  it correctly on input, commit, cancel, focus loss, and resize.
-- Ensure reserved desktop shortcuts continue to work and composition never
-  appears in another window after focus changes.
-- **Exit criteria:** GUI screenshot tests cover preedit, candidates, page
-  changes, commit, cancellation, resize, and focus transitions.
+- Feed printable keys to the engine only when the IME is enabled and the
+  focused client advertises text-commit support. Keep global shortcuts and
+  non-text keys routed according to the agreed behavior contract.
+- Implement the candidate key behavior, preedit overlay, commit, and cancel.
+  Clear preedit on focus change, input reset, client exit, or mode transition.
+- Verify overlay redraw/removal on every state transition, resize, and focus
+  change; clamp its bounds to the screen and confirm CJK glyph fallback.
+- **Exit criteria:** screenshot and guest-state checks cover composition,
+  candidates, paging, commit, cancel, resize, focus change, unsupported-client
+  fallback, and unchanged WM shortcuts.
 
 ### Phase 4: Configuration, image, and release validation
 
-- Add default desktop configuration and document how to enable or toggle the
-  method. Keep the engine/dictionary load failure non-fatal and report a useful
-  diagnostic.
-- Include the selected engine and dictionary in the correct boot image; verify
-  the final image remains within the project's storage and memory budgets.
-- Run targeted tests for both GUI text fields and terminal applications, then
-  the broader GUI suite. Test shell/Vim/tmux text entry through the terminal.
-- **Exit criteria:** targeted tests pass against the rebuilt image, committed
-  Chinese text is byte-correct, and existing keyboard/shortcut tests remain
-  green.
+- Add documented desktop defaults and a reliable way to enable/disable the IME.
+  Keep missing or invalid engine data non-fatal and ordinary typing available.
+- Include only selected engine/data in the target boot image; measure final
+  image and runtime footprint against the Phase 0 budget.
+- Run targeted GUI and terminal tests against the rebuilt image, then relevant
+  GUI, TTY, shell, Vim, and tmux regressions.
+- **Exit criteria:** exact committed UTF-8 bytes reach GUI widgets and terminal
+  applications; current shortcuts and Latin typing are unchanged; tests pass
+  against the rebuilt image; licensing and configuration are documented.
 
 ## Test Matrix
 
-- **Engine unit tests:** valid and invalid syllables, incomplete input,
-  apostrophe boundaries, backspace, candidate order, paging, reset, and
-  Simplified Chinese UTF-8 output.
-- **Protocol tests:** capability fallback for older clients, payload length
-  limits, malformed UTF-8 rejection, and no partial commit on rejection.
-- **GUI tests:** composition display, candidate selection, commit/cancel,
-  window focus changes, input reset, and window resize.
-- **Terminal tests:** committed phrase reaches the PTY as exact UTF-8 and is
-  displayed correctly by the shell, Vim, and tmux.
-- **Regression tests:** ordinary Latin typing, control shortcuts, terminal
-  navigation keys, and existing GUI key handling are unchanged.
+- **Engine:** valid/invalid and incomplete syllables, apostrophe boundaries,
+  backspace, deterministic ranking, paging, reset, cancel, and UTF-8 output.
+- **Protocol:** capability negotiation, unsupported-client pass-through, exact
+  length, valid UTF-8, malformed UTF-8, control/NUL rejection, size limit, and
+  atomic rejection with no partial text.
+- **Focus and lifecycle:** focus change during preedit, input reset, client exit,
+  resize, mode toggle, and repeated activation without stale candidates.
+- **GUI:** compose and commit into a text field; verify candidate screenshot and
+  the field's exact committed text independently.
+- **Terminal:** commit exact UTF-8 into a shell prompt and a test program; verify
+  rendered text in shell, Vim, and tmux without changing control/navigation
+  keys or accidentally submitting a command during candidate selection.
+- **Regression:** ordinary Latin input, punctuation, shortcuts, unsupported
+  clients, and existing GUI/terminal key handling remain unchanged.
 - Keep writable fixtures under unique `/tmp` paths and pair screenshots with
   serial, process, or filesystem assertions.
 
-## Deferred Follow-up
+## Risks and Deferred Work
 
-- Caret-position reporting for candidate-window placement.
-- Traditional Chinese conversion, fuzzy Pinyin, tone marks, and punctuation
-  modes.
-- Per-user phrase learning and editable dictionaries, after storage semantics
-  and privacy expectations are defined.
-- Pinyin support in non-graphical text VTs, which needs a separate input path.
+- **Dictionary size and licensing:** settle this in Phase 0 before bundling data;
+  do not ship a dictionary whose redistribution terms are unclear.
+- **WM complexity:** isolate engine code and keep the first UI small. Reassess
+  ownership if composition logic begins to complicate focus or event routing.
+- **Terminal input semantics:** write commits through a dedicated bounded queue
+  and handle partial writes; never conflate text with keysyms or terminal
+  control sequences.
+- **Caret positioning:** add client caret-rectangle reporting only after the
+  window-anchored overlay is proven useful and the protocol need is clear.
+- Defer Traditional Chinese conversion, fuzzy Pinyin, tone marks, punctuation
+  modes, per-user learning/editable dictionaries, voice input, and support for
+  non-graphical text VTs until the MVP is reliable.
