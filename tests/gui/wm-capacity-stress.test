@@ -1,4 +1,6 @@
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen bounds and restored window placement are under test)
+SERIAL: rm -f /tmp/gui-capacity.* /tmp/cap-term.*
 SERIAL: /usr/bin/test/gui-wm-busy.exe >/tmp/gui-capacity-native.log 2>&1; cat /tmp/gui-capacity-native.log
 SERIAL-CHECK: gui-wm-busy: sixteen multiwindow fullscreen cycles reclaim exact metadata and surface charges
 SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & wm_pid=$!
@@ -57,7 +59,7 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -47,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 SERIAL: shell_pid=$(pgrep mario-desktop); wm_descriptors=$(ls /proc/$wm_pid/fd | wc -l); shell_descriptors=$(ls /proc/$shell_pid/fd | wc -l); pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool)
 SERIAL: <<HELPERS
 cat >/tmp/wm-capacity-stress-helpers <<'FUNCTIONS'
@@ -78,6 +80,59 @@ capacity_reclaimed() {
         test -z "$(pgrep terminal)" &&
         test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity"
 }
+capacity_close_peers() {
+    cycle=$1
+    closed=1
+    for peer in 1 2; do
+        index=$((cycle * 2 + peer))
+        attempts=0
+        while test ! -e "/tmp/cap-term.status.$index"; do
+            attempts=$((attempts + 1))
+            if test "$attempts" -ge 45; then
+                echo "wm-capacity-stress: timed out waiting for terminal $index to exit"
+                cat "/tmp/cap-term.log.$index"
+                closed=0
+                break
+            fi
+            sleep 1
+        done
+        touch "/tmp/cap-term.release.$index"
+        if test -e "/tmp/cap-term.status.$index"; then
+            wait "$(cat "/tmp/cap-term.pid.$index")" || closed=0
+            test "$(cat "/tmp/cap-term.status.$index")" -eq 0 || closed=0
+        fi
+    done
+    test "$closed" -eq 1 && capacity_reclaimed &&
+        printf 'wm-capacity-stress: cycle %s clean exits and original capacity restored\n' "$cycle"
+}
+capacity_launch_peers() {
+    cycle=$1
+    for peer in 1 2; do
+        index=$((cycle * 2 + peer))
+        (
+            /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" \
+                >/tmp/cap-term.log.$index 2>&1
+            result=$?
+            echo "$result" >/tmp/cap-term.status.$index
+            while test ! -e /tmp/cap-term.release.$index; do sleep 1; done
+            exit "$result"
+        ) &
+        echo $! >/tmp/cap-term.pid.$index
+        attempts=0
+        while test ! -e /tmp/cap-term.ready.$index ||
+              ! grep -q 'terminal: window ready' /tmp/cap-term.log.$index 2>/dev/null; do
+            attempts=$((attempts + 1))
+            if test "$attempts" -ge 45 || test -e /tmp/cap-term.status.$index ||
+               ! kill -0 "$(cat /tmp/cap-term.pid.$index)" 2>/dev/null; then
+                echo "wm-capacity-stress: terminal $index did not become ready"
+                cat /tmp/cap-term.log.$index
+                return 1
+            fi
+            sleep 1
+        done
+    done
+    test "$(pgrep terminal | wc -l)" -eq 2 && touch "/tmp/gui-capacity.start-$cycle"
+}
 FUNCTIONS
 HELPERS
 SERIAL: . /tmp/wm-capacity-stress-helpers; capacity_reclaimed && printf 'wm-capacity-stress: %s ready\n' baseline
@@ -96,7 +151,7 @@ CHILD
 PEER
 SERIAL: ( /usr/bin/test/gui-wm-client.exe --capacity-stress; result=$?; echo "$result" >/tmp/gui-capacity.status; while test ! -e /tmp/gui-capacity.release; do sleep 1; done; exit "$result" ) >/tmp/gui-capacity.log 2>&1 & capacity_client=$!
 
-SERIAL: for peer in 1 2; do index=$((1 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-1
+SERIAL: capacity_launch_peers 1
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-1
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -116,11 +171,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((1 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 1 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 1
 SERIAL-CHECK: wm-capacity-stress: cycle 1 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((2 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-2
+SERIAL: capacity_launch_peers 2
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-2
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -140,11 +195,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((2 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 2 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 2
 SERIAL-CHECK: wm-capacity-stress: cycle 2 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((3 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-3
+SERIAL: capacity_launch_peers 3
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-3
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -164,11 +219,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((3 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 3 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 3
 SERIAL-CHECK: wm-capacity-stress: cycle 3 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((4 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-4
+SERIAL: capacity_launch_peers 4
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-4
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -188,11 +243,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((4 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 4 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 4
 SERIAL-CHECK: wm-capacity-stress: cycle 4 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((5 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-5
+SERIAL: capacity_launch_peers 5
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-5
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -212,11 +267,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((5 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 5 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 5
 SERIAL-CHECK: wm-capacity-stress: cycle 5 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((6 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-6
+SERIAL: capacity_launch_peers 6
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-6
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -236,11 +291,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((6 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 6 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 6
 SERIAL-CHECK: wm-capacity-stress: cycle 6 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((7 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-7
+SERIAL: capacity_launch_peers 7
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-7
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -260,11 +315,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((7 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 7 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 7
 SERIAL-CHECK: wm-capacity-stress: cycle 7 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((8 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-8
+SERIAL: capacity_launch_peers 8
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-8
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -284,11 +339,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((8 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 8 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 8
 SERIAL-CHECK: wm-capacity-stress: cycle 8 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((9 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-9
+SERIAL: capacity_launch_peers 9
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-9
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -308,11 +363,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((9 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 9 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 9
 SERIAL-CHECK: wm-capacity-stress: cycle 9 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((10 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-10
+SERIAL: capacity_launch_peers 10
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-10
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -332,11 +387,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((10 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 10 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 10
 SERIAL-CHECK: wm-capacity-stress: cycle 10 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((11 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-11
+SERIAL: capacity_launch_peers 11
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-11
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -356,11 +411,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((11 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 11 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 11
 SERIAL-CHECK: wm-capacity-stress: cycle 11 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((12 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-12
+SERIAL: capacity_launch_peers 12
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-12
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -380,11 +435,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((12 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 12 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 12
 SERIAL-CHECK: wm-capacity-stress: cycle 12 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((13 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-13
+SERIAL: capacity_launch_peers 13
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-13
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -404,11 +459,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((13 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 13 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 13
 SERIAL-CHECK: wm-capacity-stress: cycle 13 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((14 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-14
+SERIAL: capacity_launch_peers 14
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-14
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -428,11 +483,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((14 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 14 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 14
 SERIAL-CHECK: wm-capacity-stress: cycle 14 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((15 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-15
+SERIAL: capacity_launch_peers 15
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-15
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -452,11 +507,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((15 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 15 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 15
 SERIAL-CHECK: wm-capacity-stress: cycle 15 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: for peer in 1 2; do index=$((16 * 2 + peer)); ( /usr/bin/terminal --command ". /tmp/gui-capacity-peer $index" >/tmp/cap-term.log.$index 2>&1; result=$?; echo "$result" >/tmp/cap-term.status.$index; while test ! -e /tmp/cap-term.release.$index; do sleep 1; done; exit "$result" ) & echo $! >/tmp/cap-term.pid.$index; while test ! -e /tmp/cap-term.ready.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 2 && touch /tmp/gui-capacity.start-16
+SERIAL: capacity_launch_peers 16
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-16
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
@@ -476,11 +531,11 @@ GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
-SERIAL: capacity_closed=1; for peer in 1 2; do index=$((16 * 2 + peer)); while test ! -e /tmp/cap-term.status.$index; do sleep 1; done; touch /tmp/cap-term.release.$index; wait $(cat /tmp/cap-term.pid.$index) || capacity_closed=0; test "$(cat /tmp/cap-term.status.$index)" -eq 0 || capacity_closed=0; done; test "$capacity_closed" -eq 1 && capacity_reclaimed && printf 'wm-capacity-stress: cycle 16 clean exits and original capacity restored\n'
+SERIAL: capacity_close_peers 16
 SERIAL-CHECK: wm-capacity-stress: cycle 16 clean exits and original capacity restored
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: while test ! -e /tmp/gui-capacity.status; do sleep 1; done; touch /tmp/gui-capacity.release; wait "$capacity_client" && test "$(cat /tmp/gui-capacity.status)" -eq 0 && cat /tmp/gui-capacity.log
+SERIAL: attempts=0; while test ! -e /tmp/gui-capacity.status; do attempts=$((attempts + 1)); if test "$attempts" -ge 45; then echo 'wm-capacity-stress: timed out waiting for capacity client'; cat /tmp/gui-capacity.log; break; fi; sleep 1; done; if test -e /tmp/gui-capacity.status; then touch /tmp/gui-capacity.release; wait "$capacity_client" && test "$(cat /tmp/gui-capacity.status)" -eq 0 && cat /tmp/gui-capacity.log; fi
 SERIAL-CHECK: wm-client: sixteen multiwindow capacity cycles pass
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.ppm

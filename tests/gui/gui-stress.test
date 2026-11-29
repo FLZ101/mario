@@ -56,7 +56,7 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -47,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 SERIAL: shell_pid=$(pgrep mario-desktop); wm_descriptors=$(ls /proc/$wm_pid/fd | wc -l); shell_descriptors=$(ls /proc/$shell_pid/fd | wc -l); pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool)
 SERIAL: <<HELPERS
 cat >/tmp/gui-stress-helpers <<'FUNCTIONS'
@@ -88,7 +88,7 @@ SERIAL-CHECK: gui-stress: baseline ready
 
 # Cycle 1: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,66
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 57,0
@@ -132,11 +132,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -4,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 2: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,82
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 89,0
@@ -180,11 +180,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -36,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 3: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,98
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 121,0
@@ -228,11 +228,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -68,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 4: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,114
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,0
@@ -278,11 +278,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -100,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 5: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,3
@@ -330,11 +330,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -5,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 6: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,19
@@ -382,11 +382,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -37,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 7: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,35
@@ -434,11 +434,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -69,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 8: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,51
@@ -488,11 +488,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -101,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 9: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,67
@@ -544,11 +544,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -6,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 10: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,83
@@ -600,11 +600,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -38,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 11: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,99
@@ -656,11 +656,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -70,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 12: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,115
@@ -714,11 +714,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -102,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 13: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127
@@ -774,11 +774,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -7,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 14: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127
@@ -834,11 +834,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -39,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 15: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127
@@ -894,11 +894,11 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -71,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Cycle 16: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127
@@ -956,7 +956,7 @@ GUI-MOUSE-MOVE: -127,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: -103,0
 GUI-WAIT-FRAME:
-GUI-CHECK-SCREEN: assets/desktop-idle.png
+GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 # Orderly shutdown restores the saved text frame without another VT key.
 SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; while kill -0 "$shell_pid" 2>/dev/null; do sleep 1; done

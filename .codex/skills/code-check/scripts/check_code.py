@@ -8,7 +8,8 @@ Covers:
     SO_SNDBUF setsockopt before connect()/socketpair(), and compositor client
     stdio / terminal PTY stdout root-ramdisk hazards.
   - tests/: GUI launcher / background app spawn races before keyboard input
-    injection and unmounted /mnt fixture mutations.
+    injection, expensive zero-to-printable PTY floods, fixed-coordinate checks
+    after fullscreen transitions, and unmounted /mnt fixture mutations.
 """
 
 from __future__ import annotations
@@ -46,6 +47,13 @@ MOUNT_MNT_RE = re.compile(r"\b(?:u?mount)\b[^\n]*/mnt(?:/|\b)")
 SERIAL_READY_RE = re.compile(
     r"(?:window ready|await_phase|\bkill\b|\.ready\b|\bshown\b|\bloaded\b|\bopened\b)"
 )
+GUI_FULLSCREEN_TOGGLE_RE = re.compile(r"\bmeta_l\s*,\s*f\b")
+GUI_FIXED_RECT_RE = re.compile(r"^\d+\s+\d+\s+\d+\s+\d+\s+")
+GUI_ZERO_TO_PRINTABLE_RE = re.compile(
+    r"\bdd\b[^\n]*\bif=/dev/zero\b[^\n]*\|\s*tr\s+(['\"])(?:\\0{1,3}|\\x00)\1"
+    r"\s+(['\"])(?P<replacement>[^'\"]+)\2"
+)
+GUI_EXACT_GEOMETRY_RE = re.compile(r"^\s*#\s*code-check:\s*exact-geometry\b")
 
 
 def load_config(path: Path) -> dict:
@@ -302,6 +310,26 @@ def parse_gui_test_steps(lines: list[str]) -> list[tuple[int, str, str]]:
     return steps
 
 
+def has_gui_exact_geometry_exception(lines: list[str]) -> bool:
+    """Return True for a top-level test comment declaring geometry intent."""
+    heredoc_end: str | None = None
+    for line in lines:
+        stripped = line.strip()
+        if heredoc_end is not None:
+            if stripped == heredoc_end:
+                heredoc_end = None
+            continue
+        if GUI_EXACT_GEOMETRY_RE.match(line):
+            return True
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        value = value.strip()
+        if key.strip() == "SERIAL" and value.startswith("<<"):
+            heredoc_end = value[2:].strip()
+    return False
+
+
 def is_launcher_menu_dismiss_rect(value: str) -> bool:
     """Return True when GUI-CHECK-RECT only checks launcher popup dismissal."""
     parts = value.split()
@@ -320,9 +348,49 @@ def scan_gui_test_file(path: Path, config: dict) -> list[tuple[Path, int, str]]:
     lines = text.splitlines()
     steps = parse_gui_test_steps(lines)
     findings: list[tuple[Path, int, str]] = []
+    exact_geometry = has_gui_exact_geometry_exception(lines)
+    fullscreen_transition_seen = False
 
     pending_launch: tuple[int, str] | None = None
     for number, key, value in steps:
+        serial_script = "\n".join(
+            line for line in value.splitlines() if not line.lstrip().startswith("#")
+        )
+        zero_translation = (
+            GUI_ZERO_TO_PRINTABLE_RE.search(serial_script) if key == "SERIAL" else None
+        )
+        if zero_translation and any(
+            character.isprintable() and not character.isspace()
+            for character in zero_translation.group("replacement")
+        ):
+            findings.append(
+                (
+                    path,
+                    number,
+                    "GUI test translates /dev/zero NUL bytes into printable PTY "
+                    "output; keep large stress payloads non-rendering to avoid "
+                    "terminal redraw timeouts",
+                )
+            )
+
+        if key == "GUI-SEND-KEYS" and GUI_FULLSCREEN_TOGGLE_RE.search(value):
+            fullscreen_transition_seen = True
+        elif (
+            not exact_geometry
+            and fullscreen_transition_seen
+            and key == "GUI-CHECK-RECT"
+            and GUI_FIXED_RECT_RE.match(value)
+        ):
+            findings.append(
+                (
+                    path,
+                    number,
+                    "fixed-coordinate GUI-CHECK-RECT after a fullscreen/resize "
+                    "transition; use an anywhere check unless exact geometry "
+                    "is under test (declare # code-check: exact-geometry)",
+                )
+            )
+
         is_launcher_click = key == "GUI-CLICK" and any(
             asset in value for asset in config["gui_launcher_assets"]
         )

@@ -57,9 +57,13 @@ suites.
     to match visual features anywhere on screen rather than full-screen
     `GUI-CHECK-SCREEN` goldens or fixed coordinates. Reserve fixed coordinates
     (`GUI-MOUSE-POSITION`, `GUI-MOUSE-MOVE`, fixed `GUI-CHECK-RECT` /
-    `GUI-CHECK-SCREEN-RECT`) strictly for tests whose explicit subject is
-    window placement, geometry/fullscreen bounds, occlusion, or cursor motion,
-    and pair visual checks with guest serial/process/filesystem assertions.
+    `GUI-CHECK-SCREEN-RECT`) only when the test explicitly covers window
+    placement, geometry/fullscreen bounds, occlusion, cursor motion, taskbar
+    layout or paging, or navigation-control hit-testing. Pair visual checks
+    with guest serial/process/filesystem assertions. Geometry-dependent input
+    is justified for these cases, but use image-based targeting where practical
+    and keep visual checks position-independent unless exact geometry is the
+    assertion.
   - In `tests/tty/*.test`, prefer position-independent `TTY-CHECK`,
     `TTY-CHECK-NOT`, `TTY-CHECK-REGEX`, and `TTY-CHECK-NOT-REGEX` checks over
     full-grid `TTY-CHECK-PANEL` snapshots or row/column-locked patterns unless

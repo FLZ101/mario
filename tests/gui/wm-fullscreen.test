@@ -1,4 +1,5 @@
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen bounds, edge hit-testing, and restoration are under test)
 TIMEOUT: 90
 SERIAL: <<TEXTVT
 {

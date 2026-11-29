@@ -1,4 +1,5 @@
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (absolute pointer bounds and hit-testing are under test)
 TIMEOUT: 20
 GUI-MOUSE-POSITION: 37,53
 SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-fullscreen.*; /usr/bin/mario-wm --diagnostics >>/tmp/mario-wm.log 2>&1 & wm_pid=$!

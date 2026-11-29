@@ -1,4 +1,5 @@
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen opacity and underlay placement are under test)
 SERIAL: <<CONFIG
 printf 'background=#000000\nopacity=50\n' >/tmp/terminal-transparent.conf
 printf 'background=#00ff00\nopaque=true\n' >/tmp/terminal-opaque.conf

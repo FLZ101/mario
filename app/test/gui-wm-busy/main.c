@@ -1563,6 +1563,8 @@ static size_t feed_shell_model(desktop_state *model, uint32_t future_id,
 static void check_model_pages(desktop_state *model)
 {
 	const desktop_window *expected = model->windows;
+	uint32_t next_control_x = model->width - desktop_clock_width(model) -
+		DESKTOP_TASKBAR_CONTROL_STRIDE + 1;
 	size_t reached = 0;
 
 	assert(desktop_prepare_taskbar(model) == 0);
@@ -1586,7 +1588,8 @@ static void check_model_pages(desktop_state *model)
 	}
 	assert(expected == NULL && reached == model->window_count);
 	assert(desktop_taskbar_control(model, &model->displayed_taskbar, 74, 750) == -1);
-	assert(desktop_taskbar_control(model, &model->displayed_taskbar, 970, 750) == 1);
+	assert(desktop_taskbar_control(model, &model->displayed_taskbar,
+		next_control_x, 750) == 1);
 }
 
 static void test_large_shell_stream(void)
@@ -1658,18 +1661,25 @@ static void test_large_shell_stream(void)
 	assert(model.taskbar_page == 1);
 	assert(desktop_prepare_taskbar(&model) == 0);
 	desktop_commit_taskbar(&model);
-	assert(desktop_taskbar_window(&model, 98, 750)->window_id == 10);
+	size_t revealed_slot = 0;
+	while (revealed_slot < model.displayed_taskbar.count &&
+	       model.displayed_taskbar.buttons[revealed_slot].window_id != 10)
+		revealed_slot++;
+	assert(revealed_slot < model.displayed_taskbar.count);
+	uint32_t revealed_window_x = model.displayed_taskbar.first_x +
+		revealed_slot * desktop_taskbar_stride(&model) + 10;
+	assert(desktop_taskbar_window(&model, revealed_window_x, 750)->window_id == 10);
 	destroy_record(peer, 10);
 	wm_pump_shell_snapshot(&server, shell->client);
 	drain_peer(shell->client);
 	feed_shell_model(&model, future_id, &snapshots, &future_seen, &changed_seen);
-	assert(desktop_taskbar_window(&model, 98, 750) == NULL);
+	assert(desktop_taskbar_window(&model, revealed_window_x, 750) == NULL);
 	create_record(peer, 501, 1, 1);
 	assert(peer->windows->window_id > future_id);
 	wm_pump_shell_snapshot(&server, shell->client);
 	drain_peer(shell->client);
 	feed_shell_model(&model, future_id, &snapshots, &future_seen, &changed_seen);
-	assert(desktop_taskbar_window(&model, 98, 750) == NULL);
+	assert(desktop_taskbar_window(&model, revealed_window_x, 750) == NULL);
 	check_model_pages(&model);
 	while (model.windows != NULL) {
 		uint8_t remove[sizeof(gui_protocol_wire_window_list)] = { 0 };
@@ -3125,7 +3135,8 @@ static int hold_upload_replies;
 static unsigned int upload_commits;
 static unsigned int upload_full_begins;
 static unsigned int upload_patch_begins;
-static size_t upload_wire_bytes;
+static size_t upload_patch_wire_bytes;
+static int upload_patch_active;
 static int upload_legacy;
 static unsigned int upload_legacy_rejections;
 
@@ -3160,11 +3171,17 @@ static void upload_peer_message(void *context, const gui_protocol_header *header
 	}
 	if (header->type == GUI_PROTOCOL_SURFACE_BEGIN)
 		upload_full_begins++;
-	if (header->type == GUI_PROTOCOL_SURFACE_PATCH_BEGIN)
+	if (header->type == GUI_PROTOCOL_SURFACE_PATCH_BEGIN) {
 		upload_patch_begins++;
-	if (header->type == GUI_PROTOCOL_SURFACE_BEGIN || header->type == GUI_PROTOCOL_SURFACE_PATCH_BEGIN ||
-	    header->type == GUI_PROTOCOL_SURFACE_DATA || header->type == GUI_PROTOCOL_SURFACE_COMMIT)
-		upload_wire_bytes += GUI_PROTOCOL_HEADER_SIZE + bytes;
+		upload_patch_active = 1;
+		upload_patch_wire_bytes = GUI_PROTOCOL_HEADER_SIZE + bytes;
+	} else if (upload_patch_active &&
+		   (header->type == GUI_PROTOCOL_SURFACE_DATA ||
+		    header->type == GUI_PROTOCOL_SURFACE_COMMIT)) {
+		upload_patch_wire_bytes += GUI_PROTOCOL_HEADER_SIZE + bytes;
+		if (header->type == GUI_PROTOCOL_SURFACE_COMMIT)
+			upload_patch_active = 0;
+	}
 	client_message(context, header, payload, bytes);
 	if (header->type == GUI_PROTOCOL_SURFACE_COMMIT && peer->windows != NULL &&
 	    peer->windows->committed_frame_serial == get_u64((const uint8_t *)payload + 12))
@@ -3224,7 +3241,9 @@ static wm_client *start_upload_terminal(wm_server *server, const char *command, 
 	unlink(WM_SOCKET_PATH);
 	*listener = bind_listener();
 	assert(*listener >= 0);
-	held_upload_bytes = upload_commits = upload_full_begins = upload_patch_begins = upload_wire_bytes = 0;
+	held_upload_bytes = upload_commits = upload_full_begins = upload_patch_begins = 0;
+	upload_patch_wire_bytes = 0;
+	upload_patch_active = 0;
 	*child = fork();
 	assert(*child >= 0);
 	if (*child == 0) {
@@ -3232,6 +3251,7 @@ static wm_client *start_upload_terminal(wm_server *server, const char *command, 
 
 		assert(output >= 0 && dup2(output, STDOUT_FILENO) == STDOUT_FILENO && dup2(output, STDERR_FILENO) == STDERR_FILENO);
 		close(output);
+		assert(setenv("MARIO_TERMINAL_CONFIG", "/tmp/gui-upload-terminal.conf", 1) == 0);
 		execl(WM_TERMINAL_PATH, WM_TERMINAL_PATH, "--command", command, NULL);
 		_exit(127);
 	}
@@ -3271,6 +3291,7 @@ static void finish_upload_terminal(wm_server *server, wm_client *peer, int liste
 static void test_live_upload_progress(void)
 {
 	static wm_server server;
+	FILE *terminal_config;
 	wm_client *peer;
 	wm_window *window;
 	pid_t child;
@@ -3283,6 +3304,11 @@ static void test_live_upload_progress(void)
 	unlink("/tmp/gui-upload.pty");
 	unlink("/tmp/gui-upload.single-paint");
 	unlink("/tmp/gui-upload.single-finish");
+	unlink("/tmp/gui-upload.single-ready");
+	terminal_config = fopen("/tmp/gui-upload-terminal.conf", "w");
+	assert(terminal_config != NULL);
+	assert(fputs("font_ligatures=false\n", terminal_config) >= 0);
+	assert(fclose(terminal_config) == 0);
 	hold_upload_replies = 1;
 	peer = start_upload_terminal(&server,
 		"printf '\\033[?12l'; trap 'printf \"RESIZE-PROGRESS\\n\" | tee -a /tmp/gui-upload.pty' WINCH; "
@@ -3344,19 +3370,21 @@ static void test_live_upload_progress(void)
 	finish_upload_terminal(&server, peer, listener, child, "/tmp/gui-upload.finish");
 	unlink("/tmp/gui-upload.pty");
 	peer = start_upload_terminal(&server,
-		"printf '\\033[?12l'; while test ! -e /tmp/gui-upload.single-paint; do sleep 1; done; printf A; "
+		"printf '\\033[?12l'; touch /tmp/gui-upload.single-ready; "
+		"while test ! -e /tmp/gui-upload.single-paint; do sleep 1; done; printf A; "
 		"while test ! -e /tmp/gui-upload.single-finish; do sleep 1; done",
 		"/tmp/gui-upload.single-log", &listener, &child);
 	assert(peer != NULL);
-	for (unsigned int attempt = 0; upload_commits == 0; attempt++) {
+	for (unsigned int attempt = 0; upload_commits == 0 ||
+	     access("/tmp/gui-upload.single-ready", F_OK) < 0; attempt++) {
 		assert(attempt < 20000 && !upload_peer_pump(peer));
 		assert(usleep(1000) == 0);
 	}
+	assert(upload_commits == 1);
 	window = peer->windows;
 	previous = gui_surface_create(320, 192);
 	assert(previous != NULL && window != NULL && window->committed != NULL);
 	memcpy(previous->pixels, window->committed->pixels, 320 * 192 * 4);
-	upload_wire_bytes = 0;
 	previous_frame = begin_drawing_measurement(&server);
 	touch_marker("/tmp/gui-upload.single-paint");
 	for (unsigned int attempt = 0; upload_commits < 2; attempt++) {
@@ -3364,7 +3392,8 @@ static void test_live_upload_progress(void)
 		assert(usleep(1000) == 0);
 	}
 	measure_drawing = 0;
-	assert(upload_patch_begins == 1 && upload_full_begins == 1 && upload_wire_bytes == 1140);
+	assert(upload_patch_begins == 1 && upload_full_begins == 1 &&
+	       upload_patch_wire_bytes == 1140 && !upload_patch_active);
 	assert(server.state.frame_number == previous_frame + 1 && measured_work.written_bytes == 1024);
 	assert(measured_work.flush_requests == 1 && measured_work.writer_calls == 16);
 	assert(measured_work.filled_pixels <= 3 * 256 && measured_work.blitted_pixels <= 256);
@@ -3411,6 +3440,7 @@ static void test_live_upload_progress(void)
 	assert_full_scene(&server);
 	finish_upload_terminal(&server, peer, listener, child, "/tmp/gui-upload.legacy-finish");
 	upload_legacy = 0;
+	unlink("/tmp/gui-upload-terminal.conf");
 	puts("gui-wm-busy: live uploads service PTY, keys and resize with bounded single-cell traffic");
 	puts("gui-wm-busy: rejected negotiation reconnects to legacy full-frame uploads");
 }

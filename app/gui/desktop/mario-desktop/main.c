@@ -1056,7 +1056,9 @@ static int desktop_restore_menu_focus(desktop_state *state)
 	uint32_t window_id = state->menu_restore_window_id;
 
 	state->menu_restore_window_id = 0;
-	if (window_id != 0 && desktop_window_by_id(state, window_id) != NULL &&
+	/* Menu dismissal must not trigger the focused-window minimize toggle. */
+	if (window_id != 0 && window_id != desktop_focused_window_id(state) &&
+	    desktop_window_by_id(state, window_id) != NULL &&
 	    desktop_activate_window(window_id) < 0)
 		return -1;
 	return 0;

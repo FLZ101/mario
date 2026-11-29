@@ -43,24 +43,31 @@ GUI-CHECK-RECT: 144 112 8 8 29 78 216
 SERIAL: <<MANY
 cat >/tmp/gui-perf-many.run <<'CHILD'
 index=$1
+paint() {
+    set -- $(stty size)
+    rows=$1
+    columns=$(($2 - 1))
+    printf '\033[?25l\033[48;2;%s;83;137m\033[2J' "$index"
+    for row in $(seq 1 "$rows"); do
+        printf '\033[%s;1H%*s' "$row" "$columns" ''
+    done
+    printf '\033[H'
+}
+paint
 stty size >/tmp/gui-perf-many.size.$index
-printf '\033[?25l\033[48;2;%s;83;137m\033[2J' "$index"
-set -- $(stty size)
-columns=$(($2 - 1))
-for row in $(seq 1 "$1"); do
-    printf '\033[%s;1H%*s' "$row" "$columns" ''
-done
-printf '\033[H'
 while read line; do
     printf '%s\n' "$line" >>/tmp/gui-perf-many.input.$index
-    test "$line" = size && stty size >/tmp/gui-perf-many.size.$index
+    if test "$line" = size; then
+        paint
+        stty size >/tmp/gui-perf-many.size.$index
+    fi
     test "$line" = exit && exit 0
 done
 CHILD
 MANY
 SERIAL: perf_close_ok=1; for index in $(seq 1 16); do ( /usr/bin/terminal --command ". /tmp/gui-perf-many.run $index" >/tmp/gui-perf-many.log.$index 2>&1; result=$?; echo "$result" >/tmp/gui-perf-many.status.$index; while test ! -e /tmp/gui-perf-many.release.$index; do sleep 1; done; exit "$result" ) & perf_last=$!; echo "$perf_last" >/tmp/gui-perf-many.pid.$index; while test ! -e /tmp/gui-perf-many.size.$index; do sleep 1; done; done; test "$(pgrep terminal | wc -l)" -eq 16 && printf 'gui-performance: sixteen terminals ready\n'
 SERIAL-CHECK: gui-performance: sixteen terminals ready
-GUI-CHECK-RECT: 656 496 8 8 16 83 137
+GUI-CHECK-RECT: anywhere 8 8 16 83 137
 GUI-TYPE: a
 SERIAL: while test ! -e /tmp/gui-perf-many.input.16; do sleep 1; done; grep -qx a /tmp/gui-perf-many.input.16 && printf 'gui-performance: final input preserved\n'
 SERIAL-CHECK: gui-performance: final input preserved
@@ -68,18 +75,18 @@ GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
 GUI-TYPE: size
 SERIAL: while ! grep -qx '46 124' /tmp/gui-perf-many.size.16; do sleep 1; done
-GUI-CHECK-RECT: 16 144 8 8 16 83 137
+GUI-CHECK-RECT: anywhere 8 8 16 83 137
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
 GUI-TYPE: size
 SERIAL: while ! grep -qx '10 36' /tmp/gui-perf-many.size.16; do sleep 1; done
-GUI-CHECK-RECT: 656 496 8 8 16 83 137
+GUI-CHECK-RECT: anywhere 8 8 16 83 137
 SERIAL: healthy_ok=1; for index in $(seq 1 15); do test ! -e /tmp/gui-perf-many.input.$index || { healthy_ok=0; break; }; done; test "$healthy_ok" -eq 1 && printf 'gui-performance: healthy peers unchanged\n'
 SERIAL-CHECK: gui-performance: healthy peers unchanged
 GUI-TYPE: exit
 SERIAL: while test ! -e /tmp/gui-perf-many.status.16; do sleep 1; done; touch /tmp/gui-perf-many.release.16; wait "$perf_last" && test "$(cat /tmp/gui-perf-many.status.16)" -eq 0 && grep -q 'terminal: child exit 0' /tmp/gui-perf-many.log.16 && printf 'gui-performance: top terminal exited cleanly\n'
 SERIAL-CHECK: gui-performance: top terminal exited cleanly
-GUI-CHECK-RECT: 656 496 8 8 15 83 137
+GUI-CHECK-RECT: anywhere 8 8 15 83 137
 GUI-SEND-KEYS: meta_l,w
 GUI-WAIT-FRAME:
 SERIAL: while test ! -e /tmp/gui-perf-many.status.15; do sleep 1; done; touch /tmp/gui-perf-many.release.15; wait $(cat /tmp/gui-perf-many.pid.15) || perf_close_ok=0; test "$(cat /tmp/gui-perf-many.status.15)" -eq 0 || perf_close_ok=0
@@ -131,7 +138,7 @@ SERIAL: cycles_ok=1; for cycle in $(seq 1 16); do /usr/bin/terminal --command "p
 SERIAL-CHECK: gui-performance: sixteen close/reopen cycles passed
 SERIAL: while test "$(ls /proc/$perf_wm/fd | wc -l)" -ne "$perf_wm_fds"; do sleep 1; done; test "$(pgrep mario-wm)" = "$perf_wm" && test "$(pgrep mario-desktop)" = "$perf_shell" && test -z "$(pgrep terminal)" && test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$perf_ptys" && printf 'gui-performance: final capacity and session preserved\n'
 SERIAL-CHECK: gui-performance: final capacity and session preserved
-GUI-CHECK-RECT: 144 112 8 8 29 78 216
+GUI-CHECK-RECT: anywhere 8 8 29 78 216
 GUI-SEND-KEY: f6
 SERIAL: kill -TERM "$perf_wm"; while test -e /tmp/mario-wm.started; do sleep 1; done
 EXIT:

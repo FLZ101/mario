@@ -1,5 +1,5 @@
 TTY-SEND: printf 'set -g status-right ""\n' > /tmp/tmux-tty.conf
-TTY-SEND: tmux -L tty -f /tmp/tmux-tty.conf new-session -s tty /bin/oksh
+TTY-SEND: LANG=C.UTF-8 tmux -L tty -f /tmp/tmux-tty.conf new-session -s tty /bin/oksh
 SLEEP: 2
 TTY-CHECK: [tty]
 TTY-SEND: echo PANE_ONE

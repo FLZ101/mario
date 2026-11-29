@@ -1,4 +1,5 @@
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen terminal background is checked at screen origin)
 SERIAL: <<CONFIG
 mkdir -p /root/.config/mario
 cat >/root/.config/mario/terminal.conf <<'SETTINGS'

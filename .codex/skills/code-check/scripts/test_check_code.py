@@ -166,6 +166,80 @@ class CodeCheckTests(unittest.TestCase):
         )
         self.assertEqual(check_code.scan_target(fixed, self.config, self.root), [])
 
+    def test_gui_fixed_rect_after_fullscreen_transition_is_flagged(self):
+        bad = self.write_file(
+            "tests/gui/resize.test",
+            "GUI-VISUAL-TEST:\n"
+            "GUI-CHECK-RECT: 10 10 8 8 16 83 137\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-WAIT-FRAME:\n"
+            "GUI-CHECK-RECT: 656 496 8 8 16 83 137\n",
+        )
+        findings = check_code.scan_target(bad, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0][1], 5)
+        self.assertIn("fixed-coordinate GUI-CHECK-RECT", findings[0][2])
+
+        anywhere = self.write_file(
+            "tests/gui/resize-anywhere.test",
+            "GUI-VISUAL-TEST:\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-WAIT-FRAME:\n"
+            "GUI-CHECK-RECT: anywhere 8 8 16 83 137\n",
+        )
+        self.assertEqual(check_code.scan_target(anywhere, self.config, self.root), [])
+
+        exact_geometry = self.write_file(
+            "tests/gui/exact-geometry.test",
+            "GUI-VISUAL-TEST:\n"
+            "# code-check: exact-geometry (fullscreen bounds are under test)\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-WAIT-FRAME:\n"
+            "GUI-CHECK-RECT: 0 0 1024 768 68 136 102\n",
+        )
+        self.assertEqual(
+            check_code.scan_target(exact_geometry, self.config, self.root), []
+        )
+
+        shell_comment = self.write_file(
+            "tests/gui/shell-comment.test",
+            "GUI-VISUAL-TEST:\n"
+            "SERIAL: <<SCRIPT\n"
+            "# code-check: exact-geometry (this is only shell text)\n"
+            "SCRIPT\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-CHECK-RECT: 656 496 8 8 16 83 137\n",
+        )
+        findings = check_code.scan_target(shell_comment, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("fixed-coordinate GUI-CHECK-RECT", findings[0][2])
+
+    def test_gui_zero_flood_translated_to_printable_output_is_flagged(self):
+        bad = self.write_file(
+            "tests/gui/printable-flood.test",
+            "GUI-VISUAL-TEST:\n"
+            "SERIAL: <<SCRIPT\n"
+            'while test "$i" -lt 96; do\n'
+            "  dd if=/dev/zero bs=4096 count=16 2>/dev/null | tr '\\000' '#'\n"
+            "done\n"
+            "SCRIPT\n",
+        )
+        findings = check_code.scan_target(bad, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0][1], 2)
+        self.assertIn("printable PTY output", findings[0][2])
+
+        safe = self.write_file(
+            "tests/gui/raw-nul-flood.test",
+            "GUI-VISUAL-TEST:\n"
+            "SERIAL: <<SCRIPT\n"
+            'while test "$i" -lt 96; do\n'
+            "  dd if=/dev/zero bs=4096 count=16 2>/dev/null\n"
+            "done\n"
+            "SCRIPT\n",
+        )
+        self.assertEqual(check_code.scan_target(safe, self.config, self.root), [])
+
     def test_unmounted_mnt_mutation_in_test_is_flagged(self):
         bad = self.write_file(
             "tests/gui/bad-mnt.test",

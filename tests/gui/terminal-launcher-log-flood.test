@@ -1,5 +1,6 @@
 INIT-WM: keep
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen taskbar visibility is checked at its screen bounds)
 TIMEOUT: 90
 # Verify launcher-started fullscreen terminal detaches stdio and does not fill
 # the root ramdisk (/tmp/mario-wm.log) during sustained ANSI output like btop.
@@ -10,13 +11,13 @@ set -e
 pgrep mario-wm >/tmp/flood-wm.pid
 pgrep mario-desktop >/tmp/flood-shell.pid
 wc -c </tmp/mario-wm.log >/tmp/flood-log.before
-# Stream ~6 MiB of truecolor ANSI frames, exceeding the 5 MiB root ramdisk.
+# Stream ~6 MiB through the PTY without forcing millions of visible cell updates.
 cat >/tmp/runflood <<'SCRIPT'
 stty size >/tmp/flood.size
 i=0
 while test "$i" -lt 96; do
     printf '\033[H\033[38;2;46;204;113m\033[48;2;22;33;62m'
-    dd if=/dev/zero bs=4096 count=16 2>/dev/null | tr '\000' '#'
+    dd if=/dev/zero bs=4096 count=16 2>/dev/null
     printf '\033[0m\n'
     i=$((i + 1))
 done

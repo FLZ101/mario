@@ -1,4 +1,4 @@
-TTY-SEND: vim /etc/welcome.txt
+TTY-SEND: LANG=C.UTF-8 vim /etc/welcome.txt
 TTY-CHECK: _______
 TTY-SEND: :vsplit
 TTY-SEND: :split

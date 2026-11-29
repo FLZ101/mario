@@ -1,5 +1,6 @@
 INIT-WM: keep
 GUI-VISUAL-TEST:
+# code-check: exact-geometry (fullscreen client and pane dimensions are under test)
 TIMEOUT: 120
 SERIAL: printf 'padding=16\n' >>/root/.config/mario/terminal.conf
 SERIAL-WAIT-FILE: /tmp/mario-wm.started

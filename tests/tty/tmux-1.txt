@@ -1,25 +1,25 @@
-MARIO_TTY_PROMPT> echo PANE_ONE         x/ # echo PANE_TWO
-PANE_ONE                                xPANE_TWO
-MARIO_TTY_PROMPT>                       x/ #
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        tqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
-                                        x/ # echo PANE_THREE
-                                        xPANE_THREE
-                                        x/ #
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
-                                        x
+MARIO_TTY_PROMPT> echo PANE_ONE         │/ # echo PANE_TWO
+PANE_ONE                                │PANE_TWO
+MARIO_TTY_PROMPT>                       │/ #
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        ├───────────────────────────────────────
+                                        │/ # echo PANE_THREE
+                                        │PANE_THREE
+                                        │/ #
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
+                                        │
 [tty] 0:oksh* 1:oksh-
