@@ -1332,6 +1332,7 @@ static int terminal_spawn_pty(const char *command, const terminal_state *state,
 			_exit(127);
 		setenv("PATH", "/bin:/usr/bin:/bin/toybox", 1);
 		setenv("TERM", "xterm-256color", 1);
+		setenv("LANG", "C.UTF-8", 0);
 		setenv("COLORTERM", "truecolor", 1);
 		if (command != NULL)
 			execl("/bin/oksh", "oksh", "-c", command, NULL);

@@ -252,6 +252,7 @@ struct wm_server {
 	uint32_t deferred_focus_id;
 	/* Pointer capture keeps title and border drags out of client input streams. */
 	wm_window *capture_client;
+	wm_window *panel_input_capture;
 	wm_capture_operation capture_operation;
 	uint32_t capture_x;
 	uint32_t capture_y;
@@ -2355,7 +2356,7 @@ static int wm_move_window(wm_server *server, wm_window *client, int32_t x, int32
 	int32_t previous_x = client->x;
 	int32_t previous_y = client->y;
 
-	if (client->fullscreen || client->mode_pending)
+	if (client->fullscreen || client->maximized || client->mode_pending)
 		return -EBUSY;
 	client->x = x;
 	client->y = y;
@@ -2400,6 +2401,8 @@ static wm_hit_region wm_hit_region_for_client(const wm_window *client, uint32_t 
 
 	if ((int64_t)x < left || (int64_t)x > right || (int64_t)y < top ||
 	    (int64_t)y > bottom)
+		return WM_HIT_NONE;
+	if (client->maximized && (left_band || right_band || top_band || bottom_band))
 		return WM_HIT_NONE;
 	if (left_band && top_band)
 		return WM_HIT_RESIZE_TOP_LEFT;
@@ -2636,6 +2639,9 @@ static void wm_disconnect_client(wm_server *server, wm_client *client)
 	int focused = server->input_owner != NULL && server->input_owner->client == client;
 
 	client->hello = -1;
+	if (server->panel_input_capture != NULL &&
+	    server->panel_input_capture->client == client)
+		server->panel_input_capture = NULL;
 	if (server->capture_client != NULL && server->capture_client->client == client)
 		wm_cancel_capture(server);
 	if (client->role == GUI_PROTOCOL_ENDPOINT_SHELL) {
@@ -2997,6 +3003,10 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 	}
 	if (event->type == GUI_INPUT_EVENT_MOUSE_RESET) {
 		state->mouse_buttons = 0;
+		if (server->panel_input_capture != NULL &&
+		    client_enqueue_input_reset(server->panel_input_capture) < 0)
+			server->panel_input_capture->client->hello = -1;
+		server->panel_input_capture = NULL;
 		wm_cancel_capture(server);
 		wm_update_title_buttons(server, NULL, WM_HIT_NONE, 0);
 		wm_reset_input_owner(server);
@@ -3039,6 +3049,7 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 	if (event->type == GUI_INPUT_EVENT_MOUSE) {
 		uint8_t previous_buttons = state->mouse_buttons;
 		int motion_only = previous_buttons == event->mouse.buttons && event->mouse.dz == 0;
+		int panel_target;
 		uint32_t cursor_x = state->cursor_x;
 		uint32_t cursor_y = state->cursor_y;
 
@@ -3051,6 +3062,9 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 		}
 		state->mouse_buttons = event->mouse.buttons;
 		button_changes = previous_buttons ^ state->mouse_buttons;
+		panel_target = server->work_area_valid &&
+			wm_presented_fullscreen(server) == NULL &&
+			(int64_t)state->cursor_y >= (int64_t)server->work_y + server->work_height;
 		if (server->title_click_window_id != 0) {
 			int64_t dx = (int64_t)state->cursor_x - server->title_click_x;
 			int64_t dy = (int64_t)state->cursor_y - server->title_click_y;
@@ -3074,6 +3088,10 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 			wm_hit_region region;
 			wm_window *hit = wm_hit_test(server, state->cursor_x, state->cursor_y, &region);
 
+			if (panel_target) {
+				hit = wm_shell_client(server);
+				region = WM_HIT_NONE;
+			}
 			if (event->mouse.dz != 0 && region == WM_HIT_CONTENT)
 				wheel_target = hit;
 			compose |= wm_update_title_buttons(server, hit, region,
@@ -3091,7 +3109,11 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 					popup_target = hit;
 				if (hit == NULL)
 					hit = wm_shell_client(server);
-				if (hit != NULL && (popup_target == NULL || server->fullscreen_window == NULL)) {
+				if (panel_target && hit != NULL &&
+				    hit->client->role == GUI_PROTOCOL_ENDPOINT_SHELL)
+					server->panel_input_capture = hit;
+				if (hit != NULL && (popup_target == NULL || server->fullscreen_window == NULL) &&
+				    !(panel_target && hit->client->role == GUI_PROTOCOL_ENDPOINT_SHELL)) {
 					wm_set_input_owner(server, hit);
 					compose = 1;
 				}
@@ -3154,6 +3176,11 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 			}
 		}
 		wm_present_input(server, compose, motion_only);
+	}
+	if (event->type == GUI_INPUT_EVENT_MOUSE && server->panel_input_capture != NULL) {
+		popup_target = server->panel_input_capture;
+		if (!(state->mouse_buttons & 1))
+			server->panel_input_capture = NULL;
 	}
 	client = popup_target != NULL ? popup_target : server->input_owner;
 	if (event->type == GUI_INPUT_EVENT_MOUSE && event->mouse.dz != 0)
@@ -3290,6 +3317,8 @@ static void window_message(wm_window *client, const gui_protocol_header *header,
 		wm_client *owner = client->client;
 		int ordinary = owner->role == GUI_PROTOCOL_ENDPOINT_ORDINARY;
 
+		if (server->panel_input_capture == client)
+			server->panel_input_capture = NULL;
 		if (server->capture_client == client)
 			wm_cancel_capture(server);
 		if (server->input_owner == client)
@@ -3527,6 +3556,12 @@ static void client_message(void *context, const gui_protocol_header *header,
 		if (window == NULL || window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
 		    window->client->hello <= 0) {
 			client_reject(client, header->type, -ENOENT);
+			return;
+		}
+		if (window->focused) {
+			result = wm_request_minimize(client->server, window);
+			if (result < 0)
+				client_reject(client, header->type, result);
 			return;
 		}
 		if (window->minimized) {

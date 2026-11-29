@@ -1617,6 +1617,14 @@ static void test_taskbar(void)
 	assert(poll(&pollfd, 1, 100) == 0);
 	puts("wm-client: taskbar activation ready");
 	fflush(stdout);
+	read_frame(back, frame, GUI_PROTOCOL_WINDOW_FOCUS);
+	assert(get32(frame + 12) == 0);
+	read_frame(back, frame, GUI_PROTOCOL_INPUT_RESET);
+	read_frame(back, frame, GUI_PROTOCOL_WINDOW_STATE);
+	assert(get32(frame + 8) == back_id);
+	assert(get32(frame + 12) == GUI_PROTOCOL_WINDOW_STATE_MINIMIZED);
+	puts("wm-client: taskbar minimize ready");
+	fflush(stdout);
 	for (;;)
 		pause();
 }
@@ -2001,6 +2009,8 @@ static void test_window_state(void)
 	send_window_state_request(fd, window_id, GUI_PROTOCOL_WINDOW_STATE_MAXIMIZED);
 	window_state_expect(fd, window_id, GUI_PROTOCOL_WINDOW_STATE_MAXIMIZED,
 		&minimized_seen);
+	lifecycle_move(fd, window_id, 300, 240);
+	read_error(fd, -EBUSY, GUI_PROTOCOL_WINDOW_MOVE);
 	budget_marker("/tmp/gui-state.maximized");
 	budget_wait("/tmp/gui-state.maximized-checked");
 

@@ -11,7 +11,6 @@ export TERMINFO=/usr/share/terminfo
 
 export PS1='\W \$ '
 
-export LC_ALL=C
-export LANG=C
+export LANG="${LANG:-C.UTF-8}"
 
 export PYTHONDONTWRITEBYTECODE=1

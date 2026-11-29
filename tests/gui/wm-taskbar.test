@@ -19,5 +19,10 @@ GUI-WAIT-FRAME:
 SERIAL: while ! grep -q 'wm-client: taskbar activation ready' /tmp/wm-taskbar.log; do sleep 1; done
 GUI-CHECK-RECT: 310 750 1 1 37 99 235
 GUI-MOUSE-BUTTON: left,up
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+SERIAL: while ! grep -q 'wm-client: taskbar minimize ready' /tmp/wm-taskbar.log; do sleep 1; done
+GUI-CHECK-RECT: 310 750 1 1 71 85 105
+GUI-MOUSE-BUTTON: left,up
 SERIAL: kill $(cat /tmp/wm-taskbar.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
 EXIT:

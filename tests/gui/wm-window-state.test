@@ -18,6 +18,18 @@ TIMEOUT: 180
 SERIAL: for i in $(seq 1 170); do if test -e /tmp/gui-state.maximized; then echo __MR_MAXIMIZED; break; fi; if grep -q 'window-state error' /tmp/wm-window-state.log; then cat /tmp/wm-window-state.log; break; fi; sleep 1; done; test -e /tmp/gui-state.maximized
 SERIAL-CHECK: __MR_MAXIMIZED
 GUI-CHECK-RECT: 4 28 1 1 255 0 0
+GUI-MOUSE-POSITION: 2,100
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-POSITION: 22,100
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 4 28 1 1 255 0 0
+GUI-MOUSE-POSITION: 100,10
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-POSITION: 120,30
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 4 28 1 1 255 0 0
 SERIAL: touch /tmp/gui-state.maximized-checked
 SERIAL-WAIT-FILE: /tmp/gui-state.unmaximized
 GUI-CHECK-RECT: 64 64 1 1 255 0 0

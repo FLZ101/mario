@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <gui/image.h>
@@ -150,6 +151,7 @@ typedef struct {
 	gui_font *font;
 	gui_font_metrics font_metrics;
 	gui_surface *text_surface;
+	char clock_text[17];
 	uint32_t panel_height;
 	uint32_t button_height;
 	uint32_t launcher_width;
@@ -390,7 +392,7 @@ static uint32_t desktop_launcher_width(const desktop_state *state)
 
 static uint32_t desktop_clock_width(const desktop_state *state)
 {
-	return state->clock_width ? state->clock_width : 40;
+	return state->clock_width ? state->clock_width : 144;
 }
 
 static uint32_t desktop_menu_width(const desktop_state *state)
@@ -427,6 +429,36 @@ static uint32_t desktop_text_width(desktop_state *state, const char *text, uint3
 	    layout.width < 0 || layout.width > 512 || (uint32_t)layout.width + 16 < minimum)
 		return minimum;
 	return (uint32_t)layout.width + 16;
+}
+
+static void desktop_update_clock(desktop_state *state, time_t seconds)
+{
+	static const char fallback[] = "0000/00/00 00:00";
+	struct tm local_time;
+	char text[sizeof(state->clock_text)];
+	size_t length = 0;
+
+	if (seconds != (time_t)-1 && localtime_r(&seconds, &local_time) != NULL)
+		length = strftime(text, sizeof(text), "%Y/%m/%d %H:%M", &local_time);
+	if (length != sizeof(state->clock_text) - 1)
+		memcpy(text, fallback, sizeof(fallback));
+	if (strcmp(state->clock_text, text) != 0) {
+		memcpy(state->clock_text, text, sizeof(state->clock_text));
+		state->redraw |= DESKTOP_REDRAW_PANEL;
+	}
+}
+
+static int desktop_poll_timeout(time_t seconds, int retry_pending)
+{
+	int elapsed_seconds = seconds == (time_t)-1 ? 0 : (int)(seconds % 60);
+	int timeout;
+
+	if (elapsed_seconds < 0)
+		elapsed_seconds += 60;
+	timeout = (60 - elapsed_seconds) * 1000;
+	if (retry_pending && timeout > APP_GUI_SURFACE_RETRY_MS)
+		timeout = APP_GUI_SURFACE_RETRY_MS;
+	return timeout;
 }
 
 static const char *desktop_menu_label(desktop_menu_entry entry)
@@ -467,7 +499,7 @@ static void desktop_setup_font(desktop_state *state)
 		height + 4 : DESKTOP_TASKBAR_BUTTON_HEIGHT;
 	state->panel_height = state->button_height + 8;
 	state->launcher_width = desktop_text_width(state, "MENU", 48);
-	state->clock_width = desktop_text_width(state, "--:--", 40);
+	state->clock_width = desktop_text_width(state, "8888/88/88 88:88", 16 * 8 + 16);
 	state->menu_width = DESKTOP_MENU_WIDTH;
 	for (int entry = 0; entry < DESKTOP_MENU_ITEM_COUNT; entry++)
 		state->menu_width = desktop_text_width(state,
@@ -845,8 +877,9 @@ static void desktop_prepare_text(desktop_state *state)
 	desktop_draw_label(state, "MENU", (gui_rect) { 8, panel_y + 4,
 		desktop_launcher_width(state), desktop_button_height(state) });
 	if (state->width >= desktop_clock_width(state))
-		desktop_draw_label(state, "--:--", (gui_rect) { state->width - desktop_clock_width(state),
-			panel_y + 4, desktop_clock_width(state), desktop_button_height(state) });
+		desktop_draw_label(state, state->clock_text, (gui_rect) {
+			state->width - desktop_clock_width(state), panel_y + 4,
+			desktop_clock_width(state), desktop_button_height(state) });
 	for (size_t index = 0; index < state->painted_taskbar.count; index++)
 		desktop_draw_label(state, state->painted_taskbar.buttons[index].label, (gui_rect) {
 			state->painted_taskbar.first_x + index * desktop_taskbar_stride(state), panel_y + 4,
@@ -926,7 +959,8 @@ static uint32_t desktop_background_pixel(const desktop_state *state, uint32_t of
 			button->focused ? GUI_APPEARANCE_ACTIVE : GUI_APPEARANCE_INACTIVE);
 	}
 	if (state->width >= desktop_clock_width(state) &&
-	    desktop_bitmap_text(state, "--:--", x, y, state->width - desktop_clock_width(state), panel_y + 9))
+	    desktop_bitmap_text(state, state->clock_text, x, y,
+			state->width - desktop_clock_width(state), panel_y + 9))
 		return gui_appearance_color(&state->appearance, GUI_APPEARANCE_FOREGROUND);
 	if (state->launch_failed && x >= 8 + desktop_launcher_width(state) &&
 	    x < desktop_taskbar_first_x(state) &&
@@ -1765,6 +1799,7 @@ int main(int argc, char **argv)
 	gui_appearance_load(&state.appearance);
 	desktop_setup_font(&state);
 	desktop_load_wallpaper(&state);
+	desktop_update_clock(&state, time(NULL));
 	if (desktop_send_work_area(&state) < 0)
 		return 1;
 	if (send_desktop(&state) < 0)
@@ -1779,6 +1814,9 @@ int main(int argc, char **argv)
 		       sizeof("mario-desktop: private connection ready\n") - 1) < 0)
 		return 1;
 	for (;;) {
+		time_t clock_seconds = time(NULL);
+
+		desktop_update_clock(&state, clock_seconds);
 		if (state.redraw && !state.surface_flow.retry_pending) {
 			if (send_desktop(&state) < 0) {
 				fprintf(stderr, "mario-desktop: desktop upload failed: %d\n", errno);
@@ -1808,7 +1846,7 @@ int main(int argc, char **argv)
 		for (unsigned int index = 0; index < DIAGNOSTIC_COUNT; index++)
 			retry_pending |= diagnostics[index].surface_flow.retry_pending;
 		poll_result = poll(pollfds, DIAGNOSTIC_COUNT + 1,
-			retry_pending ? APP_GUI_SURFACE_RETRY_MS : -1);
+			desktop_poll_timeout(clock_seconds, retry_pending));
 		if (poll_result < 0) {
 			if (errno == EINTR)
 				continue;
