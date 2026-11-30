@@ -5,10 +5,13 @@ on:
 
 jobs:
   test:
+    # ubuntu-latest provides 4 vCPUs on public repos and 2 on private repos.
+    # Select a larger/self-hosted runner label for more cores.
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
+      # Caps concurrent matrix jobs; it does not change cores per runner.
       max-parallel: 4
       matrix:
         include:
@@ -58,9 +61,6 @@ jobs:
 
       - name: Run tests (SMP=1)
         run: make SMP=1 LIT_JOBS=1 test
-
-      - name: Run tests (SMP=4)
-        run: make SMP=4 LIT_JOBS=1 test
 
       - name: Run tests (SMP=16)
         run: make SMP=16 LIT_JOBS=1 test

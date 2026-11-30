@@ -5,7 +5,7 @@
 #include <tss.h>
 
 /* Maximum number of CPUs supported by this SMP bring-up phase. */
-#define NR_CPUS 8
+#define NR_CPUS 16
 
 /*
  * Keep the first three fields in this order: percpu_init() and entry.S rely
