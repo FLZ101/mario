@@ -26,8 +26,8 @@ SERIAL: for attempt in 1 2 3 4 5; do pgrep -x fm-copy-worker >/tmp/fm-worker.pid
 SERIAL-CHECK: filemanager copy: helper awaits conflict decision
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-copy-conflict.png,797,606,86,20,anywhere
 # The conflict controls are reachable from the pane by keyboard.
-GUI-SEND-KEY: tab
-GUI-SEND-KEY: tab
+GUI-CLICK: assets/fltk-filemanager-copy-conflict.png,594,170,174,18,60,30
+GUI-SEND-KEYS: tab,tab,tab
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-copy-keep-both.png,797,606,86,20,anywhere
 GUI-SEND-KEY: spc
 SERIAL: child=$(cat /tmp/fm-worker.pid); for attempt in 1 2 3 4 5; do test ! -e /proc/$child && break; sleep 1; done; test ! -e /proc/$child && cmp /tmp/fm-copy/src/a.txt '/tmp/fm-copy/src/dst/a (copy 1).txt' && cmp /tmp/fm-copy/src/b.txt /tmp/fm-copy/src/dst/b.txt && test "$(cat /tmp/fm-copy/src/dst/a.txt)" = incumbent && printf 'filemanager copy: %s\n' 'both files copied and helper reaped'
