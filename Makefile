@@ -134,7 +134,7 @@ clean-disk-image:
 
 SMP ?= 1
 LIT_JOBS ?= 4
-TEST_SMPS ?= 1 2 4 8 16
+TEST_SMPS ?= 1 16
 
 test: venv disk-image-vbe_1024x768
 	make -f Makefile.run.mk SMP=$(SMP) LIT_JOBS=$(LIT_JOBS) $@

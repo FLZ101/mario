@@ -65,12 +65,19 @@ suites.
     is justified for these cases, but use image-based targeting where practical
     and keep visual checks position-independent unless exact geometry is the
     assertion.
+  - Keep GUI tests simple and limited to essential user-visible behavior. Use
+    the live guest filesystem and running applications; do not create synthetic
+    files, directories, processes, or windows just to make a test deterministic.
+    Prefer at least one genuine, human-readable screenshot per GUI test when
+    practical. Capture the app running normally and assert stable, meaningful
+    regions rather than incidental live file listings or diagnostic/test-pattern
+    windows.
   - In `tests/tty/*.test`, prefer position-independent `TTY-CHECK`,
     `TTY-CHECK-NOT`, `TTY-CHECK-REGEX`, and `TTY-CHECK-NOT-REGEX` checks over
     full-grid `TTY-CHECK-PANEL` snapshots or row/column-locked patterns unless
     exact pane layout or border alignment is itself under test.
-- Isolate writable test fixtures under unique paths in `/tmp` rather than
-  mutating shared directories such as `/mnt`.
+- When a non-GUI test genuinely requires writable fixtures, isolate them under
+  unique paths in `/tmp` rather than mutating shared directories such as `/mnt`.
 
 ## Commits
 
