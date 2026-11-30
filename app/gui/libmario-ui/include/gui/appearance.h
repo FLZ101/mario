@@ -22,6 +22,9 @@ typedef enum {
 } gui_appearance_color_id;
 
 typedef struct {
+	unsigned int ime_enabled;
+	uint32_t ime_toggle_keysym;
+	uint32_t ime_toggle_modifiers;
 	unsigned int font_size;
 	unsigned int color_emoji;
 	char font_path[GUI_APPEARANCE_PATH_MAX];

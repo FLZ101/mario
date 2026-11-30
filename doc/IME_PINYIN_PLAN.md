@@ -9,6 +9,12 @@ runtime footprint. The MVP uses an in-tree, project-maintained phrase table,
 a compact MIT-licensed per-character reading map, and a standalone C engine; it
 adds no external engine dependency or third-party phrase corpus.
 
+Implementation completed through Phase 4 on November 30, 2026. A QEMU guest
+measurement reports a 26,614-byte reading map, 146,268 bytes of engine memory,
+and 10,000 µs initialization; all three are within the Phase 0 budgets. The
+standard ramdisk image (`rd/rdx`) was 7,348,224 bytes in that build. The startup
+time is a single test sample, not a performance guarantee.
+
 ## Resolved Design Choices
 
 - The feature is enabled by default, but starts in Latin mode. `Super+Space`

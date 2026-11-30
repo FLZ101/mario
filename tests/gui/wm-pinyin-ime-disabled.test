@@ -1,0 +1,16 @@
+GUI-VISUAL-TEST:
+SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-disabled-*; printf 'ime_enabled=false\n' >/tmp/gui-ime-disabled.conf; MARIO_DESKTOP_CONFIG=/tmp/gui-ime-disabled.conf /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-disabled.ready /tmp/gui-ime-disabled.commits /tmp/gui-ime-disabled.keys >/tmp/gui-ime-disabled.log 2>&1 & echo $! >/tmp/gui-ime-disabled.pid
+SERIAL-WAIT-FILE: /tmp/gui-ime-disabled.ready
+GUI-CHECK-RECT: anywhere 8 8 248 250 252
+GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: spc
+SERIAL: test ! -s /tmp/gui-ime-disabled.commits; test -s /tmp/gui-ime-disabled.keys
+SERIAL: kill $(cat /tmp/gui-ime-disabled.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:

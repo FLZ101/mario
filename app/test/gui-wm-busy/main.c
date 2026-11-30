@@ -251,7 +251,28 @@ static void test_desktop_appearance(void)
 	assert(unsetenv("MARIO_DESKTOP_CONFIG") == 0);
 	assert(gui_appearance_parse(&appearance, "", 0) == 0);
 	assert(appearance.color_emoji == 1);
+	assert(appearance.ime_enabled == 1 && appearance.ime_toggle_keysym == ' ' &&
+		appearance.ime_toggle_modifiers == GUI_MOD_SUPER);
+	assert(wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_SUPER));
+	assert(!wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_CTRL));
 	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
+	assert(gui_appearance_parse(&appearance,
+		"ime_enabled=false\nime_toggle=ctrl+shift+space",
+		sizeof("ime_enabled=false\nime_toggle=ctrl+shift+space") - 1) == 0);
+	assert(!appearance.ime_enabled && appearance.ime_toggle_keysym == ' ' &&
+		appearance.ime_toggle_modifiers == (GUI_MOD_CTRL | GUI_MOD_SHIFT));
+	assert(!wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_CTRL | GUI_MOD_SHIFT));
+	assert(gui_appearance_parse(&appearance,
+		"ime_enabled=true\nime_toggle=alt+a",
+		sizeof("ime_enabled=true\nime_toggle=alt+a") - 1) == 0);
+	assert(appearance.ime_enabled && appearance.ime_toggle_keysym == 'a' &&
+		appearance.ime_toggle_modifiers == GUI_MOD_ALT);
+	assert(wm_ime_toggle_matches(&appearance, 'A', GUI_MOD_ALT));
+	assert(!wm_ime_toggle_matches(&appearance, 'A', GUI_MOD_ALT | GUI_MOD_SHIFT));
+	assert(gui_appearance_parse(&appearance, "ime_toggle=super+w",
+		sizeof("ime_toggle=super+w") - 1) == 0);
+	assert(appearance.ime_toggle_keysym == ' ' &&
+		appearance.ime_toggle_modifiers == GUI_MOD_SUPER);
 	assert(gui_appearance_parse(&appearance, "wallpaper=/tmp/background.png",
 		sizeof("wallpaper=/tmp/background.png") - 1) == 0);
 	assert(!strcmp(appearance.wallpaper_path, "/tmp/background.png"));

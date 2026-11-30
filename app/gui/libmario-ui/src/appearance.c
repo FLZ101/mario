@@ -10,8 +10,12 @@
 
 #include <gui/appearance.h>
 #include <gui/font.h>
+#include <gui/input.h>
 
 const gui_appearance gui_appearance_default = {
+	.ime_enabled = 1,
+	.ime_toggle_keysym = ' ',
+	.ime_toggle_modifiers = GUI_MOD_SUPER,
 	.font_size = 10,
 	.color_emoji = 1,
 	.wallpaper_path = GUI_APPEARANCE_WALLPAPER_DEFAULT,
@@ -71,6 +75,54 @@ static int appearance_font(gui_appearance *appearance, const char *name)
 						   sizeof(appearance->font_path)) ? 0 : -1;
 }
 
+static int appearance_ime_toggle(gui_appearance *appearance, const char *value)
+{
+	char binding[64];
+	char *save = NULL;
+	char *token;
+	uint32_t modifiers = 0;
+	uint32_t keysym = 0;
+	size_t bytes = strlen(value);
+
+	if (bytes == 0 || bytes >= sizeof(binding) || value[0] == '+' ||
+	    value[bytes - 1] == '+' || strstr(value, "++") != NULL)
+		return -1;
+	strcpy(binding, value);
+	for (token = strtok_r(binding, "+", &save); token != NULL;
+	     token = strtok_r(NULL, "+", &save)) {
+		uint32_t modifier = 0;
+
+		if (!strcmp(token, "shift"))
+			modifier = GUI_MOD_SHIFT;
+		else if (!strcmp(token, "ctrl"))
+			modifier = GUI_MOD_CTRL;
+		else if (!strcmp(token, "alt"))
+			modifier = GUI_MOD_ALT;
+		else if (!strcmp(token, "super"))
+			modifier = GUI_MOD_SUPER;
+		if (modifier != 0) {
+			if (modifiers & modifier)
+				return -1;
+			modifiers |= modifier;
+			continue;
+		}
+		if (keysym != 0)
+			return -1;
+		if (!strcmp(token, "space"))
+			keysym = ' ';
+		else if (strlen(token) == 1 && isalnum((unsigned char)token[0]))
+			keysym = (uint32_t)tolower((unsigned char)token[0]);
+		else
+			return -1;
+	}
+	if (keysym == 0 || modifiers == 0 ||
+	    ((modifiers & GUI_MOD_SUPER) && (keysym == 'w' || keysym == 'f')))
+		return -1;
+	appearance->ime_toggle_keysym = keysym;
+	appearance->ime_toggle_modifiers = modifiers;
+	return 0;
+}
+
 static int appearance_setting(gui_appearance *appearance, const char *key, const char *value)
 {
 	static const char *keys[] = { "background", "panel", "active", "inactive",
@@ -78,6 +130,17 @@ static int appearance_setting(gui_appearance *appearance, const char *key, const
 	char *end;
 	unsigned long number;
 
+	if (!strcmp(key, "ime_enabled")) {
+		if (!strcmp(value, "true") || !strcmp(value, "1"))
+			appearance->ime_enabled = 1;
+		else if (!strcmp(value, "false") || !strcmp(value, "0"))
+			appearance->ime_enabled = 0;
+		else
+			return -1;
+		return 0;
+	}
+	if (!strcmp(key, "ime_toggle"))
+		return appearance_ime_toggle(appearance, value);
 	if (!strcmp(key, "font_family"))
 		return appearance_font(appearance, value);
 	if (!strcmp(key, "font_fallback")) {

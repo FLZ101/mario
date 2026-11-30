@@ -3013,6 +3013,20 @@ static int wm_pinyin_send_text(wm_window *window, const char *text,
 	return 0;
 }
 
+static int wm_ime_toggle_matches(const gui_appearance *appearance,
+				 uint32_t keysym, uint32_t modifiers)
+{
+	const gui_appearance *config = appearance != NULL ? appearance :
+		&gui_appearance_default;
+	const uint32_t modifier_mask = GUI_MOD_SHIFT | GUI_MOD_CTRL |
+		GUI_MOD_ALT | GUI_MOD_SUPER;
+
+	if (keysym >= 'A' && keysym <= 'Z')
+		keysym += 'a' - 'A';
+	return config->ime_enabled && config->ime_toggle_keysym == keysym &&
+		config->ime_toggle_modifiers == (modifiers & modifier_mask);
+}
+
 static int wm_pinyin_finish(wm_server *server, int use_raw,
 			    const char *suffix, size_t suffix_bytes)
 {
@@ -3063,6 +3077,9 @@ static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym)
 	const char *input;
 	size_t candidate_count;
 
+	if (server->state.appearance != NULL &&
+	    !server->state.appearance->ime_enabled)
+		return 0;
 	if (!server->pinyin_chinese || server->pinyin == NULL || window == NULL ||
 	    window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
 	    !(window->client->capabilities & GUI_PROTOCOL_CAP_TEXT_COMMIT))
@@ -3377,13 +3394,6 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 				stop_requested = 1;
 			return;
 		}
-		if (keysym == ' ' && (state->modifiers & GUI_MOD_SUPER) &&
-		    server->pinyin != NULL && server->pinyin_font != NULL) {
-			wm_pinyin_finish(server, 0, NULL, 0);
-			server->pinyin_chinese = !server->pinyin_chinese;
-			wm_pinyin_redraw(server);
-			return;
-		}
 		if (keysym == 'w' && (state->modifiers & GUI_MOD_SUPER)) {
 			wm_pinyin_finish(server, 0, NULL, 0);
 			client_enqueue_close_request(server->input_owner);
@@ -3395,6 +3405,13 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 
 			if (result < 0)
 				window_reject(server->input_owner, GUI_PROTOCOL_WINDOW_RESIZE, result);
+			return;
+		}
+		if (server->pinyin != NULL && server->pinyin_font != NULL &&
+		    wm_ime_toggle_matches(state->appearance, keysym, state->modifiers)) {
+			wm_pinyin_finish(server, 0, NULL, 0);
+			server->pinyin_chinese = !server->pinyin_chinese;
+			wm_pinyin_redraw(server);
 			return;
 		}
 		if (keysym == 0) {
@@ -4244,20 +4261,30 @@ static void wm_pinyin_initialize(wm_server *server,
 		appearance->font_path : "/usr/share/fonts/DejaVuSans.ttf";
 	unsigned int font_size = appearance->font_size != 0 ? appearance->font_size : 10;
 
-	server->pinyin_font = gui_font_load_style(font_path, font_size, 0);
-	if (server->pinyin_font == NULL)
+	if (!appearance->ime_enabled)
 		return;
+	errno = 0;
+	server->pinyin_font = gui_font_load_style(font_path, font_size, 0);
+	if (server->pinyin_font == NULL) {
+		fprintf(stderr, "mario-wm: Pinyin IME unavailable: cannot load font %s: %s\n",
+			font_path, strerror(errno != 0 ? errno : ENOENT));
+		return;
+	}
 	for (unsigned int index = 0; index < appearance->font_fallback_count; index++)
 		gui_font_add_fallback(server->pinyin_font,
 			appearance->font_fallback_paths[index]);
 	gui_font_set_color_emoji(server->pinyin_font, appearance->color_emoji);
 	if (!gui_font_get_metrics(server->pinyin_font, &server->pinyin_font_metrics)) {
+		fprintf(stderr, "mario-wm: Pinyin IME unavailable: cannot read font metrics\n");
 		gui_font_destroy(server->pinyin_font);
 		server->pinyin_font = NULL;
 		return;
 	}
 	server->pinyin = gui_pinyin_engine_create(GUI_PINYIN_DEFAULT_DICTIONARY);
 	if (server->pinyin == NULL) {
+		fprintf(stderr, "mario-wm: Pinyin IME unavailable: cannot load %s: %s\n",
+			GUI_PINYIN_DEFAULT_DICTIONARY,
+			strerror(errno != 0 ? errno : EIO));
 		gui_font_destroy(server->pinyin_font);
 		server->pinyin_font = NULL;
 	}

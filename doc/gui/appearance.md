@@ -80,6 +80,26 @@ falls back to the bitmap font without preventing GUI startup.
 Window decorations use the configured colors but retain their existing geometry
 and icon rendering.
 
+## Pinyin Input
+
+The offline Simplified Chinese Pinyin input method is enabled by default and
+starts in Latin mode. Press `Super+Space` to toggle Chinese composition for the
+current GUI session; the mode is not persisted across WM restarts. Configure it
+with:
+
+```ini
+ime_enabled=true
+ime_toggle=super+space
+```
+
+Set `ime_enabled=false` to disable the input method. `ime_toggle` accepts one
+required modifier (`shift`, `ctrl`, `alt`, or `super`), optionally more of those
+modifiers, and either `space` or one ASCII letter/digit, for example
+`ime_toggle=alt+a`. Modifier names are lowercase and joined with `+`. Bindings
+that would override the reserved `Super+W` close and `Super+F` fullscreen
+shortcuts are rejected. An invalid setting is ignored and leaves the previous
+valid value in effect.
+
 ## Colors
 
 `color_scheme` accepts `default`, `dark`, `light`, and `solarized-dark`.
