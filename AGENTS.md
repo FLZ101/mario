@@ -52,7 +52,8 @@ suites.
   tests so minor layout or placement changes do not break unrelated assertions:
   - In `tests/gui/*.test`, do not use fixed `x,y` pointer targets or fixed-rect
     screen checks by default. Use `GUI-CLICK`, `GUI-RIGHT-CLICK`, and
-    `GUI-POINT` to target controls from a unique reference crop, and use
+    `GUI-POINT` with a rectangle on a full-screen reference screenshot to
+    target controls; prefer this over standalone crop assets. Use
     `GUI-CHECK-SCREEN-RECT: ...,anywhere` (or `GUI-CHECK-RECT: anywhere ...`)
     to match visual features anywhere on screen rather than full-screen
     `GUI-CHECK-SCREEN` goldens or fixed coordinates. Reserve fixed coordinates

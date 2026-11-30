@@ -28,19 +28,19 @@ SERIAL-CHECK: monitor network rates verified
 # The newest column in the CPU, memory, and cache charts shows the fixture sample.
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-charts.png,881,164,10,264,anywhere
 # Open Processes, select zulu (PID 11), and sort by Name.
-GUI-CLICK: assets/fltk-system-monitor-signals.png,190,129,77,16
+GUI-CLICK: assets/fltk-system-monitor-overview-screen.png,168,86,68,26
 GUI-CLICK: assets/fltk-system-monitor-processes.png,193,185,40,17
-GUI-CLICK: assets/fltk-system-monitor-signals.png,192,199,49,17
+GUI-CLICK: assets/fltk-system-monitor-processes.png,193,156,292,26
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-process-selected.png,114,156,144,76,anywhere
 # Hovering Tree renders an unframed popup tooltip positioned below the button
 # without opening a second mario-wm client connection.
 SERIAL: wm_pid=$(cat /tmp/mario-wm.pid); ls /proc/$wm_pid/fd | wc -l >/tmp/wm-fds.before
-GUI-POINT: assets/fltk-system-monitor-signals.png,437,162,57,18
+GUI-POINT: assets/fltk-system-monitor-processes.png,434,120,64,27
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-tooltip.png,434,147,266,27,anywhere
 SERIAL: wm_pid=$(cat /tmp/mario-wm.pid); test "$(ls /proc/$wm_pid/fd | wc -l)" -eq "$(cat /tmp/wm-fds.before)" && printf 'monitor tooltip: %s\n' 'frameless popup'
 SERIAL-CHECK: monitor tooltip: frameless popup
 # Filtering leaves zulu visible and selected.
-GUI-CLICK: assets/fltk-system-monitor-signals.png,117,163,47,17,88,8
+GUI-CLICK: assets/fltk-system-monitor-processes.png,164,120,259,27
 GUI-SEND-KEY: z
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-process-filtered.png,114,156,144,53,anywhere
 GUI-SEND-KEY: backspace
@@ -52,7 +52,7 @@ SERIAL: echo 3 >/tmp/monitor-phase; await_phase 3
 SERIAL-CHECK: monitor fixture phase=3 accepted
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-process-reused.png,114,156,144,76,anywhere
 # Check the free-space label and bar on Filesystems.
-GUI-CLICK: assets/fltk-system-monitor-signals.png,276,130,92,16
+GUI-CLICK: assets/fltk-system-monitor-processes.png,238,86,72,26
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-filesystems.png,503,153,389,38,anywhere
 # The next sample blocks on the FIFO; closing must reap that worker.
 SERIAL: while ! sampler=$(pgrep -x monitor-sampler); do sleep 1; done; test -d "/proc/$sampler" && test "$(grep -c '^sample=' /tmp/monitor.log)" -eq 4 && printf 'monitor fixture: %s\n' 'one pending sample'

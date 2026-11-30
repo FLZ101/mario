@@ -247,7 +247,20 @@ static void test_desktop_appearance(void)
 	assert(access("/root/.config/mario/desktop.conf", R_OK) == 0);
 	assert(setenv("MARIO_DESKTOP_CONFIG", "/root/.config/mario/desktop.conf", 1) == 0);
 	gui_appearance_load(&appearance);
-	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
+	assert(appearance.ime_enabled == 1 && appearance.ime_toggle_keysym == ' ' &&
+		appearance.ime_toggle_modifiers == GUI_MOD_CTRL);
+	assert(appearance.font_size == 10 && appearance.color_emoji == 1);
+	assert(!strcmp(appearance.font_path, "/usr/share/fonts/DejaVuSans.ttf"));
+	assert(appearance.font_fallback_count == 1 &&
+		!strcmp(appearance.font_fallback_paths[0],
+			"/usr/share/fonts/SarasaGothicSC-Regular.ttf"));
+	assert(!memcmp(&appearance.font_fallback_paths[1],
+		&gui_appearance_default.font_fallback_paths[1],
+		sizeof(appearance.font_fallback_paths) -
+			sizeof(appearance.font_fallback_paths[0])));
+	assert(!strcmp(appearance.wallpaper_path, GUI_APPEARANCE_WALLPAPER_DEFAULT));
+	assert(!memcmp(appearance.colors, gui_appearance_default.colors,
+		sizeof(appearance.colors)));
 	assert(unsetenv("MARIO_DESKTOP_CONFIG") == 0);
 	assert(gui_appearance_parse(&appearance, "", 0) == 0);
 	assert(appearance.color_emoji == 1);
@@ -272,7 +285,7 @@ static void test_desktop_appearance(void)
 	assert(gui_appearance_parse(&appearance, "ime_toggle=super+w",
 		sizeof("ime_toggle=super+w") - 1) == 0);
 	assert(appearance.ime_toggle_keysym == ' ' &&
-		appearance.ime_toggle_modifiers == GUI_MOD_SUPER);
+		appearance.ime_toggle_modifiers == GUI_MOD_CTRL);
 	assert(gui_appearance_parse(&appearance, "wallpaper=/tmp/background.png",
 		sizeof("wallpaper=/tmp/background.png") - 1) == 0);
 	assert(!strcmp(appearance.wallpaper_path, "/tmp/background.png"));

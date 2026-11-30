@@ -1,4 +1,4 @@
-RUN: /usr/bin/test/gui-wm-busy.exe
+RUN: /usr/bin/test/gui-wm-busy.exe; printf 'gui-wm-busy exit: %s\n' "$?"
 CHECK: gui-wm-busy: desktop appearance validates settings, renders cached font families and shares chrome colors
 CHECK: gui-wm-busy: valid commits survive suspended scanout
 CHECK: gui-wm-busy: reservations, shell headroom and transition rollback pass
@@ -23,3 +23,4 @@ CHECK: gui-wm-busy: live uploads service PTY, keys and resize with bounded singl
 CHECK: gui-wm-busy: rejected negotiation reconnects to legacy full-frame uploads
 CHECK: gui-wm-busy: sixteen windows preserve bounded drawing, motion and reclaimed capacity
 CHECK: gui-wm-busy: sixteen multiwindow fullscreen cycles reclaim exact metadata and surface charges
+CHECK: gui-wm-busy exit: 0

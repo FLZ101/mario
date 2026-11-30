@@ -1,6 +1,6 @@
 GUI-VISUAL-TEST:
 SERIAL: cat /root/.config/mario/desktop.conf /root/.config/mario/terminal.conf
-SERIAL-CHECK: font_family=bitmap
+SERIAL-CHECK: font_family=DejaVu Sans
 SERIAL-CHECK: font_size=10
 SERIAL-CHECK: wallpaper=/usr/share/mario/wallpaper.png
 SERIAL-CHECK: font_size=14

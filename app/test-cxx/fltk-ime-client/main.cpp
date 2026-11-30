@@ -74,6 +74,7 @@ int main(int argc, char **argv)
 	receiver->callback(changed, &fixture);
 	window.show();
 	Fl::focus(receiver);
+	Fl::wait();
 	if (!touch(argv[argument_index]))
 		return 1;
 

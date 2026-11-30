@@ -12,6 +12,7 @@ from lit_gui_test import (
     GuiTestError,
     _run_test_locked,
     qemu_command,
+    send_mouse_click,
     send_mouse_button,
     send_mouse_position,
     send_mouse_wheel,
@@ -40,6 +41,7 @@ class AbsoluteMouseTests(unittest.TestCase):
             fixture.actions,
             [("mouse-button", ("right", True)), ("mouse-button", ("right", False))],
         )
+
         qmp = MagicMock(mouse_buttons=1)
         send_mouse_button(qmp, "right", True)
         self.assertEqual(qmp.mouse_buttons, 5)
@@ -59,6 +61,26 @@ class AbsoluteMouseTests(unittest.TestCase):
                 for down in (True, False)
             ],
         )
+
+    def test_mouse_click_directive_waits_for_press_frame_before_release(self):
+        fixture = self.parse("GUI-MOUSE-CLICK: left")
+        self.assertEqual(fixture.actions, [("mouse-click", "left")])
+        child = MagicMock()
+        qmp = MagicMock()
+        with (
+            patch("lit_gui_test.snapshot_guest_frame_counter", return_value=41),
+            patch("lit_gui_test.wait_for_frame_advance", return_value=42) as wait,
+            patch("lit_gui_test.send_mouse_button") as button,
+        ):
+            self.assertEqual(send_mouse_click(qmp, child, "left", 10), 42)
+        wait.assert_called_once()
+        self.assertEqual(wait.call_args.args[1:], (41, 10))
+        self.assertEqual(
+            button.call_args_list,
+            [call(qmp, "left", True), call(qmp, "left", False)],
+        )
+        with self.assertRaisesRegex(GuiTestError, "invalid GUI-MOUSE-CLICK"):
+            self.parse("GUI-MOUSE-CLICK: wheel-up")
 
     def test_wheel_directive(self):
         fixture = self.parse("GUI-MOUSE-WHEEL: up\nGUI-MOUSE-WHEEL: down")

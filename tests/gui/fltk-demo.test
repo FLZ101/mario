@@ -9,10 +9,10 @@ SERIAL: terminal --command 'touch /tmp/fltk-demo.terminal-ready; exec /bin/oksh'
 SERIAL-WAIT-FILE: /tmp/fltk-demo.terminal-ready
 SERIAL: /usr/bin/test/fltk-demo.exe >/tmp/fltk-demo.log 2>&1 & echo $! >/tmp/fltk-demo.pid
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-ready.png,738,93,28,28,anywhere
-GUI-CLICK: assets/fltk-demo-ready.png,527,99,38,16
+GUI-CLICK: assets/fltk-demo-ready.png,496,97,8,28,52,14
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-clicked.png,738,93,28,28,anywhere
 # The entry field is directly below the Click button.
-GUI-CLICK: assets/fltk-demo-ready.png,527,99,38,16,19,49
+GUI-CLICK: assets/fltk-demo-ready.png,496,136,24,30,100,15
 GUI-SEND-KEY: a
 GUI-SEND-KEY: x
 GUI-SEND-KEY: left
@@ -20,13 +20,13 @@ GUI-SEND-KEY: delete
 GUI-SEND-KEY: b
 GUI-SEND-KEYS: shift,c
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-edited.png,738,93,28,28,anywhere
-GUI-POINT: assets/fltk-demo-ready.png,527,99,38,16
+GUI-POINT: assets/fltk-demo-ready.png,745,55,30,25,-197,56
 GUI-MOUSE-BUTTON: left,down
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-pressed.png,738,93,28,28,anywhere
 GUI-SEND-KEYS: alt,tab
 GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-cancelled.png,738,93,28,28,anywhere
-GUI-POINT: assets/fltk-demo-ready.png,495,189,140,16,45,24
+GUI-POINT: assets/fltk-demo-ready.png,690,184,17,17,10,55
 GUI-MOUSE-WHEEL: down
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-scrolled.png,738,93,28,28,anywhere
 GUI-SEND-KEYS: alt,tab

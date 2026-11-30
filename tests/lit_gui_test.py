@@ -17,6 +17,7 @@ Directives:
   GUI-MOUSE-MOVE: dx,dy
   GUI-MOUSE-POSITION: x,y
   GUI-MOUSE-BUTTON: left,down
+  GUI-MOUSE-CLICK: left
   GUI-MOUSE-WHEEL: up
   GUI-POINT: golden.ppm,x,y,width,height[,dx,dy]
   GUI-CLICK: golden.ppm,x,y,width,height[,dx,dy]
@@ -318,6 +319,11 @@ class GuiTest:
                 if state not in {"down", "up"}:
                     raise GuiTestError(f"{self.path}: invalid GUI-MOUSE-BUTTON")
                 self.actions.append(("mouse-button", (values[0], state == "down")))
+            elif line.startswith("GUI-MOUSE-CLICK:"):
+                button = line.split(":", 1)[1].strip()
+                if button not in {"left", "middle", "right"}:
+                    raise GuiTestError(f"{self.path}: invalid GUI-MOUSE-CLICK")
+                self.actions.append(("mouse-click", button))
             elif line.startswith("GUI-MOUSE-WHEEL:"):
                 direction = line.split(":", 1)[1].strip()
                 if direction not in {"up", "down"}:
@@ -429,6 +435,7 @@ class GuiTest:
                 "type",
                 "mouse-move",
                 "mouse-button",
+                "mouse-click",
                 "mouse-wheel",
                 *ABSOLUTE_MOUSE_ACTIONS,
                 "wait-frame",
@@ -1048,6 +1055,18 @@ def wait_for_frame_advance(
     )
 
 
+def send_mouse_click(
+    qmp: Qmp, child: pexpect.spawn, button: str, timeout: float
+) -> int:
+    baseline = snapshot_guest_frame_counter(child, timeout)
+    send_mouse_button(qmp, button, True)
+    baseline = wait_for_frame_advance(
+        lambda: read_guest_frame_counter(child, timeout), baseline, timeout
+    )
+    send_mouse_button(qmp, button, False)
+    return baseline
+
+
 def snapshot_guest_frame_counter(child: pexpect.spawn, timeout: float) -> int:
     """Treat a not-yet-created or removed frame file as frame zero."""
 
@@ -1147,7 +1166,9 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                 last_serial = stop_init_window_manager(child, DEFAULT_TIMEOUT)
         # Low-level framebuffer fixtures also inject keys, but only fixtures
         # that opt into GUI-WAIT-FRAME require the WM-owned frame protocol.
-        track_frames = any(action == "wait-frame" for action, _ in test.actions)
+        track_frames = any(
+            action in {"wait-frame", "mouse-click"} for action, _ in test.actions
+        )
         for action_index, (action, value) in enumerate(test.actions, 1):
             if action == "visual-test":
                 continue
@@ -1189,6 +1210,8 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                 if track_frames:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_mouse_button(qmp, *value)
+            elif action == "mouse-click":
+                frame_baseline = send_mouse_click(qmp, child, value, timeout)
             elif action == "mouse-wheel":
                 if track_frames:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)

@@ -16,7 +16,7 @@ GUI-SEND-KEY: o
 GUI-SEND-KEY: spc
 SERIAL: printf '你好' >/tmp/imec-expected; for attempt in $(seq 1 50); do cmp -s /tmp/imec-f.value /tmp/imec-expected && break; sleep 0.1; done; if cmp -s /tmp/imec-f.value /tmp/imec-expected; then printf 'imec-fltk-value-'; printf 'ok\n'; else printf 'imec-fltk-value-'; printf 'bad\n'; fi
 SERIAL-CHECK: imec-fltk-value-ok
-GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk.png,0,0,26,23,anywhere
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-screen.png,177,153,26,23,anywhere
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imec-f.pid)"
 GUI-WAIT-FRAME:
@@ -33,7 +33,7 @@ GUI-SEND-KEY: o
 GUI-SEND-KEY: spc
 SERIAL: printf '中国' >/tmp/imec-expected; for attempt in $(seq 1 50); do cmp -s /tmp/imec-m.value /tmp/imec-expected && break; sleep 0.1; done; if cmp -s /tmp/imec-m.value /tmp/imec-expected; then printf 'imec-multi-value-'; printf 'ok\n'; else printf 'imec-multi-value-'; printf 'bad\n'; fi
 SERIAL-CHECK: imec-multi-value-ok
-GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-multiline.png,0,0,29,19,anywhere
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-multiline-screen.png,205,164,29,19,anywhere
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imec-m.pid)"
 GUI-WAIT-FRAME:

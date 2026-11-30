@@ -87,11 +87,12 @@ interrupts are disabled, and configured lock-order inversions:
   launcher popup column) does not prove the launched client created its window.
 - **Isolate writable paths under `/tmp`**: Never mutate shared `/mnt` in a test
   unless that fixture explicitly mounts a test filesystem onto `/mnt`.
-- **Position-independent assertions**: Follow `AGENTS.md` by using image-crop
-  pointer actions (`GUI-CLICK`, `GUI-RIGHT-CLICK`, `GUI-POINT`) and `anywhere`
-  rect checks rather than fixed coordinates or full-screen goldens unless window
-  geometry, placement, occlusion, cursor motion, taskbar layout/paging, or
-  navigation-control hit-testing is itself under test. For these exceptions,
+- **Position-independent assertions**: Follow `AGENTS.md` by using
+  `GUI-CLICK`, `GUI-RIGHT-CLICK`, and `GUI-POINT` with rectangles on full-screen
+  reference screenshots (preferred over standalone crop assets), and `anywhere`
+  rect checks rather than fixed coordinates or full-screen goldens unless
+  window geometry, placement, occlusion, cursor motion, taskbar layout/paging,
+  or navigation-control hit-testing is itself under test. For these exceptions,
   keep image-based targeting and position-independent visual checks where
   practical unless exact geometry is the assertion. The scanner flags fixed
   `GUI-CHECK-RECT` assertions after a fullscreen toggle because terminal
