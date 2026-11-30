@@ -19,6 +19,8 @@
 #include <mario/input.h>
 #include <gui/input.h>
 #include <gui/appearance.h>
+#include <gui/font.h>
+#include <gui/pinyin.h>
 #include <gui/protocol.h>
 #include <gui/surface.h>
 
@@ -49,6 +51,12 @@
 #define WM_WINDOW_TITLE_ACTIVE_COLOR 0x002563ebU
 #define WM_WINDOW_TITLE_INACTIVE_COLOR 0x00475569U
 #define WM_WINDOW_CONTENT_COLOR 0x00f8fafcU
+#define WM_PINYIN_PANEL_WIDTH 640U
+#define WM_PINYIN_PANEL_PADDING 8U
+#define WM_PINYIN_COLUMN_COUNT 3U
+#define WM_PINYIN_PANEL_BACKGROUND 0x00152035U
+#define WM_PINYIN_PANEL_FOREGROUND 0x00f8fafcU
+#define WM_PINYIN_PANEL_HIGHLIGHT 0x002563ebU
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t child_reap_requested;
@@ -253,6 +261,14 @@ struct wm_server {
 	/* Pointer capture keeps title and border drags out of client input streams. */
 	wm_window *capture_client;
 	wm_window *panel_input_capture;
+	gui_pinyin_engine *pinyin;
+	gui_font *pinyin_font;
+	gui_font_metrics pinyin_font_metrics;
+	uint64_t pinyin_generation;
+	uint64_t painted_pinyin_generation;
+	gui_rect painted_pinyin_bounds;
+	int painted_pinyin_visible;
+	int pinyin_chinese;
 	wm_capture_operation capture_operation;
 	uint32_t capture_x;
 	uint32_t capture_y;
@@ -291,6 +307,16 @@ static void wm_complete_mode(wm_window *window);
 static int wm_request_minimize(wm_server *server, wm_window *window);
 static int wm_request_maximize(wm_server *server, wm_window *window, int maximized);
 static int client_enqueue_window_state(wm_window *window, uint32_t state);
+static void wm_pinyin_changed(wm_server *server);
+static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym);
+static int wm_pinyin_visible(const wm_server *server);
+static gui_rect wm_pinyin_bounds(const wm_server *server);
+static void wm_draw_pinyin(wm_server *server, gui_surface *surface,
+			   gui_rect paint_bounds);
+static void wm_pinyin_reset(wm_server *server);
+static void wm_pinyin_redraw(wm_server *server);
+static int wm_pinyin_finish(wm_server *server, int use_raw,
+			    const char *suffix, size_t suffix_bytes);
 
 static void wm_damage_init(wm_state *state)
 {
@@ -1078,6 +1104,8 @@ static void wm_collect_damage(wm_server *server)
 	wm_window *fullscreen = wm_presented_fullscreen(server);
 	uint32_t fullscreen_id = fullscreen != NULL ? fullscreen->window_id : 0;
 	gui_rect popup = wm_popup_bounds(server);
+	int pinyin_visible = wm_pinyin_visible(server);
+	gui_rect pinyin_bounds = wm_pinyin_bounds(server);
 
 	wm_update_cursor(server);
 	wm_damage_init(state);
@@ -1087,6 +1115,14 @@ static void wm_collect_damage(wm_server *server)
 	if (!wm_same_rect(state->painted_popup, popup)) {
 		wm_damage_rect(state, state->painted_popup);
 		wm_damage_rect(state, popup);
+	}
+	if (server->painted_pinyin_generation != server->pinyin_generation ||
+	    server->painted_pinyin_visible != pinyin_visible ||
+	    !wm_same_rect(server->painted_pinyin_bounds, pinyin_bounds)) {
+		if (server->painted_pinyin_visible)
+			wm_damage_rect(state, server->painted_pinyin_bounds);
+		if (pinyin_visible)
+			wm_damage_rect(state, pinyin_bounds);
 	}
 	if (state->painted && (state->cursor_x != state->painted_cursor_x ||
 	    state->cursor_y != state->painted_cursor_y ||
@@ -1129,6 +1165,10 @@ static void wm_record_presented(wm_server *server)
 	state->painted_fullscreen = fullscreen != NULL ? fullscreen->window_id : 0;
 	state->painted_desktop = wm_desktop_identity(server);
 	state->painted_popup = wm_popup_bounds(server);
+	server->painted_pinyin_generation = server->pinyin_generation;
+	server->painted_pinyin_visible = wm_pinyin_visible(server);
+	server->painted_pinyin_bounds = server->painted_pinyin_visible ?
+		wm_pinyin_bounds(server) : (gui_rect) { 0 };
 	for (wm_window *window = server->windows; window != NULL; window = window->next) {
 		window->painted = wm_window_visible(server, window);
 		window->painted_bounds = wm_window_bounds(server, window);
@@ -1137,6 +1177,120 @@ static void wm_record_presented(wm_server *server)
 		window->painted_hover_button = window->hover_button;
 		window->painted_pressed_button = window->pressed_button;
 		window->painted_order = window->stack_order;
+	}
+}
+
+static int wm_pinyin_visible(const wm_server *server)
+{
+	return server->pinyin != NULL && server->pinyin_font != NULL &&
+		server->pinyin_chinese && server->input_owner != NULL &&
+		server->input_owner->client->role == GUI_PROTOCOL_ENDPOINT_ORDINARY &&
+		(server->input_owner->client->capabilities & GUI_PROTOCOL_CAP_TEXT_COMMIT) &&
+		gui_pinyin_engine_input(server->pinyin)[0] != '\0';
+}
+
+static gui_rect wm_pinyin_bounds(const wm_server *server)
+{
+	const wm_state *state = &server->state;
+	uint32_t line_height;
+	uint32_t width;
+	uint32_t height;
+	size_t candidate_rows;
+	int64_t x;
+	int64_t y;
+
+	if (!wm_pinyin_visible(server))
+		return (gui_rect) { 0 };
+	line_height = server->pinyin_font_metrics.ascent -
+		server->pinyin_font_metrics.descent + server->pinyin_font_metrics.line_gap;
+	if (line_height == 0)
+		line_height = 1;
+	candidate_rows = gui_pinyin_engine_visible_count(server->pinyin) == 0 ? 1 :
+		(gui_pinyin_engine_visible_count(server->pinyin) +
+		 WM_PINYIN_COLUMN_COUNT - 1) / WM_PINYIN_COLUMN_COUNT;
+	width = state->width > 16 ? state->width - 16 : state->width;
+	if (width > WM_PINYIN_PANEL_WIDTH)
+		width = WM_PINYIN_PANEL_WIDTH;
+	height = 2 * WM_PINYIN_PANEL_PADDING + line_height * (1 + candidate_rows);
+	if (height > state->height)
+		height = state->height;
+	x = (int64_t)server->input_owner->x + WM_PINYIN_PANEL_PADDING;
+	y = (int64_t)server->input_owner->y + WM_PINYIN_PANEL_PADDING;
+	if (x + width > state->width - 8)
+		x = (int64_t)state->width - width - 8;
+	if (y + height > state->height - 8)
+		y = (int64_t)state->height - height - 8;
+	if (x < 8)
+		x = 8;
+	if (y < 8)
+		y = 8;
+	return (gui_rect) { (int32_t)x, (int32_t)y, (int32_t)width, (int32_t)height };
+}
+
+static void wm_draw_pinyin(wm_server *server, gui_surface *surface,
+			   gui_rect paint_bounds)
+{
+	gui_rect bounds = wm_pinyin_bounds(server);
+	int32_t left = bounds.x > paint_bounds.x ? bounds.x : paint_bounds.x;
+	int32_t top = bounds.y > paint_bounds.y ? bounds.y : paint_bounds.y;
+	int32_t right = bounds.x + bounds.w < paint_bounds.x + paint_bounds.w ?
+		bounds.x + bounds.w : paint_bounds.x + paint_bounds.w;
+	int32_t bottom = bounds.y + bounds.h < paint_bounds.y + paint_bounds.h ?
+		bounds.y + bounds.h : paint_bounds.y + paint_bounds.h;
+	gui_surface panel;
+	uint32_t line_height;
+	uint32_t column_width;
+	char label[GUI_PINYIN_TEXT_MAX_BYTES + 8];
+	char header[GUI_PINYIN_INPUT_MAX + 32];
+	const char *input;
+	size_t visible_count;
+	size_t page_count;
+
+	if (bounds.w == 0 || bounds.h == 0 || right <= left || bottom <= top)
+		return;
+	panel = (gui_surface) { .width = right - left, .height = bottom - top,
+		.stride = surface->stride,
+		.pixels = surface->pixels +
+			(size_t)(top - paint_bounds.y) * surface->stride + (left - paint_bounds.x) };
+	gui_fill_rect(&panel, (gui_rect) { bounds.x - left, bounds.y - top,
+		bounds.w, bounds.h }, gui_appearance_color(server->state.appearance,
+		GUI_APPEARANCE_BORDER));
+	gui_fill_rect(&panel, (gui_rect) { bounds.x - left + 1, bounds.y - top + 1,
+		bounds.w - 2, bounds.h - 2 }, WM_PINYIN_PANEL_BACKGROUND);
+	line_height = server->pinyin_font_metrics.ascent -
+		server->pinyin_font_metrics.descent + server->pinyin_font_metrics.line_gap;
+	if (line_height == 0)
+		line_height = 1;
+	input = gui_pinyin_engine_input(server->pinyin);
+	page_count = gui_pinyin_engine_page_count(server->pinyin);
+	snprintf(header, sizeof(header), "%s  %zu/%zu", input,
+		page_count == 0 ? 0 :
+		gui_pinyin_engine_page_index(server->pinyin) / GUI_PINYIN_PAGE_SIZE + 1,
+		page_count);
+	gui_font_draw_text(&panel, bounds.x - left + WM_PINYIN_PANEL_PADDING,
+		bounds.y - top + WM_PINYIN_PANEL_PADDING + server->pinyin_font_metrics.ascent,
+		server->pinyin_font, header, WM_PINYIN_PANEL_FOREGROUND);
+	visible_count = gui_pinyin_engine_visible_count(server->pinyin);
+	column_width = (bounds.w - 2 * WM_PINYIN_PANEL_PADDING) / WM_PINYIN_COLUMN_COUNT;
+	if (visible_count == 0)
+		gui_font_draw_text(&panel, bounds.x - left + WM_PINYIN_PANEL_PADDING,
+			bounds.y - top + WM_PINYIN_PANEL_PADDING + line_height +
+			server->pinyin_font_metrics.ascent, server->pinyin_font,
+			"No candidates", WM_PINYIN_PANEL_FOREGROUND);
+	for (size_t index = 0; index < visible_count; index++) {
+		int32_t x = bounds.x - left + WM_PINYIN_PANEL_PADDING +
+			(int32_t)(index % WM_PINYIN_COLUMN_COUNT * column_width);
+		int32_t y = bounds.y - top + WM_PINYIN_PANEL_PADDING +
+			(int32_t)(1 + index / WM_PINYIN_COLUMN_COUNT) * line_height;
+		const char *candidate = gui_pinyin_engine_candidate(server->pinyin, index);
+
+		if (candidate == gui_pinyin_engine_selected(server->pinyin))
+			gui_fill_rect(&panel, (gui_rect) { x, y - 1,
+				(int32_t)column_width, (int32_t)line_height },
+				WM_PINYIN_PANEL_HIGHLIGHT);
+		snprintf(label, sizeof(label), "%zu %s", index + 1, candidate);
+		gui_font_draw_text(&panel, x, y + server->pinyin_font_metrics.ascent,
+			server->pinyin_font, label, WM_PINYIN_PANEL_FOREGROUND);
 	}
 }
 
@@ -1190,6 +1344,7 @@ static void wm_paint_rect(wm_server *server, gui_rect rectangle)
 	if (popup.w != 0)
 		gui_blit(state->composite, popup.x - rectangle.x, popup.y - rectangle.y,
 			desktop, &popup);
+	wm_draw_pinyin(server, state->composite, rectangle);
 	/* The server-owned sprite is always the final layer, independent of focus. */
 	wm_draw_cursor(&server->state, rectangle);
 }
@@ -2549,6 +2704,7 @@ static void wm_reset_input_owner(wm_server *server)
 {
 	wm_window *client = server->input_owner;
 
+	wm_pinyin_reset(server);
 	if (client != NULL && client_enqueue_input_reset(client) < 0)
 		client->client->hello = -1;
 }
@@ -2566,6 +2722,7 @@ static void wm_set_input_owner(wm_server *server, wm_window *client)
 			server->deferred_focus_id = client->window_id;
 		return;
 	}
+	wm_pinyin_reset(server);
 	/*
 	 * Reset both sides of a transfer.  The old client drops stuck state before
 	 * losing ownership, while the new client cannot inherit a key or button
@@ -2815,6 +2972,194 @@ static wm_window *wm_alt_tab_target(wm_server *server)
 	return next != NULL ? next : wrap;
 }
 
+static void wm_pinyin_changed(wm_server *server)
+{
+	server->pinyin_generation++;
+	if (server->pinyin_generation == 0) {
+		server->pinyin_generation = 1;
+		server->painted_pinyin_generation = 0;
+	}
+}
+
+static void wm_pinyin_redraw(wm_server *server)
+{
+	wm_pinyin_changed(server);
+	if (wm_compose(server) == GUI_FLUSH_ERROR)
+		stop_requested = 1;
+}
+
+static void wm_pinyin_reset(wm_server *server)
+{
+	if (server->pinyin != NULL && gui_pinyin_engine_input(server->pinyin)[0] != '\0') {
+		gui_pinyin_engine_reset(server->pinyin);
+		wm_pinyin_changed(server);
+	}
+}
+
+static int wm_pinyin_send_text(wm_window *window, const char *text,
+			       size_t text_bytes)
+{
+	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_text_commit) +
+		GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES];
+	size_t frame_bytes = GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_text_commit) + text_bytes;
+
+	if (gui_protocol_encode_text_commit(frame, sizeof(frame), window->window_id,
+			text, text_bytes) < 0 ||
+	    gui_protocol_output_enqueue(window->client->output, frame, frame_bytes) < 0) {
+		window->client->hello = -1;
+		return -1;
+	}
+	return 0;
+}
+
+static int wm_pinyin_finish(wm_server *server, int use_raw,
+			    const char *suffix, size_t suffix_bytes)
+{
+	wm_window *window = server->input_owner;
+	const char *candidate = NULL;
+	const char *input;
+	const char *text = NULL;
+	size_t text_bytes = 0;
+	size_t input_bytes;
+	char buffer[GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES];
+	int had_input;
+	int result = 0;
+
+	if (server->pinyin == NULL || window == NULL ||
+	    window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
+	    !(window->client->capabilities & GUI_PROTOCOL_CAP_TEXT_COMMIT))
+		return 0;
+	input = gui_pinyin_engine_input(server->pinyin);
+	input_bytes = strlen(input);
+	had_input = input_bytes != 0;
+	if (gui_pinyin_engine_candidate_count(server->pinyin) != 0)
+		candidate = gui_pinyin_engine_selected(server->pinyin);
+	if (candidate != NULL) {
+		text = candidate;
+		text_bytes = strlen(candidate);
+	} else if (use_raw && had_input) {
+		text = input;
+		text_bytes = input_bytes;
+	}
+	if (text != NULL && suffix_bytes <= sizeof(buffer) - text_bytes) {
+		memcpy(buffer, text, text_bytes);
+		if (suffix_bytes != 0)
+			memcpy(buffer + text_bytes, suffix, suffix_bytes);
+		result = wm_pinyin_send_text(window, buffer, text_bytes + suffix_bytes);
+	} else if (text != NULL) {
+		window->client->hello = -1;
+		result = -1;
+	}
+	wm_pinyin_reset(server);
+	if (had_input && wm_compose(server) == GUI_FLUSH_ERROR)
+		stop_requested = 1;
+	return result;
+}
+
+static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym)
+{
+	wm_window *window = server->input_owner;
+	const char *input;
+	size_t candidate_count;
+
+	if (!server->pinyin_chinese || server->pinyin == NULL || window == NULL ||
+	    window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
+	    !(window->client->capabilities & GUI_PROTOCOL_CAP_TEXT_COMMIT))
+		return 0;
+	input = gui_pinyin_engine_input(server->pinyin);
+	candidate_count = gui_pinyin_engine_candidate_count(server->pinyin);
+	if (server->state.modifiers & (GUI_MOD_CTRL | GUI_MOD_ALT | GUI_MOD_SUPER)) {
+		if (*input)
+			wm_pinyin_finish(server, 0, NULL, 0);
+		return 0;
+	}
+	if (keysym >= 'a' && keysym <= 'z') {
+		if (gui_pinyin_engine_append(server->pinyin, (char)keysym)) {
+			wm_pinyin_redraw(server);
+			return 1;
+		}
+		if (*input)
+			wm_pinyin_finish(server, 1, NULL, 0);
+		return 0;
+	}
+	if (keysym == '\'' && *input) {
+		if (gui_pinyin_engine_append(server->pinyin, '\'')) {
+			wm_pinyin_redraw(server);
+		}
+		return 1;
+	}
+	if (keysym == GUI_KEYSYM_BACKSPACE && *input) {
+		gui_pinyin_engine_backspace(server->pinyin);
+		wm_pinyin_redraw(server);
+		return 1;
+	}
+	if (keysym == GUI_KEYSYM_ESCAPE && *input) {
+		wm_pinyin_reset(server);
+		wm_compose(server);
+		return 1;
+	}
+	if (keysym == ' ' && *input) {
+		if (candidate_count != 0) {
+			wm_pinyin_finish(server, 0, NULL, 0);
+		} else {
+			char suffix = ' ';
+
+			wm_pinyin_finish(server, 1, &suffix, 1);
+		}
+		return 1;
+	}
+	if (keysym == '\n' && *input) {
+		wm_pinyin_finish(server, 1, NULL, 0);
+		return 1;
+	}
+	if (keysym >= '1' && keysym <= '9' && *input) {
+		size_t visible_index = keysym - '1';
+
+		if (visible_index < gui_pinyin_engine_visible_count(server->pinyin)) {
+			gui_pinyin_engine_select(server->pinyin, visible_index);
+			wm_pinyin_finish(server, 1, NULL, 0);
+		} else {
+			char suffix = (char)keysym;
+
+			wm_pinyin_finish(server, 1, &suffix, 1);
+		}
+		return 1;
+	}
+	if ((keysym == GUI_KEYSYM_UP || keysym == GUI_KEYSYM_DOWN) && *input) {
+		if (candidate_count != 0) {
+			gui_pinyin_engine_move_selection(server->pinyin,
+				keysym == GUI_KEYSYM_UP ? -1 : 1);
+			wm_pinyin_redraw(server);
+			return 1;
+		}
+		wm_pinyin_finish(server, 0, NULL, 0);
+		return 0;
+	}
+	if ((keysym == GUI_KEYSYM_PAGE_UP || keysym == GUI_KEYSYM_PAGE_DOWN) && *input) {
+		if (candidate_count != 0) {
+			gui_pinyin_engine_page(server->pinyin,
+				keysym == GUI_KEYSYM_PAGE_UP ? -1 : 1);
+			wm_pinyin_redraw(server);
+			return 1;
+		}
+		wm_pinyin_finish(server, 0, NULL, 0);
+		return 0;
+	}
+	if (keysym >= 0x21 && keysym <= 0x7e && *input &&
+	    !((keysym >= 'a' && keysym <= 'z') ||
+	      (keysym >= 'A' && keysym <= 'Z') ||
+	      (keysym >= '0' && keysym <= '9'))) {
+		char suffix = (char)keysym;
+
+		wm_pinyin_finish(server, 1, &suffix, 1);
+		return 1;
+	}
+	if (*input)
+		wm_pinyin_finish(server, 0, NULL, 0);
+	return 0;
+}
+
 static wm_capture_operation wm_capture_operation_for_region(wm_hit_region region)
 {
 	switch (region) {
@@ -3032,18 +3377,33 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 				stop_requested = 1;
 			return;
 		}
+		if (keysym == ' ' && (state->modifiers & GUI_MOD_SUPER) &&
+		    server->pinyin != NULL && server->pinyin_font != NULL) {
+			wm_pinyin_finish(server, 0, NULL, 0);
+			server->pinyin_chinese = !server->pinyin_chinese;
+			wm_pinyin_redraw(server);
+			return;
+		}
 		if (keysym == 'w' && (state->modifiers & GUI_MOD_SUPER)) {
+			wm_pinyin_finish(server, 0, NULL, 0);
 			client_enqueue_close_request(server->input_owner);
 			return;
 		}
 		if (keysym == 'f' && (state->modifiers & GUI_MOD_SUPER)) {
+			wm_pinyin_finish(server, 0, NULL, 0);
 			int result = wm_toggle_fullscreen(server, server->input_owner);
 
 			if (result < 0)
 				window_reject(server->input_owner, GUI_PROTOCOL_WINDOW_RESIZE, result);
 			return;
 		}
-		if (keysym == 0)
+		if (keysym == 0) {
+			if (server->pinyin != NULL &&
+			    gui_pinyin_engine_input(server->pinyin)[0] != '\0')
+				wm_pinyin_finish(server, 0, NULL, 0);
+			return;
+		}
+		if (wm_pinyin_handle_key(server, keysym))
 			return;
 	}
 	if (event->type == GUI_INPUT_EVENT_MOUSE) {
@@ -3877,6 +4237,32 @@ static int wm_start_terminal_executable(wm_server *server, const uint8_t *path,
 	return 0;
 }
 
+static void wm_pinyin_initialize(wm_server *server,
+				 const gui_appearance *appearance)
+{
+	const char *font_path = appearance->font_path[0] != '\0' ?
+		appearance->font_path : "/usr/share/fonts/DejaVuSans.ttf";
+	unsigned int font_size = appearance->font_size != 0 ? appearance->font_size : 10;
+
+	server->pinyin_font = gui_font_load_style(font_path, font_size, 0);
+	if (server->pinyin_font == NULL)
+		return;
+	for (unsigned int index = 0; index < appearance->font_fallback_count; index++)
+		gui_font_add_fallback(server->pinyin_font,
+			appearance->font_fallback_paths[index]);
+	gui_font_set_color_emoji(server->pinyin_font, appearance->color_emoji);
+	if (!gui_font_get_metrics(server->pinyin_font, &server->pinyin_font_metrics)) {
+		gui_font_destroy(server->pinyin_font);
+		server->pinyin_font = NULL;
+		return;
+	}
+	server->pinyin = gui_pinyin_engine_create(GUI_PINYIN_DEFAULT_DICTIONARY);
+	if (server->pinyin == NULL) {
+		gui_font_destroy(server->pinyin_font);
+		server->pinyin_font = NULL;
+	}
+}
+
 int main(int argc, char **argv)
 {
 	static gui_appearance appearance;
@@ -3896,6 +4282,7 @@ int main(int argc, char **argv)
 	server.diagnostics = argc == 2;
 	gui_appearance_load(&appearance);
 	server.state.appearance = &appearance;
+	wm_pinyin_initialize(&server, &appearance);
 	/* Preserve the previous cascade origin so normal applications stay put. */
 	server.next_placement = server.diagnostics ? 0 : WM_DIAGNOSTIC_COUNT;
 
@@ -4083,6 +4470,8 @@ out:
 		server.state.surface_bytes -= server.desktop_snapshot_bytes;
 		gui_surface_destroy(server.desktop_snapshot);
 	}
+	gui_pinyin_engine_destroy(server.pinyin);
+	gui_font_destroy(server.pinyin_font);
 	if (status != 0)
 		perror("mario-wm");
 	wm_cleanup(&server.state);

@@ -1,0 +1,19 @@
+GUI-VISUAL-TEST:
+SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-edge-*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/test/gui-ime-client.exe --edge /tmp/gui-ime-edge.ready /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.keys >/tmp/gui-ime-edge.log 2>&1 & echo $! >/tmp/gui-ime-edge.pid
+SERIAL-WAIT-FILE: /tmp/gui-ime-edge.ready
+# code-check: exact-geometry (IME candidate panel clamping is under test)
+GUI-CHECK-RECT: 900 710 8 8 248 250 252
+GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 500 696 8 8 21 32 53
+GUI-SEND-KEY: spc
+SERIAL: printf '你' >/tmp/gui-ime-edge.expected; for attempt in $(seq 1 50); do test -s /tmp/gui-ime-edge.commits && break; sleep 0.1; done; cmp /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.expected
+SERIAL: kill $(cat /tmp/gui-ime-edge.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:

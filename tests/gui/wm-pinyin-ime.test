@@ -1,0 +1,81 @@
+GUI-VISUAL-TEST:
+SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-a.ready /tmp/gui-ime-a.commits /tmp/gui-ime-a.keys >/tmp/gui-ime-a.log 2>&1 & echo $! >/tmp/gui-ime-a.pid
+SERIAL-WAIT-FILE: /tmp/gui-ime-a.ready
+GUI-CHECK-RECT: anywhere 8 8 248 250 252
+GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-WAIT-FRAME:
+GUI-CHECK-RECT: anywhere 8 8 21 32 53
+SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-b.ready /tmp/gui-ime-b.commits /tmp/gui-ime-b.keys >/tmp/gui-ime-b.log 2>&1 & echo $! >/tmp/gui-ime-b.pid
+SERIAL-WAIT-FILE: /tmp/gui-ime-b.ready
+GUI-CHECK-RECT: anywhere 8 8 248 250 252
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+SERIAL: printf '好' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected; test ! -s /tmp/gui-ime-a.commits
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: down
+GUI-SEND-KEY: up
+GUI-SEND-KEY: spc
+SERIAL: printf '好你' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+SERIAL: printf '好你你好' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected
+GUI-SEND-KEY: s
+GUI-SEND-KEY: h
+GUI-SEND-KEY: i
+GUI-SEND-KEY: pgdn
+GUI-SEND-KEY: 1
+SERIAL: printf '好你你好势' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: esc
+GUI-SEND-KEY: q
+GUI-SEND-KEY: z
+GUI-SEND-KEY: x
+GUI-SEND-KEY: backspace
+GUI-SEND-KEY: x
+GUI-SEND-KEY: spc
+SERIAL: printf '好你你好势qzx ' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: comma
+SERIAL: printf '好你你好势qzx 你好,' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.commits /tmp/gui-ime-expected
+GUI-SEND-KEY: q
+GUI-SEND-KEY: z
+GUI-SEND-KEY: x
+GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEY: a
+GUI-SEND-KEY: b
+GUI-SEND-KEY: c
+SERIAL: printf 'abc' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-b.keys /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-b.keys /tmp/gui-ime-expected
+SERIAL: /usr/bin/test/gui-ime-client.exe --unsupported /tmp/gui-ime-c.ready /tmp/gui-ime-c.commits /tmp/gui-ime-c.keys >/tmp/gui-ime-c.log 2>&1 & echo $! >/tmp/gui-ime-c.pid
+SERIAL-WAIT-FILE: /tmp/gui-ime-c.ready
+GUI-CHECK-RECT: anywhere 8 8 248 250 252
+GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+SERIAL: printf 'nihao' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp -s /tmp/gui-ime-c.keys /tmp/gui-ime-expected && break; sleep 0.1; done; cmp /tmp/gui-ime-c.keys /tmp/gui-ime-expected; test ! -s /tmp/gui-ime-c.commits
+SERIAL: kill $(cat /tmp/gui-ime-a.pid) $(cat /tmp/gui-ime-b.pid) $(cat /tmp/gui-ime-c.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:
