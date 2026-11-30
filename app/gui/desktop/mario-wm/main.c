@@ -317,6 +317,7 @@ static void wm_pinyin_reset(wm_server *server);
 static void wm_pinyin_redraw(wm_server *server);
 static int wm_pinyin_finish(wm_server *server, int use_raw,
 			    const char *suffix, size_t suffix_bytes);
+static int wm_notify_ime_state(wm_server *server);
 
 static void wm_damage_init(wm_state *state)
 {
@@ -1774,6 +1775,28 @@ static int wm_enqueue_window_list(wm_client *shell, gui_protocol_type type,
 	memcpy(message + sizeof(gui_protocol_wire_window_list), window->title, window->title_bytes);
 	return client_enqueue(shell, type, message,
 		sizeof(gui_protocol_wire_window_list) + window->title_bytes);
+}
+
+static int wm_notify_ime_state(wm_server *server)
+{
+	uint8_t message[sizeof(gui_protocol_wire_ime_state)];
+	const gui_appearance *appearance = server->state.appearance;
+	int enabled = appearance != NULL && appearance->ime_enabled &&
+		server->pinyin != NULL && server->pinyin_font != NULL;
+
+	put_u32(message, enabled);
+	put_u32(message + 4, enabled && server->pinyin_chinese);
+	for (wm_client *shell = server->clients; shell != NULL; shell = shell->next) {
+		if (shell->role != GUI_PROTOCOL_ENDPOINT_SHELL || shell->hello <= 0 ||
+		    shell->windows == NULL)
+			continue;
+		if (client_enqueue(shell, GUI_PROTOCOL_IME_STATE, message, sizeof(message)) < 0) {
+			shell->hello = -1;
+			return -1;
+		}
+		return 0;
+	}
+	return 0;
 }
 
 static void wm_notify_shell_window(wm_server *server, gui_protocol_type type,
@@ -3411,6 +3434,7 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 		    wm_ime_toggle_matches(state->appearance, keysym, state->modifiers)) {
 			wm_pinyin_finish(server, 0, NULL, 0);
 			server->pinyin_chinese = !server->pinyin_chinese;
+			wm_notify_ime_state(server);
 			wm_pinyin_redraw(server);
 			return;
 		}
@@ -3778,6 +3802,8 @@ static void client_create_window(wm_client *client, const uint8_t *bytes,
 	    GUI_PROTOCOL_WINDOW_CREATE_REPLY, reply, sizeof(reply)) < 0) {
 		client->hello = -1;
 	} else if (desktop) {
+		if (wm_notify_ime_state(server) < 0)
+			return;
 		wm_send_shell_snapshot(server, client);
 	} else {
 		wm_notify_shell_window(server, GUI_PROTOCOL_WINDOW_LIST_ADD, window);

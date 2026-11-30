@@ -1,0 +1,58 @@
+GUI-VISUAL-TEST:
+TIMEOUT: 20
+SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/test/fltk-ime-client.exe /tmp/imec-f.ready /tmp/imec-f.value >/tmp/imec-f.log 2>&1 & echo $! >/tmp/imec-f.pid
+SERIAL-WAIT-FILE: /tmp/imec-f.ready
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+SERIAL: printf '你好' >/tmp/imec-expected; for attempt in $(seq 1 50); do cmp -s /tmp/imec-f.value /tmp/imec-expected && break; sleep 0.1; done; if cmp -s /tmp/imec-f.value /tmp/imec-expected; then printf 'imec-fltk-value-'; printf 'ok\n'; else printf 'imec-fltk-value-'; printf 'bad\n'; fi
+SERIAL-CHECK: imec-fltk-value-ok
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk.png,0,0,26,23,anywhere
+GUI-SEND-KEYS: meta_l,w
+SERIAL: wait "$(cat /tmp/imec-f.pid)"
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/test/fltk-ime-client.exe --multiline /tmp/imec-m.ready /tmp/imec-m.value >/tmp/imec-m.log 2>&1 & echo $! >/tmp/imec-m.pid
+SERIAL-WAIT-FILE: /tmp/imec-m.ready
+GUI-SEND-KEY: z
+GUI-SEND-KEY: h
+GUI-SEND-KEY: o
+GUI-SEND-KEY: n
+GUI-SEND-KEY: g
+GUI-SEND-KEY: g
+GUI-SEND-KEY: u
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+SERIAL: printf '中国' >/tmp/imec-expected; for attempt in $(seq 1 50); do cmp -s /tmp/imec-m.value /tmp/imec-expected && break; sleep 0.1; done; if cmp -s /tmp/imec-m.value /tmp/imec-expected; then printf 'imec-multi-value-'; printf 'ok\n'; else printf 'imec-multi-value-'; printf 'bad\n'; fi
+SERIAL-CHECK: imec-multi-value-ok
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-multiline.png,0,0,29,19,anywhere
+GUI-SEND-KEYS: meta_l,w
+SERIAL: wait "$(cat /tmp/imec-m.pid)"
+GUI-WAIT-FRAME:
+SERIAL: printf '你好' >/tmp/imec-expected
+SERIAL: /usr/bin/terminal --command 'touch /tmp/imec-t.ready; IFS= read -r line; printf "%s" "$line" >/tmp/imec-t.value; touch /tmp/imec-t.done' >/tmp/imec-t.log 2>&1 & echo $! >/tmp/imec-t.pid
+SERIAL-WAIT-FILE: /tmp/imec-t.ready
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imec-t.log; do sleep 1; done
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-SEND-KEY: ret
+SERIAL-WAIT-FILE: /tmp/imec-t.done
+SERIAL: if cmp -s /tmp/imec-t.value /tmp/imec-expected; then printf 'imec-terminal-value-'; printf 'ok\n'; else printf 'imec-terminal-value-'; printf 'bad\n'; fi
+SERIAL-CHECK: imec-terminal-value-ok
+GUI-SEND-KEYS: meta_l,w
+SERIAL: wait "$(cat /tmp/imec-t.pid)"
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:

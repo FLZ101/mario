@@ -1,0 +1,36 @@
+GUI-VISUAL-TEST:
+TIMEOUT: 20
+SERIAL: <<SETUP
+rm -f /tmp/mario-wm.* /tmp/imet-*
+cat >/tmp/imet-r <<'READER'
+touch /tmp/imet-ready
+IFS= read -r line
+printf '%s' "$line" >/tmp/imet-value
+touch /tmp/imet-done
+READER
+SETUP
+SERIAL: /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/terminal --command 'exec tmux -L wm-ime -f /dev/null new-session -s ime "/bin/oksh /tmp/imet-r"' >/tmp/imet-l 2>&1 & echo $! >/tmp/imet-p
+SERIAL-WAIT-FILE: /tmp/imet-ready
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imet-l; do sleep 1; done
+GUI-CHECK-RECT: anywhere 8 8 17 24 39
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-SEND-KEY: ret
+SERIAL-WAIT-FILE: /tmp/imet-done
+SERIAL: printf '你好' >/tmp/imet-expected; if cmp -s /tmp/imet-value /tmp/imet-expected; then printf 'imet-value-'; printf 'ok\n'; else printf 'imet-value-'; printf 'bad\n'; fi
+SERIAL-CHECK: imet-value-ok
+GUI-SEND-KEYS: meta_l,w
+SERIAL: tmux -L wm-ime kill-server 2>/dev/null || true; wait "$(cat /tmp/imet-p)" || true
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:

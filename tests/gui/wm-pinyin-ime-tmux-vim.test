@@ -1,0 +1,37 @@
+GUI-VISUAL-TEST:
+TIMEOUT: 20
+SERIAL: <<SETUP
+rm -f /tmp/mario-wm.* /tmp/imew-*
+printf 'call writefile(["ready"], "/tmp/imew-r")\n' >/tmp/imew-i.vim
+cat >/tmp/imew-run <<'READER'
+exec vim -Nu NONE -n -i NONE -S /tmp/imew-i.vim /tmp/imew.txt
+READER
+SETUP
+SERIAL: /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+SERIAL: /usr/bin/terminal --command 'exec tmux -L wm-ime-vim -f /dev/null new-session -s ime "/bin/oksh /tmp/imew-run"' >/tmp/imew-l 2>&1 & echo $! >/tmp/imew-p
+SERIAL-WAIT-FILE: /tmp/imew-r
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imew-l; do sleep 1; done
+GUI-CHECK-RECT: anywhere 8 8 17 24 39
+GUI-SEND-KEY: i
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-SEND-KEY: esc
+GUI-SEND-KEYS: ctrl,spc
+GUI-TYPE: :wq
+GUI-SEND-KEY: ret
+SERIAL: for attempt in $(seq 1 100); do test -f /tmp/imew.txt && break; sleep 0.1; done; printf '你好\n' >/tmp/imew-e; if cmp -s /tmp/imew.txt /tmp/imew-e; then printf 'imew-file-'; printf 'ok\n'; else printf 'imew-file-'; printf 'bad\n'; fi
+SERIAL-CHECK: imew-file-ok
+GUI-SEND-KEYS: meta_l,w
+SERIAL: tmux -L wm-ime-vim kill-server 2>/dev/null || true; wait "$(cat /tmp/imew-p)" || true
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+EXIT:

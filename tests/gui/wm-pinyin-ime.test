@@ -7,7 +7,7 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-a.ready /tmp/gui-ime-a.commits /tmp/gui-ime-a.keys >/tmp/gui-ime-a.log 2>&1 & echo $! >/tmp/gui-ime-a.pid
 SERIAL-WAIT-FILE: /tmp/gui-ime-a.ready
 GUI-CHECK-RECT: anywhere 8 8 248 250 252
-GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-WAIT-FRAME:
@@ -62,7 +62,7 @@ SERIAL: printf '好你你好势qzx 你好,' >/tmp/gui-ime-expected; for attempt 
 GUI-SEND-KEY: q
 GUI-SEND-KEY: z
 GUI-SEND-KEY: x
-GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: a
 GUI-SEND-KEY: b
 GUI-SEND-KEY: c
@@ -70,7 +70,7 @@ SERIAL: printf 'abc' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do cmp 
 SERIAL: /usr/bin/test/gui-ime-client.exe --unsupported /tmp/gui-ime-c.ready /tmp/gui-ime-c.commits /tmp/gui-ime-c.keys >/tmp/gui-ime-c.log 2>&1 & echo $! >/tmp/gui-ime-c.pid
 SERIAL-WAIT-FILE: /tmp/gui-ime-c.ready
 GUI-CHECK-RECT: anywhere 8 8 248 250 252
-GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-SEND-KEY: h

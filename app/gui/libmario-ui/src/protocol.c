@@ -31,7 +31,7 @@ static uint32_t gui_protocol_get_u32(const uint8_t *buffer)
 
 static int gui_protocol_type_valid(uint16_t type)
 {
-	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_TEXT_COMMIT;
+	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_IME_STATE;
 }
 
 int gui_protocol_text_valid(const void *text, size_t text_bytes)

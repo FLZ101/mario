@@ -37,6 +37,8 @@
 #define DESKTOP_TASKBAR_BUTTON_HEIGHT 20U
 #define DESKTOP_TASKBAR_CONTROL_WIDTH 20U
 #define DESKTOP_TASKBAR_CONTROL_STRIDE 24U
+#define DESKTOP_LANGUAGE_WIDTH 28U
+#define DESKTOP_LANGUAGE_GAP 8U
 #define DESKTOP_MENU_X 8U
 #define DESKTOP_MENU_WIDTH 128U
 #define DESKTOP_MENU_ITEM_HEIGHT 20U
@@ -156,8 +158,11 @@ typedef struct {
 	uint32_t button_height;
 	uint32_t launcher_width;
 	uint32_t clock_width;
+	uint32_t language_width;
 	uint32_t menu_width;
 	uint32_t taskbar_width;
+	int ime_enabled;
+	int ime_chinese;
 } desktop_state;
 
 /* Keep the largest wire frame out of the small initial userspace stack. */
@@ -395,6 +400,40 @@ static uint32_t desktop_clock_width(const desktop_state *state)
 	return state->clock_width ? state->clock_width : 144;
 }
 
+static uint32_t desktop_clock_x(const desktop_state *state)
+{
+	return state->width > desktop_clock_width(state) ?
+		state->width - desktop_clock_width(state) : 0;
+}
+
+static uint32_t desktop_language_width(const desktop_state *state)
+{
+	return state->ime_enabled && state->width >= desktop_launcher_width(state) + 16 +
+		desktop_clock_width(state) + state->language_width + DESKTOP_LANGUAGE_GAP ?
+		state->language_width : 0;
+}
+
+static uint32_t desktop_taskbar_right_x(const desktop_state *state)
+{
+	uint32_t language_width = desktop_language_width(state);
+	uint32_t clock_x = desktop_clock_x(state);
+
+	return language_width != 0 ? clock_x - language_width - DESKTOP_LANGUAGE_GAP : clock_x;
+}
+
+static uint32_t desktop_language_x(const desktop_state *state)
+{
+	uint32_t language_width = desktop_language_width(state);
+
+	return language_width != 0 ?
+		desktop_clock_x(state) - language_width - DESKTOP_LANGUAGE_GAP : 0;
+}
+
+static const char *desktop_language_label(const desktop_state *state)
+{
+	return state->ime_chinese ? "中" : "EN";
+}
+
 static uint32_t desktop_menu_width(const desktop_state *state)
 {
 	return state->menu_width ? state->menu_width : DESKTOP_MENU_WIDTH;
@@ -500,6 +539,13 @@ static void desktop_setup_font(desktop_state *state)
 	state->panel_height = state->button_height + 8;
 	state->launcher_width = desktop_text_width(state, "MENU", 48);
 	state->clock_width = desktop_text_width(state, "8888/88/88 88:88", 16 * 8 + 16);
+	state->language_width = desktop_text_width(state, "EN", DESKTOP_LANGUAGE_WIDTH);
+	{
+		uint32_t chinese_width = desktop_text_width(state, "中", DESKTOP_LANGUAGE_WIDTH);
+
+		if (chinese_width > state->language_width)
+			state->language_width = chinese_width;
+	}
 	state->menu_width = DESKTOP_MENU_WIDTH;
 	for (int entry = 0; entry < DESKTOP_MENU_ITEM_COUNT; entry++)
 		state->menu_width = desktop_text_width(state,
@@ -516,13 +562,12 @@ static int desktop_bitmap_text(const desktop_state *state, const char *text,
 
 static size_t desktop_taskbar_capacity(const desktop_state *state, int paged)
 {
-	uint32_t clock_x = state->width > desktop_clock_width(state) ?
-		state->width - desktop_clock_width(state) : 0;
+	uint32_t right_x = desktop_taskbar_right_x(state);
 	uint32_t reserved = desktop_taskbar_first_x(state) +
 		(paged ? 2 * DESKTOP_TASKBAR_CONTROL_STRIDE : 0);
 
-	return clock_x < reserved + desktop_taskbar_width(state) ? 0 :
-		(clock_x - reserved - desktop_taskbar_width(state)) /
+	return right_x < reserved + desktop_taskbar_width(state) ? 0 :
+		(right_x - reserved - desktop_taskbar_width(state)) /
 		desktop_taskbar_stride(state) + 1;
 }
 
@@ -614,8 +659,9 @@ static int desktop_taskbar_control(const desktop_state *state,
 		const desktop_taskbar *taskbar, uint32_t pointer_x, uint32_t pointer_y)
 {
 	uint32_t panel_y = desktop_panel_y(state);
-	uint32_t next_x = state->width > desktop_clock_width(state) + DESKTOP_TASKBAR_CONTROL_STRIDE ?
-		state->width - desktop_clock_width(state) - DESKTOP_TASKBAR_CONTROL_STRIDE : 0;
+	uint32_t right_x = desktop_taskbar_right_x(state);
+	uint32_t next_x = right_x > DESKTOP_TASKBAR_CONTROL_STRIDE ?
+		right_x - DESKTOP_TASKBAR_CONTROL_STRIDE : 0;
 
 	if (!taskbar->paged || taskbar->capacity == 0 || pointer_y < panel_y + 4 ||
 	    pointer_y >= panel_y + 4 + desktop_button_height(state))
@@ -832,7 +878,8 @@ static uint32_t desktop_focused_window_id(const desktop_state *state)
 	return 0;
 }
 
-static void desktop_draw_label(desktop_state *state, const char *text, gui_rect rectangle)
+static void desktop_draw_label_at(desktop_state *state, const char *text,
+		gui_rect rectangle, int text_x)
 {
 	gui_surface clipped;
 	int mask_top = (int)desktop_menu_top(state);
@@ -850,8 +897,13 @@ static void desktop_draw_label(desktop_state *state, const char *text, gui_rect 
 	clipped = (gui_surface) { .width = rectangle.w, .height = rectangle.h,
 		.stride = state->text_surface->stride, .pixels = state->text_surface->pixels +
 		(size_t)rectangle.y * state->text_surface->stride + rectangle.x };
-	gui_font_draw_text(&clipped, 4, baseline + state->font_metrics.ascent,
+	gui_font_draw_text(&clipped, text_x, baseline + state->font_metrics.ascent,
 		state->font, text, 0x00ffffff);
+}
+
+static void desktop_draw_label(desktop_state *state, const char *text, gui_rect rectangle)
+{
+	desktop_draw_label_at(state, text, rectangle, 4);
 }
 
 static void desktop_prepare_text(desktop_state *state)
@@ -878,8 +930,20 @@ static void desktop_prepare_text(desktop_state *state)
 		desktop_launcher_width(state), desktop_button_height(state) });
 	if (state->width >= desktop_clock_width(state))
 		desktop_draw_label(state, state->clock_text, (gui_rect) {
-			state->width - desktop_clock_width(state), panel_y + 4,
+		desktop_clock_x(state), panel_y + 4,
 			desktop_clock_width(state), desktop_button_height(state) });
+	if (desktop_language_width(state) != 0) {
+		const char *label = desktop_language_label(state);
+		gui_text_layout layout;
+		int text_x = 4;
+
+		if (gui_text_measure(label, &state->font_metrics, gui_font_lookup, state->font,
+			&layout) && layout.width >= 0 && (uint32_t)layout.width <= state->language_width)
+			text_x = (state->language_width - layout.width) / 2;
+		desktop_draw_label_at(state, label, (gui_rect) {
+			desktop_language_x(state), panel_y + 4,
+			state->language_width, desktop_button_height(state) }, text_x);
+	}
 	for (size_t index = 0; index < state->painted_taskbar.count; index++)
 		desktop_draw_label(state, state->painted_taskbar.buttons[index].label, (gui_rect) {
 			state->painted_taskbar.first_x + index * desktop_taskbar_stride(state), panel_y + 4,
@@ -929,10 +993,15 @@ static uint32_t desktop_background_pixel(const desktop_state *state, uint32_t of
 		return gui_appearance_color(&state->appearance,
 			state->menu_button_hover ? GUI_APPEARANCE_INACTIVE : GUI_APPEARANCE_ACTIVE);
 	}
+	if (desktop_language_width(state) != 0 && x >= desktop_language_x(state) &&
+	    x < desktop_language_x(state) + desktop_language_width(state) && y >= panel_y + 4 &&
+	    y < panel_y + 4 + desktop_button_height(state)) {
+		return gui_appearance_color(&state->appearance, GUI_APPEARANCE_ACTIVE);
+	}
 	control = desktop_taskbar_control(state, &state->painted_taskbar, x, y);
 	if (control != 0) {
 		uint32_t origin = control < 0 ? desktop_taskbar_first_x(state) :
-			state->width - desktop_clock_width(state) - DESKTOP_TASKBAR_CONTROL_STRIDE;
+			desktop_taskbar_right_x(state) - DESKTOP_TASKBAR_CONTROL_STRIDE;
 		uint32_t row = y - panel_y - 4;
 		int enabled = control < 0 ? state->painted_taskbar.page != 0 :
 			state->painted_taskbar.page + 1 < state->painted_taskbar.pages;
@@ -960,7 +1029,7 @@ static uint32_t desktop_background_pixel(const desktop_state *state, uint32_t of
 	}
 	if (state->width >= desktop_clock_width(state) &&
 	    desktop_bitmap_text(state, state->clock_text, x, y,
-			state->width - desktop_clock_width(state), panel_y + 9))
+		desktop_clock_x(state), panel_y + 9))
 		return gui_appearance_color(&state->appearance, GUI_APPEARANCE_FOREGROUND);
 	if (state->launch_failed && x >= 8 + desktop_launcher_width(state) &&
 	    x < desktop_taskbar_first_x(state) &&
@@ -1185,6 +1254,23 @@ static int desktop_handle_message(desktop_state *state,
 				  const gui_protocol_header *header,
 				  const uint8_t *payload, size_t payload_bytes)
 {
+	if (header->type == GUI_PROTOCOL_IME_STATE) {
+		uint32_t enabled;
+		uint32_t chinese;
+
+		if (payload_bytes != sizeof(gui_protocol_wire_ime_state))
+			return -1;
+		enabled = get32(payload);
+		chinese = get32(payload + 4);
+		if (enabled > 1 || chinese > 1 || (!enabled && chinese))
+			return -1;
+		if (state->ime_enabled != (int)enabled || state->ime_chinese != (int)chinese) {
+			state->ime_enabled = (int)enabled;
+			state->ime_chinese = (int)chinese;
+			state->redraw |= DESKTOP_REDRAW_PANEL;
+		}
+		return 0;
+	}
 	if (header->type == GUI_PROTOCOL_ERROR && payload_bytes == sizeof(gui_protocol_wire_error)) {
 		int32_t status = (int32_t)get32(payload);
 		uint16_t failed_type = (uint16_t)payload[4] | (uint16_t)payload[5] << 8;

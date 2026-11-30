@@ -15,7 +15,7 @@
 const gui_appearance gui_appearance_default = {
 	.ime_enabled = 1,
 	.ime_toggle_keysym = ' ',
-	.ime_toggle_modifiers = GUI_MOD_SUPER,
+	.ime_toggle_modifiers = GUI_MOD_CTRL,
 	.font_size = 10,
 	.color_emoji = 1,
 	.wallpaper_path = GUI_APPEARANCE_WALLPAPER_DEFAULT,

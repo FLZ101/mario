@@ -8,7 +8,7 @@ SERIAL: /usr/bin/test/gui-ime-client.exe --edge /tmp/gui-ime-edge.ready /tmp/gui
 SERIAL-WAIT-FILE: /tmp/gui-ime-edge.ready
 # code-check: exact-geometry (IME candidate panel clamping is under test)
 GUI-CHECK-RECT: 900 710 8 8 248 250 252
-GUI-SEND-KEYS: meta_l,spc
+GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-WAIT-FRAME:

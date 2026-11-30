@@ -65,6 +65,7 @@ typedef enum {
 	GUI_PROTOCOL_WINDOW_OPACITY,
 	GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
 	GUI_PROTOCOL_TEXT_COMMIT,
+	GUI_PROTOCOL_IME_STATE,
 } gui_protocol_type;
 
 typedef enum {
@@ -96,6 +97,11 @@ typedef struct __attribute__((packed)) {
 typedef struct __attribute__((packed)) {
 	uint32_t capabilities_le;
 } gui_protocol_wire_capabilities;
+
+typedef struct __attribute__((packed)) {
+	uint32_t enabled_le;
+	uint32_t chinese_le;
+} gui_protocol_wire_ime_state;
 
 typedef struct __attribute__((packed)) {
 	int32_t status_le;

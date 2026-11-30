@@ -252,9 +252,9 @@ static void test_desktop_appearance(void)
 	assert(gui_appearance_parse(&appearance, "", 0) == 0);
 	assert(appearance.color_emoji == 1);
 	assert(appearance.ime_enabled == 1 && appearance.ime_toggle_keysym == ' ' &&
-		appearance.ime_toggle_modifiers == GUI_MOD_SUPER);
-	assert(wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_SUPER));
-	assert(!wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_CTRL));
+		appearance.ime_toggle_modifiers == GUI_MOD_CTRL);
+	assert(wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_CTRL));
+	assert(!wm_ime_toggle_matches(&appearance, ' ', GUI_MOD_SUPER));
 	assert(!memcmp(&appearance, &gui_appearance_default, sizeof(appearance)));
 	assert(gui_appearance_parse(&appearance,
 		"ime_enabled=false\nime_toggle=ctrl+shift+space",
