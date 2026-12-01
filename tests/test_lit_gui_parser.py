@@ -20,6 +20,7 @@ from lit_gui_test import (
     GuiTestError,
     VISUAL_CHECK_TIMEOUT,
     _run_test_locked,
+    dump_screen,
     parse_frame_probe,
     retain_visual_failure_diagnostics,
     screen_contains_rect,
@@ -36,7 +37,7 @@ class GuiDirectiveParserTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tempdir = tempfile.TemporaryDirectory()
         self.path = Path(self.tempdir.name)
-        Image.new("RGB", (4, 3), (1, 2, 3)).save(self.path / "golden.ppm")
+        Image.new("RGB", (4, 3), (1, 2, 3)).save(self.path / "golden.png")
 
     def tearDown(self) -> None:
         self.tempdir.cleanup()
@@ -51,12 +52,12 @@ class GuiDirectiveParserTests(unittest.TestCase):
             "\n".join(
                 (
                     "GUI-VISUAL-TEST:",
-                    "GUI-CHECK-SCREEN: golden.ppm",
+                    "GUI-CHECK-SCREEN: golden.png",
                     "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
                     "GUI-CHECK-RECTS: 0 0 1 1 1 2 3; 1 1 1 1 4 5 6",
-                    "GUI-CHECK-SCREEN-RECT: golden.ppm,1,1,2,2",
-                    "GUI-CHECK-DIFFERENT: golden.ppm",
-                    "GUI-CHECK-MATCH: golden.ppm",
+                    "GUI-CHECK-SCREEN-RECT: golden.png,1,1,2,2",
+                    "GUI-CHECK-DIFFERENT: golden.png",
+                    "GUI-CHECK-MATCH: golden.png",
                 )
             )
         )
@@ -74,12 +75,25 @@ class GuiDirectiveParserTests(unittest.TestCase):
             ],
         )
 
+    def test_dump_screen_requests_png(self) -> None:
+        qmp = Mock()
+
+        def capture(execute, arguments):
+            self.assertEqual(execute, "screendump")
+            self.assertEqual(arguments["format"], "png")
+            Image.new("RGB", (2, 1), (4, 5, 6)).save(arguments["filename"])
+
+        qmp.command.side_effect = capture
+        screen = dump_screen(qmp)
+        self.assertEqual(screen.size, (2, 1))
+        self.assertEqual(screen.getpixel((0, 0)), (4, 5, 6))
+
     def test_rejects_missing_visual_assets(self) -> None:
         for directive in (
-            "GUI-CHECK-SCREEN: missing.ppm",
-            "GUI-CHECK-SCREEN-RECT: missing.ppm,0,0,1,1",
-            "GUI-CHECK-DIFFERENT: missing.ppm",
-            "GUI-CHECK-MATCH: missing.ppm",
+            "GUI-CHECK-SCREEN: missing.png",
+            "GUI-CHECK-SCREEN-RECT: missing.png,0,0,1,1",
+            "GUI-CHECK-DIFFERENT: missing.png",
+            "GUI-CHECK-MATCH: missing.png",
         ):
             with self.subTest(directive=directive):
                 with self.assertRaises(GuiTestError):
@@ -89,15 +103,15 @@ class GuiDirectiveParserTests(unittest.TestCase):
         for geometry in ("0,0,0,1", "-1,0,1,1", "3,2,2,1", "a,0,1,1"):
             with self.subTest(geometry=geometry):
                 with self.assertRaises(GuiTestError):
-                    self.parse(f"GUI-CHECK-SCREEN-RECT: golden.ppm,{geometry}")
+                    self.parse(f"GUI-CHECK-SCREEN-RECT: golden.png,{geometry}")
 
     def test_rejects_invalid_anywhere_rectangles(self) -> None:
         for directive in (
             "GUI-CHECK-RECT: anywhere 1 1 1 2",
             "GUI-CHECK-RECT: anywhere 0 1 1 2 3",
             "GUI-CHECK-RECT: anywhere 1 1 256 2 3",
-            "GUI-CHECK-SCREEN-RECT: golden.ppm,3,2,2,1,anywhere",
-            "GUI-CHECK-SCREEN-RECT: golden.ppm,0,0,1,1,elsewhere",
+            "GUI-CHECK-SCREEN-RECT: golden.png,3,2,2,1,anywhere",
+            "GUI-CHECK-SCREEN-RECT: golden.png,0,0,1,1,elsewhere",
         ):
             with self.subTest(directive=directive):
                 with self.assertRaises(GuiTestError):
@@ -122,7 +136,7 @@ class GuiDirectiveParserTests(unittest.TestCase):
         crop.putdata(((1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12)))
         reference = Image.new("RGB", (4, 3))
         reference.paste(crop, (1, 1))
-        reference.save(self.path / "golden.ppm")
+        reference.save(self.path / "golden.png")
         for check, fixed, anywhere, pattern in (
             (
                 wait_for_solid_rect,
@@ -132,8 +146,8 @@ class GuiDirectiveParserTests(unittest.TestCase):
             ),
             (
                 wait_for_screen_rect,
-                "GUI-CHECK-SCREEN-RECT: golden.ppm,1,1,2,2",
-                "GUI-CHECK-SCREEN-RECT: golden.ppm,1,1,2,2,anywhere",
+                "GUI-CHECK-SCREEN-RECT: golden.png,1,1,2,2",
+                "GUI-CHECK-SCREEN-RECT: golden.png,1,1,2,2,anywhere",
                 crop,
             ),
         ):
@@ -197,11 +211,11 @@ class GuiDirectiveParserTests(unittest.TestCase):
         self.assertTrue(screen_contains_rect(screen, screen))
 
     def test_click_targets_a_unique_relocated_crop(self) -> None:
-        asset = self.path / "golden.ppm"
-        target = self.parse("GUI-CLICK: golden.ppm,1,1,2,2,-1,0").actions[0][1]
+        asset = self.path / "golden.png"
+        target = self.parse("GUI-CLICK: golden.png,1,1,2,2,-1,0").actions[0][1]
         self.assertEqual(target, (asset, 1, 1, 2, 2, -1, 0))
         self.assertEqual(
-            self.parse("GUI-CLICK: golden.ppm,1,1,2,2").actions[0][1],
+            self.parse("GUI-CLICK: golden.png,1,1,2,2").actions[0][1],
             (asset, 1, 1, 2, 2, 1, 1),
         )
         screen = Image.new("RGB", (6, 4))
@@ -224,13 +238,13 @@ class GuiDirectiveParserTests(unittest.TestCase):
 
     def test_rejects_invalid_click_directives(self) -> None:
         for directive in (
-            "GUI-CLICK: golden.ppm,0,0,2,2,1",
-            "GUI-CLICK: golden.ppm,0,0,2,2,1,wrong",
-            "GUI-CLICK: golden.ppm,0,0,3,4",
-            "GUI-MOUSE-MOVE: 1,1\nGUI-CLICK: golden.ppm,0,0,1,1",
-            "EXPECT-HALT: halted\nGUI-CLICK: golden.ppm,0,0,1,1",
-            "GUI-MOUSE-MOVE: 1,1\nGUI-POINT: golden.ppm,0,0,1,1",
-            "GUI-RIGHT-CLICK: golden.ppm,0,0,1,1,bad,9",
+            "GUI-CLICK: golden.png,0,0,2,2,1",
+            "GUI-CLICK: golden.png,0,0,2,2,1,wrong",
+            "GUI-CLICK: golden.png,0,0,3,4",
+            "GUI-MOUSE-MOVE: 1,1\nGUI-CLICK: golden.png,0,0,1,1",
+            "EXPECT-HALT: halted\nGUI-CLICK: golden.png,0,0,1,1",
+            "GUI-MOUSE-MOVE: 1,1\nGUI-POINT: golden.png,0,0,1,1",
+            "GUI-RIGHT-CLICK: golden.png,0,0,1,1,bad,9",
         ):
             with self.subTest(directive=directive), self.assertRaises(GuiTestError):
                 self.parse(directive)
@@ -242,8 +256,8 @@ class GuiDirectiveParserTests(unittest.TestCase):
         ):
             with self.subTest(directive=directive):
                 self.assertEqual(
-                    self.parse(f"{directive}: golden.ppm,0,0,2,2").actions,
-                    [(action, (self.path / "golden.ppm", 0, 0, 2, 2, 1, 1))],
+                    self.parse(f"{directive}: golden.png,0,0,2,2").actions,
+                    [(action, (self.path / "golden.png", 0, 0, 2, 2, 1, 1))],
                 )
 
     def test_click_moves_presses_releases_and_parks(self) -> None:
@@ -363,7 +377,7 @@ class GuiDirectiveParserTests(unittest.TestCase):
                 (
                     "REBUILD-KERNEL: selftest-fb-write-generation",
                     "GUI-VISUAL-TEST:",
-                    "GUI-CHECK-MATCH: golden.ppm",
+                    "GUI-CHECK-MATCH: golden.png",
                 )
             )
         )
@@ -377,14 +391,14 @@ class GuiDirectiveParserTests(unittest.TestCase):
                 (
                     "GUI-VISUAL-TEST:",
                     "GUI-VISUAL-TEST:",
-                    "GUI-CHECK-SCREEN: golden.ppm",
+                    "GUI-CHECK-SCREEN: golden.png",
                 )
             ),
             "\n".join(
                 (
                     "SERIAL: echo started",
                     "GUI-VISUAL-TEST:",
-                    "GUI-CHECK-SCREEN: golden.ppm",
+                    "GUI-CHECK-SCREEN: golden.png",
                 )
             ),
             "\n".join(("GUI-VISUAL-TEST:", "SERIAL: echo no-screen")),
@@ -400,6 +414,8 @@ class GuiDirectiveParserTests(unittest.TestCase):
 
             def command(self, execute: str, arguments=None):
                 if execute == "screendump":
+                    if arguments.get("format") != "png":
+                        raise AssertionError("screendump must request PNG format")
                     Image.new("RGB", (2, 1), (4, 5, 6)).save(arguments["filename"])
                     return {}
                 if execute != "query-status":
@@ -411,7 +427,7 @@ class GuiDirectiveParserTests(unittest.TestCase):
         diagnostics = retain_visual_failure_diagnostics(
             GuiTest(fixture), FakeQmp(), "serial diagnostic tail", 0, self.path / "out"
         )
-        self.assertTrue((diagnostics / "actual.ppm").is_file())
+        self.assertTrue((diagnostics / "actual.png").is_file())
         self.assertEqual(
             (diagnostics / "serial-tail.txt").read_text(encoding="latin-1"),
             "serial diagnostic tail",
@@ -438,11 +454,11 @@ class GuiDirectiveParserTests(unittest.TestCase):
                         (
                             "SERIAL: true",
                             "SERIAL-WAIT-FILE: /tmp/gui.ready",
-                            "GUI-CHECK-SCREEN: golden.ppm",
+                            "GUI-CHECK-SCREEN: golden.png",
                             "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
-                            "GUI-CHECK-SCREEN-RECT: golden.ppm,1,1,2,2",
-                            "GUI-CHECK-DIFFERENT: golden.ppm",
-                            "GUI-CHECK-MATCH: golden.ppm",
+                            "GUI-CHECK-SCREEN-RECT: golden.png,1,1,2,2",
+                            "GUI-CHECK-DIFFERENT: golden.png",
+                            "GUI-CHECK-MATCH: golden.png",
                         )
                     )
                     fixture = self.parse("\n".join(directives))

@@ -1,8 +1,8 @@
-RIME_BUILD_ROOT ?=
-RIME_SOURCE_ROOT ?=
+RIME_BUILD_ROOT ?= $(ROOT)/usr-cxx/rime-build
+RIME_SOURCE_ROOT ?= $(ROOT)/usr-cxx/rime-sources
 ifneq ($(MAKECMDGOALS),clean)
 ifeq ($(RIME_BUILD_ROOT),)
-$(error RIME_BUILD_ROOT must name a completed tools/ime/build-rime-target.sh build)
+$(error RIME_BUILD_ROOT must name a completed app/usr-cxx build-rime target)
 endif
 ifeq ($(RIME_SOURCE_ROOT),)
 $(error RIME_SOURCE_ROOT must name the pinned librime source tree)

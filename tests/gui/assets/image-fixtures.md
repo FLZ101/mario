@@ -40,13 +40,14 @@ after it renders the wallpaper fixture.
 
 ## Screen References
 
-Save each image reference from a single screenshot of the relevant state.
-Reuse a screenshot for multiple features when it contains them; do not
-assemble crops from different screenshots into a mosaic. Use the smallest
-exact rectangle that distinguishes the feature or state being tested.
-`GUI-CHECK-SCREEN-RECT: asset,x,y,w,h,anywhere` finds that crop at any screen
-position. Keep a fixed rectangle or full frame when placement, occlusion,
-damage, or VT restoration is the behavior under test.
+Save each image reference as the full screenshot of the relevant state, then
+reuse it for multiple feature checks when possible. Avoid standalone cropped
+image assets and never assemble crops from different screenshots into a
+mosaic. Use the smallest exact rectangle within the full screenshot that
+distinguishes the feature or state being tested. `GUI-CHECK-SCREEN-RECT:
+asset,x,y,w,h,anywhere` finds that rectangle at any screen position. Keep a
+fixed rectangle or full frame when placement, occlusion, damage, or VT
+restoration is the behavior under test.
 Use solid-color `anywhere` checks only for distinctive probe colors, not
 for fills that might also appear in unrelated controls.
 

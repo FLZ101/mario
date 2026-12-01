@@ -15,9 +15,9 @@ SERIAL: <<TTY6
 TTY6
 # F8 is a no-op before an exclusive graphics seat is registered.
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: /usr/bin/test/gui-seat.exe >/tmp/gui-seat.log 2>&1 &
 SERIAL: sleep 1; cat /tmp/gui-seat.log
 SERIAL-CHECK: gui-seat: ready
@@ -28,9 +28,9 @@ GUI-CHECK-RECT: 0 0 1024 768 0 0 0
 # Normal keys must not be delivered to tty6 while graphics owns foreground.
 GUI-TYPE: x
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f7
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f9
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

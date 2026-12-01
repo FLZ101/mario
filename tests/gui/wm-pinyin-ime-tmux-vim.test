@@ -2,12 +2,15 @@ GUI-VISUAL-TEST:
 TIMEOUT: 20
 SERIAL: <<SETUP
 rm -f /tmp/mario-wm.* /tmp/imew-*
+mkdir -p /tmp/imew-storage && mount -t ext2 /dev/hdc3 /tmp/imew-storage && mkdir -p /tmp/imew-storage/home
 printf 'call writefile(["ready"], "/tmp/imew-r")\n' >/tmp/imew-i.vim
 cat >/tmp/imew-run <<'READER'
 exec vim -Nu NONE -n -i NONE -S /tmp/imew-i.vim /tmp/imew.txt
 READER
 SETUP
-SERIAL: /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: mount | grep -q '/tmp/imew-storage' && printf '%s%s\n' imew-storage- ready
+SERIAL-CHECK: imew-storage-ready
+SERIAL: HOME=/tmp/imew-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
 GUI-SEND-KEY: f8
@@ -24,7 +27,7 @@ GUI-SEND-KEY: h
 GUI-SEND-KEY: a
 GUI-SEND-KEY: o
 GUI-SEND-KEY: spc
-GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal-screen.png,128,100,30,15,anywhere
 GUI-SEND-KEY: esc
 GUI-SEND-KEYS: ctrl,spc
 GUI-TYPE: :wq

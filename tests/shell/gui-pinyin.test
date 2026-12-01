@@ -1,2 +1,4 @@
-RUN: test_home="/tmp/gui-pinyin-home-$$"; mkdir -p "$test_home" && HOME="$test_home" /usr/bin/test/gui-pinyin.exe
+TIMEOUT: 120
+RUN: test_home="/tmp/gui-pinyin-storage/home-$$"; mkdir -p /tmp/gui-pinyin-storage && mount -t ext2 /dev/hdc3 /tmp/gui-pinyin-storage && mkdir -p "$test_home" && /bin/toybox/find "$test_home" -depth -delete >/dev/null && mkdir -p "$test_home" && HOME="$test_home" /usr/bin/test/gui-pinyin.exe && test -s "$test_home/.config/mario/rime/build/pinyin_simp.schema.yaml" && test -s "$test_home/.config/mario/rime/build/pinyin_simp.prism.bin" && test -s "$test_home/.config/mario/rime/build/pinyin_simp.table.bin" && echo 'gui-pinyin: Rime data generated in user config' && /bin/toybox/find "$test_home" -depth -delete >/dev/null && umount /tmp/gui-pinyin-storage
 CHECK: gui-pinyin: candidate, paging and editing API passes
+CHECK: gui-pinyin: Rime data generated in user config

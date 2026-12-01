@@ -133,13 +133,13 @@ For `vim`:
 6. Dump the screen:
 
    ```text
-   screendump /tmp/vim-final.ppm
+   screendump /tmp/vim-final.png -f png
    ```
 
 7. Compare against a golden image:
 
    - text checks: `VGA-CHECK`
-   - pixel checks: golden `.ppm` comparison
+   - pixel checks: golden `.png` comparison
 
 ## 8. VGA text-buffer checks
 

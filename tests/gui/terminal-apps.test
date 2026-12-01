@@ -34,7 +34,7 @@ FIXTURES
 SERIAL: test "$(wc -l </tmp/guiless)" -eq 80 && printf 'terminal-apps: %s\n' 'pager fixture ready'
 SERIAL-CHECK: terminal-apps: pager fixture ready
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 32 8 8 31 41 51
@@ -94,7 +94,7 @@ GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$terminal_pid"; test -z "$(pgrep -x vim)" && test -z "$(pgrep -x top)" && test -z "$(pgrep -x less)" && printf 'terminal-apps: %s\n' 'applications reclaimed'
 SERIAL-CHECK: terminal-apps: applications reclaimed
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 1; done
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

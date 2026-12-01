@@ -19,17 +19,17 @@ Directives:
   GUI-MOUSE-BUTTON: left,down
   GUI-MOUSE-CLICK: left
   GUI-MOUSE-WHEEL: up
-  GUI-POINT: golden.ppm,x,y,width,height[,dx,dy]
-  GUI-CLICK: golden.ppm,x,y,width,height[,dx,dy]
-  GUI-RIGHT-CLICK: golden.ppm,x,y,width,height[,dx,dy]
-  GUI-CHECK-SCREEN: golden.ppm
+  GUI-POINT: golden.png,x,y,width,height[,dx,dy]
+  GUI-CLICK: golden.png,x,y,width,height[,dx,dy]
+  GUI-RIGHT-CLICK: golden.png,x,y,width,height[,dx,dy]
+  GUI-CHECK-SCREEN: golden.png
   GUI-CHECK-RECT: x y width height red green blue
   GUI-CHECK-RECT: anywhere width height red green blue
   GUI-CHECK-RECTS: x y width height red green blue; ...
-  GUI-CHECK-SCREEN-RECT: golden.ppm,x,y,width,height
-  GUI-CHECK-SCREEN-RECT: golden.ppm,x,y,width,height,anywhere
-  GUI-CHECK-DIFFERENT: golden.ppm
-  GUI-CHECK-MATCH: golden.ppm
+  GUI-CHECK-SCREEN-RECT: golden.png,x,y,width,height
+  GUI-CHECK-SCREEN-RECT: golden.png,x,y,width,height,anywhere
+  GUI-CHECK-DIFFERENT: golden.png
+  GUI-CHECK-MATCH: golden.png
   GUI-VISUAL-TEST:
   TIMEOUT: seconds
   EXIT:
@@ -607,11 +607,11 @@ def qemu_command(
 
 def dump_screen(qmp: Qmp) -> Image.Image:
     with tempfile.NamedTemporaryFile(
-        prefix="mario-gui-", suffix=".ppm", delete=False
+        prefix="mario-gui-", suffix=".png", delete=False
     ) as stream:
         path = stream.name
     try:
-        qmp.command("screendump", {"filename": path})
+        qmp.command("screendump", {"filename": path, "format": "png"})
         with Image.open(path) as image:
             return image.convert("RGB").copy()
     finally:
@@ -637,7 +637,10 @@ def retain_visual_failure_diagnostics(
     directory.mkdir(parents=True, exist_ok=False)
     errors: list[str] = []
     try:
-        qmp.command("screendump", {"filename": str(directory / "actual.ppm")})
+        qmp.command(
+            "screendump",
+            {"filename": str(directory / "actual.png"), "format": "png"},
+        )
     except Exception as exc:
         errors.append(f"screendump: {exc}")
     try:
@@ -689,7 +692,10 @@ def retain_boot_failure_diagnostics(
         for execute, arguments in (
             ("query-status", None),
             ("stop", None),
-            ("screendump", {"filename": str(directory / "actual.ppm")}),
+            (
+                "screendump",
+                {"filename": str(directory / "actual.png"), "format": "png"},
+            ),
             ("query-cpus-fast", None),
         ):
             try:

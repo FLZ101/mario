@@ -1,8 +1,12 @@
 RUN: cd /usr/share/mario/rime && sha256sum -c SHA256SUMS
 CHECK: default.yaml: OK
-CHECK: build/pinyin_simp.schema.yaml: OK
-CHECK: build/pinyin_simp.prism.bin: OK
-CHECK: build/pinyin_simp.table.bin: OK
+CHECK: key_bindings.yaml: OK
+CHECK: pinyin_simp.dict.yaml: OK
+CHECK: pinyin_simp.schema.yaml: OK
+CHECK: punctuation.yaml: OK
+CHECK: symbols.yaml: OK
+RUN: test ! -e /usr/share/mario/rime/build && echo 'compiled Rime data is generated per user'
+CHECK: compiled Rime data is generated per user
 RUN: test -s /usr/share/doc/mario-ime/THIRD_PARTY_NOTICES.md && echo 'rime notices installed'
 CHECK: rime notices installed
 RUN: test ! -e /usr/share/mario/pinyin-chars.tsv && echo 'mvp pinyin data omitted'

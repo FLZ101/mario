@@ -113,7 +113,7 @@ The passing VGA test creates a real tmux server, sends distinct commands to
 three panes, creates a second window, returns to the split window, checks
 that the server remains alive, and compares the final tmux framebuffer. The
 test suppresses tmux's live clock in its local configuration so the checked-in
-PPM remains deterministic. The broader detach/reattach, resize-stress, and
+PNG remains deterministic. The broader detach/reattach, resize-stress, and
 repeated-lifecycle goals below remain the next acceptance coverage to add.
 
 ## Current Baseline
@@ -886,7 +886,7 @@ catch descriptor/refcount races.
 Test interactive tmux through the existing `tests/lit_vga_test.py` harness,
 just like `tests/vga/vim-1.test`; do not replace this with a serial-only shell
 smoke test. `tests/vga/tmux-1.test` and its checked-in
-`tests/vga/tmux-1.ppm` reference capture exercise the implemented baseline:
+`tests/vga/tmux-1.png` reference capture exercise the implemented baseline:
 
 ```text
 VGA-SEND-KEY: f2
@@ -912,7 +912,7 @@ VGA-SEND-KEY: ctrl-b
 VGA-SEND-RAW: p
 SLEEP: 1
 VGA-CHECK-NOT: server exited unexpectedly
-VGA-CHECK-SCREEN: tmux-1.ppm
+VGA-CHECK-SCREEN: tmux-1.png
 ```
 
 The test checks output from all three panes and from the second window before

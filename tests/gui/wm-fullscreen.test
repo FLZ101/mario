@@ -117,7 +117,7 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-6
 SERIAL: test ! -e /tmp/mario-wm.ready && test $(pgrep mario-wm) = "$wm_pid" && test $(pgrep mario-desktop) = "$shell_pid" && printf 'fullscreen: suspended mode and session survive\n'
 SERIAL-CHECK: fullscreen: suspended mode and session survive
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 0 0 1024 128 68 136 102
@@ -150,5 +150,5 @@ SERIAL-CHECK: fullscreen: fixture exited cleanly
 SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; test ! -e /tmp/mario-wm.started && printf 'fullscreen: clean teardown\n'
 SERIAL-CHECK: fullscreen: clean teardown
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

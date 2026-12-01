@@ -1,2 +1,7 @@
 /btop-[0-9]*
 /fltk-[0-9]*
+/rime-build/
+/rime-sources/
+/boost-1.83.0/
+/boost-1.83.0.tar.bz2
+/boost-1.83.0.tar.bz2.tmp

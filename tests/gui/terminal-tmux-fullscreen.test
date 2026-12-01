@@ -79,7 +79,7 @@ fullscreen_geometry() {
 FUNCTIONS
 FIXTURES
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: <<TMFULLTERMINAL
@@ -236,7 +236,7 @@ printf 'terminal-tmux-fullscreen: original session and capacity reclaimed\n'
 TMFULLRECLAIM
 SERIAL-CHECK: terminal-tmux-fullscreen: original session and capacity reclaimed
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: if test -e /tmp/mario-wm.started; then fullscreen_wm=$(cat /tmp/fullscreen-wm.pid); kill -TERM "$fullscreen_wm"; while test -e /tmp/mario-wm.started; do sleep 1; done; fi
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

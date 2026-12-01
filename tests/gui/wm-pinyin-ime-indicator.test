@@ -1,8 +1,12 @@
 GUI-VISUAL-TEST:
-TIMEOUT: 40
-SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+TIMEOUT: 120
+SERIAL: mkdir -p /tmp/ime-indicator-storage; mount -t ext2 /dev/hdc3 /tmp/ime-indicator-storage && mkdir -p /tmp/ime-indicator-storage/home/.config/mario && cp /root/.config/mario/desktop.conf /tmp/ime-indicator-storage/home/.config/mario/desktop.conf && printf '%s%s\n' ime-indicator-storage- ready
+SERIAL-CHECK: ime-indicator-storage-ready
+SERIAL: rm -f /tmp/mario-wm.*; HOME=/tmp/ime-indicator-storage/home /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: test -s /tmp/ime-indicator-storage/home/.config/mario/rime/build/pinyin_simp.schema.yaml && test -s /tmp/ime-indicator-storage/home/.config/mario/rime/build/pinyin_simp.prism.bin && test -s /tmp/ime-indicator-storage/home/.config/mario/rime/build/pinyin_simp.table.bin && printf '%s%s\n' 'rime data generated in user ' config
+SERIAL-CHECK: rime data generated in user config
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 # code-check: exact-geometry (taskbar language indicator bounds are under test)
@@ -10,5 +14,5 @@ GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-language-en-screen.png,840,744,32,20
 GUI-SEND-KEYS: ctrl,spc
 GUI-WAIT-FRAME:
 GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-language-zh-screen.png,840,744,32,20
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done; umount /tmp/ime-indicator-storage
 EXIT:

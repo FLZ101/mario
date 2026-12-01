@@ -16,7 +16,7 @@ SERIAL: <<TTY6
 } > /dev/tty6
 TTY6
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 # Close the two diagnostic windows through their server-owned decorations.
@@ -113,7 +113,7 @@ GUI-CHECK-RECT: 512 216 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 1; else cat /tmp/gui-stress-terminal.log; fi
@@ -161,7 +161,7 @@ GUI-CHECK-RECT: 544 232 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 2; else cat /tmp/gui-stress-terminal.log; fi
@@ -209,7 +209,7 @@ GUI-CHECK-RECT: 576 248 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 3; else cat /tmp/gui-stress-terminal.log; fi
@@ -259,7 +259,7 @@ GUI-CHECK-RECT: 608 264 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 4; else cat /tmp/gui-stress-terminal.log; fi
@@ -309,7 +309,7 @@ GUI-CHECK-RECT: 640 280 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 5; else cat /tmp/gui-stress-terminal.log; fi
@@ -361,7 +361,7 @@ GUI-CHECK-RECT: 672 296 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 6; else cat /tmp/gui-stress-terminal.log; fi
@@ -413,7 +413,7 @@ GUI-CHECK-RECT: 704 312 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 7; else cat /tmp/gui-stress-terminal.log; fi
@@ -467,7 +467,7 @@ GUI-CHECK-RECT: 736 328 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 8; else cat /tmp/gui-stress-terminal.log; fi
@@ -521,7 +521,7 @@ GUI-CHECK-RECT: 768 344 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 9; else cat /tmp/gui-stress-terminal.log; fi
@@ -577,7 +577,7 @@ GUI-CHECK-RECT: 800 360 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 10; else cat /tmp/gui-stress-terminal.log; fi
@@ -633,7 +633,7 @@ GUI-CHECK-RECT: 832 376 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 11; else cat /tmp/gui-stress-terminal.log; fi
@@ -691,7 +691,7 @@ GUI-CHECK-RECT: 864 392 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 12; else cat /tmp/gui-stress-terminal.log; fi
@@ -749,7 +749,7 @@ GUI-CHECK-RECT: 896 408 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 13; else cat /tmp/gui-stress-terminal.log; fi
@@ -809,7 +809,7 @@ GUI-CHECK-RECT: 928 424 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 14; else cat /tmp/gui-stress-terminal.log; fi
@@ -869,7 +869,7 @@ GUI-CHECK-RECT: 960 440 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 15; else cat /tmp/gui-stress-terminal.log; fi
@@ -931,7 +931,7 @@ GUI-CHECK-RECT: 992 456 8 8 17 24 39
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: if test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5; then printf 'gui-stress: cycle %s resumed\n' 16; else cat /tmp/gui-stress-terminal.log; fi
@@ -962,7 +962,7 @@ GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; while kill -0 "$shell_pid" 2>/dev/null; do sleep 1; done
 SERIAL: test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity" && printf 'gui-stress: %s reclaimed\n' session
 SERIAL-CHECK: gui-stress: session reclaimed
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

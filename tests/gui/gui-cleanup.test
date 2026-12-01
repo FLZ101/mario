@@ -74,7 +74,7 @@ SERIAL: <<TTY6
 TTY6
 SERIAL: cleanup_start
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-wait & launch_wait_pid=$!
@@ -85,7 +85,7 @@ GUI-SEND-KEY: f1
 SERIAL: touch /tmp/gui-cleanup.exit; wait "$launch_wait_pid" && cleanup_recovered && test "$(cat /tmp/gui-cleanup.app-exit)" = 0 && printf 'gui-cleanup: %s\n' 'child exit reclaimed'
 SERIAL-CHECK: gui-cleanup: child exit reclaimed
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 500 900 200 31 41 51
@@ -101,7 +101,7 @@ GUI-SEND-KEY: f1
 SERIAL: cleanup_recovered && printf 'gui-cleanup: %s\n' 'window close reclaimed'
 SERIAL-CHECK: gui-cleanup: window close reclaimed
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 500 900 200 31 41 51
@@ -115,7 +115,7 @@ SERIAL-CHECK: gui-cleanup: live client survived replacement
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 # Check the retained client's background below its output.
@@ -123,9 +123,9 @@ GUI-CHECK-RECT: 460 200 8 8 17 24 39
 # Losing the replacement ends the session rather than consuming another retry.
 SERIAL: kill -KILL "$new_shell"; wait "$wm_pid"; cleanup_wait_gone "$new_shell" && cleanup_recovered && printf 'gui-cleanup: %s\n' 'session reclaimed'
 SERIAL-CHECK: gui-cleanup: session reclaimed
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 # Repeat the one-replacement lifecycle in two new dormant sessions.
 SERIAL: cleanup_start
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
@@ -139,7 +139,7 @@ SERIAL: cleanup_child_ready && cleanup_replace_shell && cleanup_child_ready && p
 SERIAL-CHECK: gui-cleanup: repeat 2 replaced
 SERIAL: kill -KILL "$new_shell"; wait "$wm_pid"; cleanup_wait_gone "$new_shell" && cleanup_recovered && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.sock && printf 'gui-cleanup: %s\n' 'repeat 2 reclaimed'
 SERIAL-CHECK: gui-cleanup: repeat 2 reclaimed
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

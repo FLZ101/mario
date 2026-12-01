@@ -11,6 +11,7 @@ GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-SEND-KEY: spc
-SERIAL: test ! -s /tmp/gui-ime-disabled.commits; test -s /tmp/gui-ime-disabled.keys
+SERIAL: if test ! -s /tmp/gui-ime-disabled.commits && test -s /tmp/gui-ime-disabled.keys; then printf '%s%s\n' gui-ime-disabled- ok; else printf '%s%s\n' gui-ime-disabled- bad; fi
+SERIAL-CHECK: gui-ime-disabled-ok
 SERIAL: kill $(cat /tmp/gui-ime-disabled.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
 EXIT:

@@ -44,7 +44,7 @@ test "$?" -eq 0 && touch /tmp/tmuxdone
 SCRIPT
 FIXTURES
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal >/tmp/terminal-tmux-apps.log 2>&1 & terminal_pid=$!
@@ -110,7 +110,7 @@ GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$terminal_pid" && printf 'terminal-tmux-apps: %s\n' 'terminal closed'
 SERIAL-CHECK: terminal-tmux-apps: terminal closed
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 1; done
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

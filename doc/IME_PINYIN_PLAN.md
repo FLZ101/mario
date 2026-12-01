@@ -47,9 +47,9 @@ text-commit protocol, and client delivery in place.
 - Keep the input-method enabled state at desktop scope, but bind each active
   composition to the currently focused window. A focus change clears preedit
   without silently sending it to the next window.
-- Do not log composition text or committed text. Bundle the engine data and
-  dictionary in the boot image; do not require network access or writable user
-  data for the MVP.
+- Do not log composition text or committed text. Bundle the raw engine schema
+  and dictionary in the boot image and compile Rime data into writable
+  per-user state at first startup; do not require network access.
 - Use `Super+Space` for the MVP activation shortcut. It does not conflict with
   the reserved `Super+W` / `Super+F` shortcuts or terminal `Ctrl+Space`; make
   the binding configurable.
@@ -214,7 +214,7 @@ licensed engine rather than silently expanding the product scope.
 
 - The host probe builds against `librime` commit
   `492eec0fb6201fa0cf07fe0efd817398392525aa` and the pinned Simplified Pinyin
-  schema/data listed in `tools/ime/README.md`.
+  schema/data listed in `app/usr-cxx/ime/README.md`.
 - A clean-user-data run of the 159-entry fixed benchmark scored the existing
   engine at 20.8% top-1 and 22.0% top-5. Rime scored 96.9% top-1 and 99.4%
   top-5, a 76.1 percentage-point top-1 improvement. The host gate passes; this
@@ -268,18 +268,19 @@ licensed engine rather than silently expanding the product scope.
 
 ### Phase 6 Target Gate Result (2026-12-01)
 
-- `tools/ime/build-rime-target.sh` builds pinned `librime` and static
-  dependencies with Mario's i386 musl toolchain. The target ELF is statically
-  linked; optional logging, timestamps, external plugins, test targets, and
-  shared libraries are disabled. Rime's normal modules and threading remain
-  enabled; LevelDB's Snappy, CRC32C, and tcmalloc integrations are disabled.
-- The target uses prebuilt, read-only Rime data. Calling Rime deployment
-  maintenance in Mario is not supported by this spike; the runtime probe skips
-  it and loads the compiled schema and table directly. The packaged schema
-  omits the stroke dictionary and reverse-lookup data, which are not needed for
+- `app/usr-cxx/rime.mk` and `app/usr-cxx/build-rime.sh` build pinned `librime`
+  and static dependencies with Mario's i386 musl toolchain as part of the C++
+  application build. The target ELF is statically linked; optional logging,
+  timestamps, external plugins, test targets, and shared libraries are
+  disabled. Rime's normal modules and threading remain enabled; LevelDB's
+  Snappy, CRC32C, and tcmalloc integrations are disabled.
+- At this spike stage the target probe used prebuilt, read-only Rime data and
+  did not exercise deployment. The later Mario adapter now invokes librime's
+  deploy API to create per-user compiled data from packaged raw inputs. The
+  packaged schema still omits stroke dictionary data, which is not needed for
   Pinyin composition.
-- The minimal data set is 1,548,122 bytes. The stripped static probe is
-  4,321,756 bytes, for 5,869,878 bytes (5.60 MiB) total code/data growth before
+- The minimal data set is 1,546,757 bytes. The stripped static probe is
+  4,321,756 bytes, for 5,868,513 bytes (5.60 MiB) total code/data growth before
   notices. Three fresh QEMU runs of this exact build passed the target API
   self-test.
 - Across those runs, API setup through schema selection took 490–570 ms,
@@ -316,9 +317,10 @@ licensed engine rather than silently expanding the product scope.
 
 - The Rime adapter implements the existing engine API and remains opt-in with
   `PINYIN_BACKEND=rime`; this was the migration state before Phase 9.
-- The image packages only the selected prebuilt Pinyin schema, prism, and table
-  plus their SHA-256 manifest and third-party notices. Runtime writes go under
-  `$HOME/.config/mario/rime`; tests use unique `/tmp` homes.
+- At this migration stage the image packaged prebuilt Pinyin schema, prism,
+  and table plus their SHA-256 manifest and third-party notices. This was
+  replaced by raw inputs and first-run per-user deployment in the Phase 9
+  runtime-generation update; tests use unique `/tmp` homes.
 - A clean full application build with Rime succeeded. The adapter API and data
   package shell tests passed, as did screenshot-backed IME clamp, FLTK/terminal
   client, and terminal-cursor-blink GUI tests.
@@ -379,24 +381,28 @@ licensed engine rather than silently expanding the product scope.
 #### Phase 9 Result (2026-12-01)
 
 - Rime is the sole application backend. The old C engine now lives only in
-  `tools/ime/mvp_baseline.c` for reproducible comparison; its character map and
-  license are not installed in images.
-- The pinned Rime data package is checksum-verified and offline at runtime.
-  Third-party notices ship with the image. A missing schema or initialization
-  failure disables Chinese composition but leaves Latin typing available.
+  `app/usr-cxx/ime/mvp_baseline.c` for reproducible comparison; its character
+  map and license are not installed in images.
+- The raw Rime schema, dictionary, and preset files are checksum-verified and
+  shipped offline. At first startup the WM uses its already-linked librime
+  deploy API to compile data under the user's config directory; generated
+  files are not packed into the image. Third-party notices ship with the image.
+  A missing schema or deployment failure disables Chinese composition but
+  leaves Latin typing available.
 - The 159-entry host benchmark reproduces the recorded results: Rime reaches
   96.9% top-1 and 99.4% top-5 versus the MVP's 20.8% and 22.0%, exceeding the
   release quality thresholds.
 - The Rime-linked WM adds 4,224,950 bytes (4.03 MiB) of ELF text/data/BSS over
-  the MVP build; the 1,548,122-byte schema package brings runtime growth to
-  5.51 MiB before notices. The screenshot-backed IME test enforces an 8 MiB
-  WM RSS ceiling and passes.
+  the MVP build. The current image carries raw deployment inputs instead of
+  the previous 1,546,757-byte compiled-data package. The screenshot-backed IME
+  test enforces an 8 MiB WM RSS ceiling and passes.
 - A clean full application build, kernel build, and matching VBE/text images
   completed. `make test-all` passed the complete SMP 1 and SMP 16 matrix,
   including the Rime package, GUI screenshots, terminal, Vim, and tmux tests.
   The repository code-check scanner passed for `src/`, `app/`, and `tests/`.
-- **Exit criteria:** passed. Rime is the only shipped backend, the runtime data
-  is offline and checksum-verified, and the final regression matrix is green.
+- **Exit criteria:** passed for the previous precompiled-data package. Runtime
+  deployment from raw sources is covered by the focused adapter and package
+  tests; rerun the full regression matrix after image integration.
 
 ## Test Matrix
 

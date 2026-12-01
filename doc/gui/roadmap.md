@@ -88,7 +88,7 @@ git diff --check
 
 The `make test SMP=16` gate is required both before starting the next item and
 before committing the current one. Screenshot-producing GUI tests also retain
-their actual PPM and serial/QMP diagnostics on failure.
+their actual PNG and serial/QMP diagnostics on failure.
 
 ### Work-Item Contract
 
@@ -440,7 +440,7 @@ video: map VBE linear framebuffer and add /dev/fb0
   rejected duplicate, argument-bearing, late, and screenshot-free markers.
   Commit: `test: require declared GUI visuals`.
 - [x] **M1.11.3 — retain generic GUI failure diagnostics.** Keep the actual
-  PPM, serial tail, and QMP state for visual failures. Test runner cleanup and
+  PNG, serial tail, and QMP state for visual failures. Test runner cleanup and
   diagnostics with a failing fixture without requiring a desktop process.
   Commit: `test: retain GUI failure diagnostics`.
 - [x] **M1.11.4 — add serial readiness waits.** Implement
@@ -2150,7 +2150,7 @@ GUI-runner and input-harness details:
   `send-key`, `input-send-event`, and `screendump` syntax; test files use the
   stable `GUI-SEND-KEY`, `GUI-TYPE`, `GUI-MOUSE-MOVE`, and
   `GUI-MOUSE-BUTTON` directives. M0/M1 already provide
-  `GUI-CHECK-SCREEN: golden.ppm` for a full golden and
+  `GUI-CHECK-SCREEN: golden.png` for a full golden and
   `GUI-CHECK-RECT: x y width height red green blue` for a solid-color probe;
   M1.11 adds crop and screenshot-difference assertions.
 - `tests/lit_gui_test.py` is deliberately separate from `tests/lit_tty_test.py`:
@@ -2182,10 +2182,10 @@ GUI-runner and input-harness details:
   The runner owns the QEMU HMP/QMP spelling, so test files describe only Mario
   input actions. Tests inject real PS/2/QEMU events and never write directly
   to `/dev/gui` or `/dev/psaux`.
-- Add `GUI-CHECK-SCREEN-RECT: golden.ppm,x,y,w,h` for arbitrary pixel crops;
+- Add `GUI-CHECK-SCREEN-RECT: golden.png,x,y,w,h` for arbitrary pixel crops;
   it compares the selected screendump crop to the same rectangle in the golden.
   This differs from the existing `GUI-CHECK-RECT`, which checks one rectangle
-  for a constant RGB value. GUI PPM comparisons are pixel-exact at
+  for a constant RGB value. GUI PNG comparisons are pixel-exact at
   1024x768x32. The pinned theme, fonts, static `--:--` clock, fixed cursor,
   and deterministic fixtures make a tolerance unnecessary; a changed golden
   requires explicit review.

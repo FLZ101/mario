@@ -8,7 +8,7 @@ FREETYPE_INSTALL_DIR := $(APP_ROOT)/usr/freetype-2.13.3-install
 LIBPNG_INSTALL_DIR := $(APP_ROOT)/usr/libpng-1.6.59-install
 HEADERS := $(wildcard include/gui/*.h)
 
-RIME_SOURCE_ROOT ?=
+RIME_SOURCE_ROOT ?= $(APP_ROOT)/usr-cxx/rime-sources
 RIME_API_HEADER := $(RIME_SOURCE_ROOT)/librime/src/rime_api.h
 ifneq ($(MAKECMDGOALS),clean)
 ifeq ($(wildcard $(RIME_API_HEADER)),)

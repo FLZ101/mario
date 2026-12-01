@@ -19,7 +19,7 @@ SERIAL: <<TTY6
 } > /dev/tty6
 TTY6
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 # Close the two diagnostic windows through their server-owned decorations.
@@ -538,8 +538,8 @@ GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 SERIAL: attempts=0; while test ! -e /tmp/gui-capacity.status; do attempts=$((attempts + 1)); if test "$attempts" -ge 45; then echo 'wm-capacity-stress: timed out waiting for capacity client'; cat /tmp/gui-capacity.log; break; fi; sleep 1; done; if test -e /tmp/gui-capacity.status; then touch /tmp/gui-capacity.release; wait "$capacity_client" && test "$(cat /tmp/gui-capacity.status)" -eq 0 && cat /tmp/gui-capacity.log; fi
 SERIAL-CHECK: wm-client: sixteen multiwindow capacity cycles pass
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; while kill -0 "$shell_pid" 2>/dev/null; do sleep 1; done; test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.frame && test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity" && printf 'wm-capacity-stress: complete session reclaimed\n'
 SERIAL-CHECK: wm-capacity-stress: complete session reclaimed
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

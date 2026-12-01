@@ -1,5 +1,7 @@
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-edge-*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-edge-*; mkdir -p /tmp/gui-ime-edge-storage; mount -t ext2 /dev/hdc3 /tmp/gui-ime-edge-storage && mkdir -p /tmp/gui-ime-edge-storage/home && printf '%s%s\n' gui-ime-edge-storage- ready
+SERIAL-CHECK: gui-ime-edge-storage-ready
+SERIAL: HOME=/tmp/gui-ime-edge-storage/home /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
 GUI-SEND-KEY: f8
@@ -13,7 +15,8 @@ GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-WAIT-FRAME:
 GUI-SEND-KEY: spc
-SERIAL: printf '你' >/tmp/gui-ime-edge.expected; for attempt in $(seq 1 50); do test -s /tmp/gui-ime-edge.commits && break; sleep 0.1; done; cmp /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.expected
+SERIAL: printf '你' >/tmp/gui-ime-edge.expected; for attempt in $(seq 1 50); do if cmp -s /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.expected; then break; fi; sleep 0.1; done; if cmp -s /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.expected; then printf '%s%s\n' gui-ime-edge-commit- ok; else printf '%s%s\n' gui-ime-edge-commit- bad; fi
+SERIAL-CHECK: gui-ime-edge-commit-ok
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-WAIT-FRAME:

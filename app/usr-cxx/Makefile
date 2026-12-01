@@ -25,6 +25,8 @@ all:: build
 
 include btop.mk
 include fltk.mk
+include boost.mk
+include rime.mk
 
 .PHONY:: build-filemanager clean-filemanager
 build:: build-filemanager

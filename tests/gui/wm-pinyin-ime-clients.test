@@ -1,12 +1,15 @@
 GUI-VISUAL-TEST:
 TIMEOUT: 20
-SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-* /tmp/imecvalue /tmp/imecmixed; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-* /tmp/imecvalue /tmp/imecmixed; mkdir -p /tmp/imec-storage; mount -t ext2 /dev/hdc3 /tmp/imec-storage && mkdir -p /tmp/imec-storage/home && printf '%s%s\n' imec-storage- ready
+SERIAL-CHECK: imec-storage-ready
+SERIAL: HOME=/tmp/imec-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/fltk-ime-client.exe /tmp/imec-f.ready /tmp/imec-f.value >/tmp/imec-f.log 2>&1 & echo $! >/tmp/imec-f.pid
 SERIAL-WAIT-FILE: /tmp/imec-f.ready
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-screen.png,435,68,56,24,anywhere
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
@@ -22,6 +25,7 @@ SERIAL: wait "$(cat /tmp/imec-f.pid)"
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/fltk-ime-client.exe --multiline /tmp/imec-m.ready /tmp/imec-m.value >/tmp/imec-m.log 2>&1 & echo $! >/tmp/imec-m.pid
 SERIAL-WAIT-FILE: /tmp/imec-m.ready
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-multiline-screen.png,472,84,48,28,anywhere
 GUI-SEND-KEY: z
 GUI-SEND-KEY: h
 GUI-SEND-KEY: o
@@ -56,7 +60,7 @@ GUI-SEND-KEY: h
 GUI-SEND-KEY: a
 GUI-SEND-KEY: o
 GUI-SEND-KEY: spc
-GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal-screen.png,128,100,30,15,anywhere
 GUI-SEND-KEY: left
 GUI-SEND-KEY: backspace
 GUI-SEND-KEY: right

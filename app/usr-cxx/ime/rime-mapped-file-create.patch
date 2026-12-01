@@ -1,0 +1,23 @@
+diff --git a/src/rime/dict/mapped_file.cc b/src/rime/dict/mapped_file.cc
+index 5a5f75c..0000000 100644
+--- a/src/rime/dict/mapped_file.cc
++++ b/src/rime/dict/mapped_file.cc
+@@ -61,11 +61,14 @@ bool MappedFile::Create(size_t capacity) {
+     fbuf.open(file_path_.c_str(), std::ios_base::in | std::ios_base::out |
+                                       std::ios_base::trunc |
+                                       std::ios_base::binary);
+-    if (capacity > 0) {
+-      fbuf.pubseekoff(capacity - 1, std::ios_base::beg);
+-      fbuf.sputc(0);
+-    }
++    if (!fbuf.is_open())
++      return false;
+     fbuf.close();
++    try {
++      std::filesystem::resize_file(file_path_, capacity);
++    } catch (...) {
++      return false;
++    }
+   }
+   LOG(INFO) << "opening file for read/write access.";
+   file_.reset(new MappedFileImpl(file_path_, MappedFileImpl::kOpenReadWrite));

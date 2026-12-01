@@ -10,6 +10,7 @@
 #include "rime_api.h"
 
 #define GUI_PINYIN_RIME_USER_DIR_MAX 512U
+#define GUI_PINYIN_RIME_BUILD_DIR "build"
 
 struct gui_pinyin_engine {
 	RimeSessionId session;
@@ -30,6 +31,51 @@ static int gui_pinyin_directory_exists(const char *path)
 	struct stat status;
 
 	return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
+}
+
+static int gui_pinyin_rime_file_exists(const char *directory,
+				       const char *name)
+{
+	char path[GUI_PINYIN_RIME_USER_DIR_MAX];
+	struct stat status;
+	int path_bytes = snprintf(path, sizeof(path), "%s/%s", directory, name);
+
+	return path_bytes >= 0 && (size_t)path_bytes < sizeof(path) &&
+		stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
+		status.st_size > 0;
+}
+
+static int gui_pinyin_rime_data_ready(const char *user_data_dir)
+{
+	char build_dir[GUI_PINYIN_RIME_USER_DIR_MAX];
+	int path_bytes = snprintf(build_dir, sizeof(build_dir), "%s/%s",
+				  user_data_dir, GUI_PINYIN_RIME_BUILD_DIR);
+
+	return path_bytes >= 0 && (size_t)path_bytes < sizeof(build_dir) &&
+		gui_pinyin_rime_file_exists(build_dir,
+					    "pinyin_simp.schema.yaml") &&
+		gui_pinyin_rime_file_exists(build_dir, "pinyin_simp.prism.bin") &&
+		gui_pinyin_rime_file_exists(build_dir, "pinyin_simp.table.bin");
+}
+
+static int gui_pinyin_rime_shared_data_ready(const char *shared_data_dir)
+{
+	static const char *const required_files[] = {
+		"default.yaml",
+		"pinyin_simp.schema.yaml",
+		"pinyin_simp.dict.yaml",
+		"key_bindings.yaml",
+		"punctuation.yaml",
+		"symbols.yaml",
+	};
+
+	for (size_t index = 0;
+	     index < sizeof(required_files) / sizeof(required_files[0]); index++) {
+		if (!gui_pinyin_rime_file_exists(shared_data_dir,
+						required_files[index]))
+			return 0;
+	}
+	return 1;
 }
 
 static int gui_pinyin_mkdir_tree(const char *path)
@@ -60,8 +106,11 @@ static int gui_pinyin_rime_runtime_acquire(const char *shared_dir,
 					  const char *user_dir)
 {
 	RimeTraits traits = { 0 };
+	char schema_file[GUI_PINYIN_RIME_USER_DIR_MAX];
 	size_t shared_bytes = strlen(shared_dir);
 	size_t user_bytes = strlen(user_dir);
+	int needs_deployment;
+	int schema_file_bytes = -1;
 
 	if (shared_bytes >= sizeof(gui_pinyin_rime_shared_dir) ||
 	    user_bytes >= sizeof(gui_pinyin_rime_user_dir))
@@ -73,9 +122,25 @@ static int gui_pinyin_rime_runtime_acquire(const char *shared_dir,
 		gui_pinyin_rime_users++;
 		return 1;
 	}
+	needs_deployment = !gui_pinyin_rime_data_ready(user_dir);
+	if (needs_deployment) {
+		schema_file_bytes = snprintf(schema_file, sizeof(schema_file),
+					     "%s/pinyin_simp.schema.yaml", shared_dir);
+		if (!gui_pinyin_rime_shared_data_ready(shared_dir) ||
+		    schema_file_bytes < 0 ||
+		    (size_t)schema_file_bytes >= sizeof(schema_file)) {
+			fprintf(stderr, "gui-pinyin: Rime source data is incomplete\n");
+			return 0;
+		}
+	}
 	gui_pinyin_rime_api = rime_get_api();
-	if (gui_pinyin_rime_api == NULL)
+	if (gui_pinyin_rime_api == NULL ||
+	    (needs_deployment &&
+	     (gui_pinyin_rime_api->deployer_initialize == NULL ||
+	      gui_pinyin_rime_api->deploy_schema == NULL))) {
+		gui_pinyin_rime_api = NULL;
 		return 0;
+	}
 	memcpy(gui_pinyin_rime_shared_dir, shared_dir, shared_bytes + 1);
 	memcpy(gui_pinyin_rime_user_dir, user_dir, user_bytes + 1);
 	RIME_STRUCT_INIT(RimeTraits, traits);
@@ -88,6 +153,18 @@ static int gui_pinyin_rime_runtime_acquire(const char *shared_dir,
 	traits.app_name = "mario-ime";
 	gui_pinyin_rime_api->setup(&traits);
 	gui_pinyin_rime_api->initialize(&traits);
+	if (needs_deployment) {
+		gui_pinyin_rime_api->deployer_initialize(&traits);
+		if (!gui_pinyin_rime_api->deploy_schema(schema_file) ||
+		    !gui_pinyin_rime_data_ready(user_dir)) {
+			fprintf(stderr, "gui-pinyin: cannot deploy the Simplified Pinyin data\n");
+			gui_pinyin_rime_api->finalize();
+			gui_pinyin_rime_api = NULL;
+			gui_pinyin_rime_shared_dir[0] = '\0';
+			gui_pinyin_rime_user_dir[0] = '\0';
+			return 0;
+		}
+	}
 	gui_pinyin_rime_users = 1;
 	return 1;
 }

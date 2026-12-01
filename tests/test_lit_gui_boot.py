@@ -49,6 +49,8 @@ class GuiBootDiagnosticTests(unittest.TestCase):
                 if execute == "stop":
                     return {}
                 if execute == "screendump":
+                    if arguments.get("format") != "png":
+                        raise AssertionError("screendump must request PNG format")
                     Image.new("RGB", (2, 1), (4, 5, 6)).save(arguments["filename"])
                     return {}
                 if execute == "query-cpus-fast":
@@ -65,7 +67,7 @@ class GuiBootDiagnosticTests(unittest.TestCase):
         directory = retain_boot_failure_diagnostics(
             self.test, qmp, "early boot output", 0, self.root / "out"
         )
-        self.assertTrue((directory / "actual.ppm").is_file())
+        self.assertTrue((directory / "actual.png").is_file())
         self.assertEqual(
             (directory / "serial-tail.txt").read_text(encoding="latin-1"),
             "early boot output",

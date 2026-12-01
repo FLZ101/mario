@@ -14,7 +14,7 @@ SERIAL: <<TTY6
 } > /dev/tty6
 TTY6
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: /usr/bin/test/gui-seat-lifetime.exe >/tmp/gui-seat-lifetime.log 2>&1 &
 SERIAL: sleep 1; cat /tmp/gui-seat-lifetime.log
 SERIAL-CHECK: gui-seat-lifetime: ready
@@ -23,7 +23,7 @@ GUI-CHECK-RECT: 0 0 1024 768 0 0 0
 GUI-TYPE: x
 SERIAL: sleep 1; cat /tmp/gui-seat-lifetime.log
 SERIAL-CHECK: gui-seat-lifetime: released
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

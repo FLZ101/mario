@@ -113,7 +113,7 @@ Measurable checks, in order of difficulty:
 - `/dev/fb0` reports the real width, height, stride, and depth through
   `FBIOGET_VSCREENINFO` and `FBIOGET_FSCREENINFO`.
 - A `gui-test` case writes a known pixel pattern to `/dev/fb0` and compares a
-  QEMU `screendump` against a golden PPM.
+  QEMU `screendump` against a golden PNG.
 - Before any desktop process is started, F1-F6 switch between the existing
   text virtual consoles rendered through the framebuffer; F8 later switches
   to the GUI and back without losing either mode.

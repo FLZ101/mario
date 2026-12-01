@@ -19,7 +19,7 @@ GUI-SEND-KEY: f8
 # The test-only pause holds the write immediately after this first red row.
 GUI-CHECK-RECT: 0 0 1024 1 255 0 0
 GUI-SEND-KEY: f1
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 SERIAL: sleep 1; cat /tmp/fb-transition-race.log
 SERIAL-CHECK: fb-transition-race: stale=4096

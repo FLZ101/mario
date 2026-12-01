@@ -13,7 +13,7 @@ SERIAL: <<TTY6
 } > /dev/tty6
 TTY6
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: cat /tmp/mario-wm.log
@@ -34,7 +34,7 @@ SERIAL: while pgrep mario-desktop >/dev/null; do sleep 1; done; echo wm-shell-cl
 SERIAL-CHECK: wm-shell-cleanup: ok
 # Closing the last seat descriptors restores the previous text VT without a
 # synthetic function-key transition.
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && echo wm-cleanup: ok
 SERIAL-CHECK: wm-cleanup: ok
 # A clean loop exit releases the listener and seat so a new server can start.

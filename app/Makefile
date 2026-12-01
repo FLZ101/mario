@@ -7,14 +7,15 @@ CXX_TESTS := $(patsubst %/main.cpp,%,$(wildcard test-cxx/*/main.cpp))
 
 SHELL := /bin/bash
 
-.PHONY: all example cxx gui usr check
+.PHONY: all example cxx gui usr rime check
 .PHONY: clean clean-example clean-cxx clean-gui clean-usr
 
 ROOT := $(shell pwd)
 export ROOT
-RIME_SOURCE_ROOT ?=
-RIME_BUILD_ROOT ?=
-export RIME_SOURCE_ROOT RIME_BUILD_ROOT
+RIME_SOURCE_ROOT ?= $(ROOT)/usr-cxx/rime-sources
+RIME_BUILD_ROOT ?= $(ROOT)/usr-cxx/rime-build
+BOOST_INCLUDE_DIR ?= $(ROOT)/usr-cxx/boost-1.83.0
+export RIME_SOURCE_ROOT RIME_BUILD_ROOT BOOST_INCLUDE_DIR
 OPTIMIZE ?= -O0
 export OPTIMIZE
 
@@ -22,12 +23,15 @@ unexport SMP BOOT_ENTRY
 
 all: example cxx | check
 
-example: usr gui
+example: usr gui rime
 	@set -e ; for x in $(SUBDIRS) ; do $(MAKE) all -C $$x -f $(ROOT)/Makefile.in; done
 
-cxx: usr gui
+cxx: usr gui rime
 	$(MAKE) -C usr-cxx build
 	@set -e; for test in $(CXX_TESTS); do $(MAKE) all -C "$$test" -f "$(ROOT)/Makefile.cxx.in"; done
+
+rime: usr
+	$(MAKE) -C usr-cxx build-rime
 
 clean: clean-example clean-cxx clean-gui
 

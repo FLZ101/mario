@@ -18,7 +18,7 @@ SERIAL: <<TTY6
 } > /dev/tty6
 TTY6
 GUI-SEND-KEY: f6
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: /usr/bin/terminal >/tmp/mp-terminal.log 2>&1 & terminal_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 1; done
 SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/mp-imageviewer.log 2>&1 & viewer_pid=$!
@@ -41,15 +41,15 @@ SERIAL-CHECK: gui-mp: disconnected
 SERIAL: test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && test ! -e /tmp/mario-wm.ready.new && test ! -e /tmp/mario-wm.frame.new && printf 'gui-mp: %s\n' 'stale paths removed'
 SERIAL-CHECK: gui-mp: stale paths removed
 # No function-key transition is needed to recover the saved text frame.
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 TIMEOUT: 60
 SERIAL: mv /usr/bin/mario-wm.saved /usr/bin/mario-wm
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done; new_wm=$(pgrep mario-wm); new_shell=$(pgrep mario-desktop); test "$new_wm" != "$old_wm" && test "$new_shell" != "$old_shell" && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && printf 'gui-mp: %s\n' 'fresh dormant session'
 SERIAL-CHECK: gui-mp: fresh dormant session
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 32 1 1 31 41 51
@@ -69,7 +69,7 @@ SERIAL: kill -TERM "$new_wm"; while test -e /tmp/mario-wm.started || kill -0 "$n
 SERIAL-CHECK: gui-mp: clean shutdown
 SERIAL: test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && test ! -e /tmp/mario-wm.ready.new && test ! -e /tmp/mario-wm.frame.new && printf 'gui-mp: %s\n' 'clean paths removed'
 SERIAL-CHECK: gui-mp: clean paths removed
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
-GUI-CHECK-SCREEN: assets/fb-tty.ppm
+GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:
