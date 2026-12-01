@@ -13,7 +13,14 @@ Implementation completed through Phase 4 on November 30, 2026. A QEMU guest
 measurement reports a 26,614-byte reading map, 146,268 bytes of engine memory,
 and 10,000 µs initialization; all three are within the Phase 0 budgets. The
 standard ramdisk image (`rd/rdx`) was 7,348,224 bytes in that build. The startup
-time is a single test sample, not a performance guarantee.
+time is a single test sample, not a performance guarantee. Those numbers
+describe the original custom-engine MVP, not the proposed Rime backend.
+
+The MVP works end-to-end, but its hand-ranked phrase and character lists give
+poor everyday candidate ordering. The Phase 5 host quality gate now passes for
+pinned Rime sources; target portability and resource cost remain open. The
+next milestone is a Mario cross-build/runtime spike. Keep the existing WM
+candidate UI, text-commit protocol, and client delivery in place.
 
 ## Resolved Design Choices
 
@@ -28,11 +35,11 @@ time is a single test sample, not a performance guarantee.
 - Show a WM-owned, window-anchored candidate panel at the focused content
   area's upper-left corner, clamped to the screen. It shows the preedit,
   numbered candidates, and the current page; caret positioning remains deferred.
-- Keep phrase entries in-tree and reading data read-only. Bound Pinyin input to 64 bytes,
-  visible candidates to 9, committed text to 1024 UTF-8 bytes, dictionary data
-  to 128 KiB, and engine heap use to 256 KiB. Target engine initialization below
-  25 ms on the QEMU guest; record actual image and startup measurements during
-  implementation.
+- The original MVP bundles its phrase table and read-only reading data. Keep
+  the established limits of 64 input bytes, 9 visible candidates, and 1024
+  committed UTF-8 bytes. The old 128 KiB dictionary, 256 KiB heap, and 25 ms
+  startup budgets are MVP measurements, not assumed Rime limits; record Rime's
+  real data, memory, image-size, and latency costs before setting new caps.
 
 ## MVP Contract
 
@@ -96,12 +103,13 @@ time is a single test sample, not a performance guarantee.
    reset, candidate retrieval, paging, and commit. Keep parsing, dictionary
    lookup, and ranking independent of the WM, protocol, and UI so the engine
    can be unit-tested and replaced without changing those layers.
-2. **Engine selection:** First evaluate a reusable engine such as `libime` with
-   Mario's toolchain. Check transitive dependencies, data format, license of
-   both code and dictionary, static image-size impact, memory use, startup time,
-   and dictionary quality. If it does not fit, compare a small standalone
-   syllable parser plus licensed dictionary. Do not port a complete Linux input
-   method framework for the MVP.
+2. **Engine selection:** Evaluate Rime (`librime`) with its Simplified Pinyin
+   schema as the preferred quality upgrade. Integrate the engine and required
+   schema/data only; do not port Rime's desktop front end or another input
+   method framework. Pin every source revision and audit the license of the
+   engine, each dependency, schema, and dictionary independently. Treat the
+   original standalone C engine as a temporary fallback until Rime passes the
+   target-build and candidate-quality gates.
 3. **Input ownership:** Keep the initial composition session in `mario-wm`,
    where keys and focus are already managed. Link it to the isolated engine
    boundary; do not place Pinyin parsing or dictionary logic in the protocol
@@ -196,10 +204,130 @@ time is a single test sample, not a performance guarantee.
   applications; current shortcuts and Latin typing are unchanged; tests pass
   against the rebuilt image; licensing and configuration are documented.
 
+## Rime Backend Upgrade Plan
+
+This plan starts after the original end-to-end MVP. Do not change the IME wire
+protocol or candidate UI merely to accommodate the new backend. If Rime cannot
+meet the portability or quality gates, stop at the spike and compare another
+licensed engine rather than silently expanding the product scope.
+
+### Phase 5 Host Gate Result (2026-12-01)
+
+- The host probe builds against `librime` commit
+  `492eec0fb6201fa0cf07fe0efd817398392525aa` and the pinned Simplified Pinyin
+  schema/data listed in `tools/ime/README.md`.
+- A clean-user-data run of the 159-entry fixed benchmark scored the existing
+  engine at 20.8% top-1 and 22.0% top-5. Rime scored 96.9% top-1 and 99.4%
+  top-5, a 76.1 percentage-point top-1 improvement. The host gate passes; this
+  curated corpus is an engineering benchmark, not a population-wide language
+  study.
+- The API probe verifies full Pinyin input, `xi'an` syllable separation,
+  candidate paging and highlighting, reset, backspace, selection, and UTF-8
+  commit retrieval. Each quality run uses a temporary Rime user directory.
+- **Next:** Phase 6 must still prove that Rime and its required dependencies can
+  be cross-built and run on Mario within measured image, memory, and latency
+  budgets. Do not replace the target engine before that gate passes.
+
+### Phase 5: Feasibility and Quality Gate
+
+- Pin reviewed revisions of `librime`, the Simplified Pinyin schema, dictionary
+  data, and all required dependencies. Record each upstream source and license
+  in an attribution manifest; do not copy proprietary engine binaries or
+  dictionaries.
+- Build a minimal host probe that accepts the same input operations as the
+  Mario engine and prints ordered UTF-8 candidates. Confirm that the selected
+  schema supports full Pinyin, apostrophe-separated syllables, candidate
+  enumeration/selection, reset, and commit retrieval through the engine API.
+- Create a fixed benchmark of at least 100 common Simplified Chinese words and
+  phrases, including ambiguous syllable boundaries, multi-character phrases,
+  and Mario UI/terminal vocabulary. Keep test cases free of personal data and
+  run with a clean user-data directory so learned history cannot hide ranking
+  regressions.
+- Record the current engine's top-1 and top-5 results, then measure Rime on the
+  same inputs. Proposed go/no-go target: improve top-1 accuracy by at least 20
+  percentage points and reach at least 90% top-5 coverage. Revisit these targets
+  only if the benchmark proves unrepresentative, and record the reason.
+- **Exit criteria:** pinned sources and licenses are clear; the probe builds on
+  the host; Rime meets the quality target; and its dependency/data footprint is
+  small enough to attempt a Mario target build.
+
+### Phase 6: Mario Toolchain and Runtime Spike
+
+- Cross-build the smallest viable `librime` configuration and only its required
+  dependencies with Mario's static musl toolchain. Identify and remove optional
+  features that are not needed for offline Simplified Pinyin; do not introduce
+  host shared-library or runtime-download dependencies.
+- Test engine initialization, UTF-8 candidate conversion, backspace/reset,
+  candidate paging/selection, and shutdown in a target executable. Verify the
+  binary runs under Mario's actual ABI rather than inferring compatibility from
+  a successful host build.
+- Measure clean initialization time, per-keystroke latency, peak resident
+  memory, generated data size, and final image growth on the target. Set explicit
+  budgets from these measurements before proceeding.
+- **Exit criteria:** the probe runs on the target, all required libraries are
+  statically linked or included deliberately, and measured resource costs fit
+  the agreed budgets.
+
+### Phase 7: Backend Adapter and Data Packaging
+
+- Implement the Rime adapter behind the existing `gui_pinyin_engine_*` API so
+  the WM and tests do not depend on Rime types. Preserve input limits, paging,
+  selection, reset, and UTF-8 candidate ownership/lifetime semantics.
+- Keep one isolated Rime session per active composition. Use a clean,
+  deterministic configuration for tests; put any writable user data under the
+  user's configuration directory, never in the root ramdisk or shared test
+  paths. Leave synchronization and online updates out of scope.
+- Bundle only the selected schema, dictionaries, and runtime resources in the
+  image. Add explicit entries to the image packaging manifest and install all
+  required license/notice files. Missing or corrupt data must fail closed to
+  Latin typing with a diagnostic that never includes typed text.
+- Retain the old engine behind the adapter temporarily to make fallback and
+  regression comparisons possible. Remove its phrase table and character data
+  only after Rime passes all gates and the image no longer needs them.
+- **Exit criteria:** the existing host engine tests run against the adapter;
+  package contents are deterministic and offline; licensing is documented; and
+  failure to load Rime never breaks ordinary keyboard input.
+
+### Phase 8: WM, GUI, and Terminal Integration
+
+- Keep the existing WM-owned composition state, activation shortcut,
+  focus-change cancellation, candidate overlay, text-commit protocol, FLTK
+  delivery, and terminal PTY delivery unchanged unless a concrete incompatibility
+  is found.
+- Map Rime candidate updates into the current nine-item page. Ensure Space,
+  number keys, arrows, page navigation, Enter, Escape, punctuation, and
+  incomplete-input behavior remain consistent with the established contract.
+- Test that composition is cleared on focus loss, client exit, reset, and mode
+  changes; candidate-window repositioning and blink/redraw behavior must not
+  depend on the terminal cursor or cause stale overlays.
+- **Exit criteria:** existing IME GUI tests pass with Rime; screenshots show
+  correctly ranked candidates; GUI widgets and terminal clients receive exact
+  committed UTF-8 bytes; and ordinary Latin input and shortcuts are unchanged.
+
+### Phase 9: Release Validation and Retiring the MVP Engine
+
+- Rebuild the relevant Mario image before QEMU testing. Run focused engine and
+  IME tests first, then GUI, terminal, Vim, and tmux input regressions.
+- Run the repository code-check scanner for any `app/` or `tests/` changes and
+  rebuild affected targets. Keep writable test state under unique `/tmp`
+  directories and use screenshots together with exact committed-text checks.
+- Compare the fixed candidate benchmark and resource measurements against the
+  Phase 5/6 baselines. Document any remaining ranking limitations and all
+  bundled licenses/notices.
+- Remove the custom engine only after the Rime implementation passes quality,
+  target-runtime, packaging, and regression gates. Do not delete the original
+  engine/data earlier in the migration.
+- **Exit criteria:** Rime is the default backend, the final image is fully
+  offline and reproducible, candidate quality meets the agreed benchmark, all
+  licensing notices are present, and existing IME behavior/regressions pass.
+
 ## Test Matrix
 
 - **Engine:** valid/invalid and incomplete syllables, apostrophe boundaries,
   backspace, deterministic ranking, paging, reset, cancel, and UTF-8 output.
+- **Ranking:** run the fixed 100+ phrase corpus with clean Rime user data; verify
+  top-1 improvement and top-5 coverage against the recorded custom-engine
+  baseline. Pin engine/schema/data revisions so candidate order is reproducible.
 - **Protocol:** capability negotiation, unsupported-client pass-through, exact
   length, valid UTF-8, malformed UTF-8, control/NUL rejection, size limit, and
   atomic rejection with no partial text.
@@ -217,8 +345,12 @@ time is a single test sample, not a performance guarantee.
 
 ## Risks and Deferred Work
 
-- **Dictionary size and licensing:** settle this in Phase 0 before bundling data;
-  do not ship a dictionary whose redistribution terms are unclear.
+- **Rime dependency and data footprint:** cross-build and measure before
+  committing to the backend; reduce to required offline components, or stop if
+  the target resource budget is exceeded.
+- **Licensing:** audit the engine, each linked dependency, schema, and dictionary
+  separately; ship all required attribution and license notices and do not use
+  scraped proprietary dictionaries.
 - **WM complexity:** isolate engine code and keep the first UI small. Reassess
   ownership if composition logic begins to complicate focus or event routing.
 - **Terminal input semantics:** write commits through a dedicated bounded queue
