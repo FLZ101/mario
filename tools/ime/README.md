@@ -1,8 +1,9 @@
 # Pinyin Engine Evaluation
 
-This directory contains a repeatable, host-only ranking benchmark. It never
-reads or writes personal Rime data. `benchmark.py` gives each Rime run a fresh
-temporary user directory, with only the schema selection needed for the test.
+This directory contains a repeatable host ranking benchmark and the Mario
+cross-build/runtime probe. They never read or write personal Rime data.
+`benchmark.py` gives each Rime run a fresh temporary user directory, with only
+the schema selection needed for the test.
 
 ## Pinned Evaluation Inputs
 
@@ -71,3 +72,62 @@ On 2026-12-01, this 159-entry curated suite scored the original engine at 20.8%
 top-1 and 22.0% top-5. Pinned Rime scored 96.9% top-1 and 99.4% top-5, a 76.1
 percentage-point top-1 improvement. This passes the Phase 5 quality threshold;
 it is a fixed engineering benchmark, not a population-wide language study.
+
+## Mario Target Spike
+
+The target spike cross-builds the pinned Rime source and its static
+dependencies for Mario's i386 musl ABI. Build the project's C++ runtime first
+with `make app`, then provide source directories laid out as
+`$RIME_SOURCE_ROOT/librime` and `$RIME_SOURCE_ROOT/src/{yaml-cpp-0.8.0,leveldb-1.23,marisa-trie-0.2.6,OpenCC-ver.1.1.7}`. `BOOST_INCLUDE_DIR` must point to Boost 1.83 headers.
+
+```sh
+RIME_SOURCE_ROOT=/path/to/pinned-sources \
+BOOST_INCLUDE_DIR=/path/to/boost_1_83_0 \
+RIME_BUILD_ROOT=/tmp/mario-rime-target \
+JOBS=2 bash tools/ime/build-rime-target.sh
+```
+
+The script rejects a non-pinned `librime` revision and produces a stripped,
+statically linked `rime-probe`. It disables logging, timestamp data, shared
+libraries, optional plugins, tests, and OpenCC's Darts dictionary backend. It
+keeps Rime's normal modules and threading enabled. LevelDB is built without
+Snappy, CRC32C, or tcmalloc. No host shared library is linked into the target.
+
+The target package used for the runtime test contains only these prebuilt files:
+
+- `default.yaml`
+- `build/pinyin_simp.schema.yaml`
+- `build/pinyin_simp.prism.bin`
+- `build/pinyin_simp.table.bin`
+
+Together they occupy 1,548,122 bytes. The target probe is 4,321,756 bytes after
+stripping, for 5,869,878 bytes (5.60 MiB) total image growth before license
+notices. The input schema's reverse-stroke lookup is not part of this package.
+The table and compiled schema are derived from the pinned Pinyin Simplified
+schema/dictionary; the packaged runtime does not need the raw dictionary or
+the stroke dictionary.
+
+Run the probe inside Mario with prebuilt shared data and a unique writable user
+directory:
+
+```sh
+RIME_PROBE_SKIP_MAINTENANCE=1 \
+RIME_SHARED_DIR=/usr/share/rime-data \
+RIME_USER_DIR=/tmp/rime-probe-user \
+/usr/bin/rime-probe --selftest
+```
+
+Do not run Rime deployment/maintenance in the target process: the target image
+uses read-only prebuilt schema and dictionary data. The target self-test
+checks `nihao` → `你好`, `xi'an` → `西安`, paging, backspace, selection, reset,
+and the exact UTF-8 commit. It also reports initialization time, sampled
+per-key latency, and the maximum sampled `VmRSS` in `/proc/self/status`.
+
+Three fresh Mario QEMU runs of the recorded target build passed. Startup (API
+setup through schema selection) measured 490–570 ms; initialization measured
+30–40 ms; mean key processing was 4.2–5.0 ms with a 40–50 ms observed maximum;
+sampled resident memory was 3,148 KiB in all three runs. These are QEMU samples,
+not performance guarantees.
+The Phase 6 guardrails are at most 8 MiB combined code/data growth, at most
+8 MiB sampled RSS, at most 1 second startup, and at most 100 ms observed
+per-key latency. Recheck them after application integration.

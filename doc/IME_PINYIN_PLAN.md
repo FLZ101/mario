@@ -9,18 +9,16 @@ runtime footprint. The MVP uses an in-tree, project-maintained phrase table,
 a compact MIT-licensed per-character reading map, and a standalone C engine; it
 adds no external engine dependency or third-party phrase corpus.
 
-Implementation completed through Phase 4 on November 30, 2026. A QEMU guest
-measurement reports a 26,614-byte reading map, 146,268 bytes of engine memory,
-and 10,000 µs initialization; all three are within the Phase 0 budgets. The
-standard ramdisk image (`rd/rdx`) was 7,348,224 bytes in that build. The startup
-time is a single test sample, not a performance guarantee. Those numbers
-describe the original custom-engine MVP, not the proposed Rime backend.
+The original custom-engine MVP completed through Phase 4 on November 30, 2026.
+Its QEMU measurement reported a 26,614-byte reading map, 146,268 bytes of
+engine memory, and 10,000 µs initialization. Those single-sample figures
+describe the MVP, not Rime.
 
 The MVP works end-to-end, but its hand-ranked phrase and character lists give
-poor everyday candidate ordering. The Phase 5 host quality gate now passes for
-pinned Rime sources; target portability and resource cost remain open. The
-next milestone is a Mario cross-build/runtime spike. Keep the existing WM
-candidate UI, text-commit protocol, and client delivery in place.
+poor everyday candidate ordering. The Phase 5 host quality gate and Phase 6
+Mario target runtime gate pass for pinned Rime sources. Phases 7–9 remain:
+adapter, data packaging, integration, and release validation. Keep the existing
+WM candidate UI, text-commit protocol, and client delivery in place.
 
 ## Resolved Design Choices
 
@@ -224,9 +222,8 @@ licensed engine rather than silently expanding the product scope.
 - The API probe verifies full Pinyin input, `xi'an` syllable separation,
   candidate paging and highlighting, reset, backspace, selection, and UTF-8
   commit retrieval. Each quality run uses a temporary Rime user directory.
-- **Next:** Phase 6 must still prove that Rime and its required dependencies can
-  be cross-built and run on Mario within measured image, memory, and latency
-  budgets. Do not replace the target engine before that gate passes.
+- **Next:** Phase 6 passed on Mario. Do not replace the existing engine until
+  the adapter, packaged data, and integration pass their later gates.
 
 ### Phase 5: Feasibility and Quality Gate
 
@@ -267,6 +264,32 @@ licensed engine rather than silently expanding the product scope.
 - **Exit criteria:** the probe runs on the target, all required libraries are
   statically linked or included deliberately, and measured resource costs fit
   the agreed budgets.
+
+### Phase 6 Target Gate Result (2026-12-01)
+
+- `tools/ime/build-rime-target.sh` builds pinned `librime` and static
+  dependencies with Mario's i386 musl toolchain. The target ELF is statically
+  linked; optional logging, timestamps, external plugins, test targets, and
+  shared libraries are disabled. Rime's normal modules and threading remain
+  enabled; LevelDB's Snappy, CRC32C, and tcmalloc integrations are disabled.
+- The target uses prebuilt, read-only Rime data. Calling Rime deployment
+  maintenance in Mario is not supported by this spike; the runtime probe skips
+  it and loads the compiled schema and table directly. The packaged schema
+  omits the stroke dictionary and reverse-lookup data, which are not needed for
+  Pinyin composition.
+- The minimal data set is 1,548,122 bytes. The stripped static probe is
+  4,321,756 bytes, for 5,869,878 bytes (5.60 MiB) total code/data growth before
+  notices. Three fresh QEMU runs of this exact build passed the target API
+  self-test.
+- Across those runs, API setup through schema selection took 490–570 ms,
+  initialization took 30–40 ms, average key processing took 4.2–5.0 ms, the
+  observed maximum key latency was 40–50 ms, and the maximum sampled resident
+  memory was 3,148 KiB. Timing is tick-resolution QEMU data, not a guarantee.
+- Phase 6 guardrails for the integrated backend are at most 8 MiB code/data
+  growth, at most 8 MiB sampled RSS, at most 1 second startup, and at most
+  100 ms observed per-key latency. Re-measure after integration.
+- **Exit criteria:** passed for the target probe and minimal prebuilt data.
+  Product integration remains gated on Phases 7–9.
 
 ### Phase 7: Backend Adapter and Data Packaging
 
