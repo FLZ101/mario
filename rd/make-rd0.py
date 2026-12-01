@@ -211,19 +211,27 @@ def write_rd0(staging: Path, image: str) -> None:
 
 
 def build_rd0() -> None:
+    rootfs = RD_DIR / "ramdisk0_rootfs"
+    shutil.rmtree(rootfs, ignore_errors=True)
+
+    copy_files.copy_rootfs_files(rootfs)
+    stage_ssh_host_key(rootfs)
+
     staging = RD_DIR / "ramdisk0"
     shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    for entry in rootfs.iterdir():
+        if entry.name == "usr":
+            (staging / "usr").mkdir(parents=True, exist_ok=True)
+            continue
+        if entry.is_symlink():
+            os.symlink(os.readlink(entry), staging / entry.name)
+        elif entry.is_dir():
+            shutil.copytree(entry, staging / entry.name, symlinks=True)
+        else:
+            shutil.copy2(entry, staging / entry.name, follow_symlinks=False)
+    os.chmod(staging / "tmp", 0o1777)
 
-    copy_files.copy_rootfs_files(staging)
-    stage_ssh_host_key(staging)
-
-    usr = RD_DIR / "ramdisk0_usr"
-    shutil.rmtree(usr, ignore_errors=True)
-    os.rename(staging / "usr", usr)
-
-    # init mounts the separately built ramdisk0_usr image at /usr, so the
-    # root ramdisk still needs an empty mountpoint for that directory.
-    (staging / "usr").mkdir(parents=True, exist_ok=True)
     write_rd0(staging, "rd0")
 
 
@@ -452,28 +460,39 @@ def build_gtk_rd0() -> None:
     with tempfile.TemporaryDirectory(prefix="ramdisk0-gtk-", dir=RD_DIR) as directory:
         work = Path(directory)
         staging = work / "root"
-        shutil.copytree(RD_DIR / "ramdisk0", staging, symlinks=True)
-        shutil.copytree(
-            RD_DIR / "ramdisk0_usr", staging / "usr", dirs_exist_ok=True, symlinks=True
-        )
+        shutil.copytree(RD_DIR / "ramdisk0_rootfs", staging, symlinks=True)
         if overlay.exists():
             for entry in overlay.iterdir():
                 copy_overlay(entry, staging / entry.name)
         stage_gtk_authorized_keys(staging)
+        os.chmod(staging / "tmp", 0o1777)
 
         usr = staging / "usr"
         if usr.is_symlink() or not usr.is_dir():
             raise ValueError("GTK overlay /usr must be a directory")
-        staged_usr = usr.rename(work / "usr")
-        usr.mkdir()
-        image = work / "rd0-gtk"
-        write_rd0(staging, str(image))
 
-        gtk_usr = RD_DIR / "ramdisk0_usr-gtk"
-        if gtk_usr.exists():
-            shutil.rmtree(gtk_usr)
-        staged_usr.rename(gtk_usr)
-        os.utime(gtk_usr, None)
+        initrd_staging = work / "initrd"
+        initrd_staging.mkdir(parents=True, exist_ok=True)
+        for entry in staging.iterdir():
+            if entry.name == "usr":
+                (initrd_staging / "usr").mkdir(parents=True, exist_ok=True)
+                continue
+            if entry.is_symlink():
+                os.symlink(os.readlink(entry), initrd_staging / entry.name)
+            elif entry.is_dir():
+                shutil.copytree(entry, initrd_staging / entry.name, symlinks=True)
+            else:
+                shutil.copy2(entry, initrd_staging / entry.name, follow_symlinks=False)
+        os.chmod(initrd_staging / "tmp", 0o1777)
+
+        image = work / "rd0-gtk"
+        write_rd0(initrd_staging, str(image))
+
+        gtk_rootfs = RD_DIR / "ramdisk0_rootfs-gtk"
+        if gtk_rootfs.exists():
+            shutil.rmtree(gtk_rootfs)
+        staging.rename(gtk_rootfs)
+        os.utime(gtk_rootfs, None)
         image.replace(RD_DIR / image.name)
 
 

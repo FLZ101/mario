@@ -4,11 +4,11 @@ from pathlib import Path
 import mkdisk
 
 gtk = os.environ.get("MARIO_HD3_GTK") == "1"
-usr = Path("../rd/ramdisk0_usr-gtk" if gtk else "../rd/ramdisk0_usr")
+rootfs = Path("../rd/ramdisk0_rootfs-gtk" if gtk else "../rd/ramdisk0_rootfs")
 
 disk = mkdisk.Disk(
     name="hd3-gtk" if gtk else "hd3",
-    size_mib=320 + 512,
+    size_mib=320 + 640,
     label="gpt",
     partitions=[
         mkdisk.Partition(
@@ -41,10 +41,11 @@ disk = mkdisk.Disk(
         ),
         mkdisk.Partition(
             5,
-            512,
+            640,
             "ext2",
             type_id=mkdisk.GPT_TYPE_GUIDS["linux-filesystem"],
-            content=((usr, "/"),),
+            content=((rootfs, "/"),),
+            device_list=Path("../rd/device_list"),
         ),
     ],
 )

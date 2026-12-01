@@ -20,9 +20,11 @@ scanning remains safe to run on ordinary hosts.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -82,6 +84,7 @@ class Partition:
     type_id: Optional[str] = None
     bootable: bool = False
     content: tuple = field(default_factory=tuple)
+    device_list: Optional[Path] = None
 
 
 def extended() -> Partition:
@@ -237,6 +240,99 @@ def _copy_file(fstype: str, source: Path, dest: Path) -> None:
         _quiet(["cp", "-a", str(source), str(dest)])
 
 
+def parse_device_list(device_list: Path) -> list[tuple[str, str, int, int]]:
+    """Parse ``rd/device_list`` lines of ``NAME TYPE MAJOR MINOR``."""
+    entries: list[tuple[str, str, int, int]] = []
+    for line_no, raw_line in enumerate(
+        Path(device_list).read_text(encoding="utf-8").splitlines(), start=1
+    ):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 4:
+            raise ValueError(f"{device_list}:{line_no}: invalid syntax {raw_line!r}")
+        name, kind, major_s, minor_s = parts
+        if kind not in ("B", "C"):
+            raise ValueError(f"{device_list}:{line_no}: invalid device type {kind!r}")
+        major = int(major_s)
+        minor = int(minor_s)
+        if major < 0 or major > 255 or minor < 0 or minor > 255:
+            raise ValueError(
+                f"{device_list}:{line_no}: major/minor out of range ({major}, {minor})"
+            )
+        if name in (".", "..", "pts"):
+            raise ValueError(f"{device_list}:{line_no}: invalid device name {name!r}")
+        if "/" in name:
+            prefix, _, leaf = name.partition("/")
+            if prefix != "pts" or not leaf or "/" in leaf or leaf in (".", ".."):
+                raise ValueError(
+                    f"{device_list}:{line_no}: invalid device path {name!r}"
+                )
+        entries.append((name, kind, major, minor))
+    return entries
+
+
+def _populate_device_nodes(device_list: Path, mountpoint: Path) -> None:
+    """Create static ``/dev`` nodes and normalize rootfs modes on ``mountpoint``."""
+    entries = parse_device_list(device_list)
+    helper = (
+        "import json, os, stat, sys\n"
+        "mount = sys.argv[1]\n"
+        "entries = json.loads(sys.argv[2])\n"
+        "old_umask = os.umask(0)\n"
+        "try:\n"
+        "    dev_dir = os.path.join(mount, 'dev')\n"
+        "    os.makedirs(dev_dir, mode=0o755, exist_ok=True)\n"
+        "    os.chmod(dev_dir, 0o755)\n"
+        "    if any(name.startswith('pts/') for name, *_ in entries):\n"
+        "        pts_dir = os.path.join(dev_dir, 'pts')\n"
+        "        os.makedirs(pts_dir, mode=0o755, exist_ok=True)\n"
+        "        os.chmod(pts_dir, 0o755)\n"
+        "    for name, kind, major, minor in entries:\n"
+        "        target = os.path.join(dev_dir, name)\n"
+        "        if os.path.lexists(target):\n"
+        "            os.unlink(target)\n"
+        "        mode = (stat.S_IFBLK if kind == 'B' else stat.S_IFCHR) | 0o666\n"
+        "        os.mknod(target, mode, (major << 8) | minor)\n"
+        "        os.chmod(target, 0o666)\n"
+        "    tmp_dir = os.path.join(mount, 'tmp')\n"
+        "    if os.path.isdir(tmp_dir):\n"
+        "        os.chmod(tmp_dir, 0o1777)\n"
+        "    for root, dirs, files in os.walk(mount, followlinks=False):\n"
+        "        os.lchown(root, 0, 0)\n"
+        "        for item in dirs:\n"
+        "            os.lchown(os.path.join(root, item), 0, 0)\n"
+        "        for item in files:\n"
+        "            os.lchown(os.path.join(root, item), 0, 0)\n"
+        "    root_ssh = os.path.join(mount, 'root', '.ssh')\n"
+        "    if os.path.isdir(root_ssh):\n"
+        "        os.chmod(root_ssh, 0o700)\n"
+        "        ak = os.path.join(root_ssh, 'authorized_keys')\n"
+        "        if os.path.isfile(ak):\n"
+        "            os.chmod(ak, 0o600)\n"
+        "    etc_ssh = os.path.join(mount, 'etc', 'ssh')\n"
+        "    if os.path.isdir(etc_ssh):\n"
+        "        os.chmod(etc_ssh, 0o755)\n"
+        "        hk = os.path.join(etc_ssh, 'ssh_host_ed25519_key')\n"
+        "        if os.path.isfile(hk):\n"
+        "            os.chmod(hk, 0o600)\n"
+        "finally:\n"
+        "    os.umask(old_umask)\n"
+    )
+    _quiet(
+        _root_cmd(
+            [
+                sys.executable,
+                "-c",
+                helper,
+                str(mountpoint),
+                json.dumps(entries),
+            ]
+        )
+    )
+
+
 def _populate_filesystem(fstype: str, content: tuple, mountpoint: Path) -> None:
     """Copy all content entries into a mounted filesystem."""
     for source, dest in content:
@@ -300,6 +396,8 @@ def expand_deps(disk: Disk):
                 files.update(p for p in source.rglob("*") if p.is_file())
             else:
                 files.add(source)
+        if partition.device_list is not None:
+            files.add(Path(partition.device_list))
     if disk.boot_mbr is not None:
         files.add(Path(disk.boot_mbr))
     return files
@@ -383,6 +481,8 @@ def build(disk: Disk) -> None:
                 )
             try:
                 _populate_filesystem(partition.fstype, partition.content, mountpoint)
+                if partition.device_list is not None:
+                    _populate_device_nodes(Path(partition.device_list), mountpoint)
             finally:
                 _unmount(mountpoint)
                 mounted.remove(mountpoint)

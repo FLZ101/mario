@@ -45,7 +45,7 @@ HD3_DEPS := $(shell MARIO_HD3_GTK=0 $(PYTHON) make-hd3.py --deps)
 hd3.img: make-hd3.py mkdisk.py $(HD3_DEPS)
 	MARIO_HD3_GTK=0 $(PYTHON) make-hd3.py
 
-hd3-gtk.img: make-hd3.py mkdisk.py $(filter-out ../rd/ramdisk0_usr%,$(HD3_DEPS)) ../rd/ramdisk0_usr-gtk
+hd3-gtk.img: make-hd3.py mkdisk.py $(filter-out ../rd/ramdisk0_rootfs%,$(HD3_DEPS)) ../rd/ramdisk0_rootfs-gtk
 	MARIO_HD3_GTK=1 $(PYTHON) make-hd3.py
 
 clean:

@@ -37,17 +37,43 @@ class DiskImageTests(unittest.TestCase):
     def test_gtk_usr_disk_uses_its_own_staging_tree(self):
         script = Path(mkdisk.__file__).with_name("make-hd3.py")
         for variant, name, staging in (
-            ("0", "hd3", "ramdisk0_usr"),
-            ("1", "hd3-gtk", "ramdisk0_usr-gtk"),
+            ("0", "hd3", "ramdisk0_rootfs"),
+            ("1", "hd3-gtk", "ramdisk0_rootfs-gtk"),
         ):
             with self.subTest(variant=variant), patch.dict(
                 os.environ, {"MARIO_HD3_GTK": variant}
             ):
                 disk = runpy.run_path(str(script))["disk"]
                 self.assertEqual(disk.name, name)
-                usr = disk.partitions[-1]
-                self.assertEqual(usr.number, 5)
-                self.assertEqual(usr.content, ((Path("../rd") / staging, "/"),))
+                rootfs = disk.partitions[-1]
+                self.assertEqual(rootfs.number, 5)
+                self.assertEqual(rootfs.content, ((Path("../rd") / staging, "/"),))
+                self.assertEqual(rootfs.device_list, Path("../rd/device_list"))
+                self.assertIn(Path("../rd/device_list"), mkdisk.expand_deps(disk))
+
+    def test_parse_device_list_validates_and_parses_mario_devices(self):
+        entries = mkdisk.parse_device_list(ROOT / "rd/device_list")
+        self.assertIn(("console", "C", 2, 129), entries)
+        self.assertIn(("hdc5", "B", 3, 39), entries)
+        self.assertIn(("pts/0", "C", 4, 0), entries)
+        with tempfile.TemporaryDirectory() as directory:
+            bad = Path(directory) / "bad_devices"
+            bad.write_text("sub/extra C 1 0\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                mkdisk.parse_device_list(bad)
+
+    def test_populate_device_nodes_batches_single_root_invocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            dev_list = root / "device_list"
+            dev_list.write_text(
+                "null C 1 1\nhdc5 B 3 39\npts/0 C 4 0\n", encoding="utf-8"
+            )
+            mountpoint = root / "mnt"
+            mountpoint.mkdir()
+            with patch.object(mkdisk, "_quiet") as quiet_cmd:
+                mkdisk._populate_device_nodes(dev_list, mountpoint)
+            self.assertEqual(quiet_cmd.call_count, 1)
 
     def test_gtk_overlay_adds_and_replaces_files_without_following_symlinks(self):
         copy_overlay = runpy.run_path(str(ROOT / "rd/make-rd0.py"))["copy_overlay"]

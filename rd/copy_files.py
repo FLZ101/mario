@@ -281,6 +281,8 @@ def copy_rootfs_files(
     root = Path(dst_root_dir)
     for rel in (
         "mnt",
+        "newroot",
+        "oldroot",
         "proc",
         "sys",
         "tmp",
@@ -291,6 +293,9 @@ def copy_rootfs_files(
     os.chmod(root / "tmp", 0o1777)
 
     copied = copy_files(root, files, src_root_dir=ROOT)
+
+    if (root / "sbin" / "switch_root.exe").exists():
+        _force_symlink("switch_root.exe", root / "sbin" / "switch_root")
 
     _remove_path(root / "usr" / "bin" / "vimtutor")
     _remove_path(root / "usr" / "bin" / "ncursesw_g6-config")

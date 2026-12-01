@@ -8,7 +8,7 @@ all: rdx
 rdx: rd0 rd1 rd2
 	cat rd0 rd1 rd2 >rdx
 
-rdx-gtk: rd0-gtk rd1 rd2 ramdisk0_usr-gtk
+rdx-gtk: rd0-gtk rd1 rd2 ramdisk0_rootfs-gtk
 	cat rd0-gtk rd1 rd2 >$@
 
 CFLAGS := -Wall -ggdb -Werror
@@ -24,10 +24,10 @@ rd-explorer.exe: tools/rd-explorer.c tools/mariofs.h
 	@$(CC) --mario-verify
 	$(CC) -o $@ $(CFLAGS) $<
 
-rd0: $(TOOLS) device_list make-rd0.py copy_files.py $(shell $(PYTHON) make-rd0.py --deps)
+rd0 ramdisk0_rootfs &: $(TOOLS) device_list make-rd0.py copy_files.py $(shell $(PYTHON) make-rd0.py --deps)
 	$(PYTHON) make-rd0.py
 
-ifneq ($(filter rdx-gtk rd0-gtk ramdisk0_usr-gtk,$(MAKECMDGOALS)),)
+ifneq ($(filter rdx-gtk rd0-gtk ramdisk0_rootfs-gtk,$(MAKECMDGOALS)),)
 gtk_overlay_stamp := ramdisk0-gtk-deps/$(shell $(PYTHON) make-rd0.py --gtk-stamp)
 
 $(gtk_overlay_stamp):
@@ -36,7 +36,7 @@ $(gtk_overlay_stamp):
 	touch $@
 endif
 
-rd0-gtk ramdisk0_usr-gtk &: rd0 $(gtk_overlay_stamp)
+rd0-gtk ramdisk0_rootfs-gtk &: rd0 $(gtk_overlay_stamp)
 	$(PYTHON) make-rd0.py --gtk
 
 rd1_files := $(shell find _ramdisk1 -type f)
