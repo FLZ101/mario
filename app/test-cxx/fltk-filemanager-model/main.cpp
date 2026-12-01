@@ -136,6 +136,9 @@ int main(int argc, char **argv)
 		scan.start(large);
 		finish(scan);
 		check(scan.limited && scan.entries.size() == files::listing_limit, "exact 4096 entry limit");
+		for (std::size_t index = 0; index <= files::listing_limit; ++index)
+			check(unlink(files::join(large, std::to_string(index)).c_str()) == 0, "remove listing limit file");
+		check(rmdir(large.c_str()) == 0, "remove listing limit directory");
 	}
 	std::printf("filemanager model: %s passed\n", mode.c_str());
 }

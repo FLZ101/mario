@@ -1,0 +1,29 @@
+# Verify Linux-style initrd -> switch_root -> /dev/hdc5 boot state, clean
+# detachment of the initial ramdisk (/dev/rd0), and SYS_pivot_root validation.
+TIMEOUT: 60
+
+RUN: export PATH=/bin/toybox:/bin:/usr/bin
+
+RUN: cat /proc/cmdline
+CHECK: root=/dev/hdc5
+
+RUN: cat /proc/mounts
+CHECK: /dev/hdc5 / ext2 rw 0 0
+CHECK-NOT: /oldroot
+CHECK-NOT: /dev/rd0
+
+RUN: test -d /usr/bin && test -x /sbin/init.exe && test -x /sbin/initrd.exe && test -x /sbin/switch_root; echo rootfs-bins:$?
+CHECK: rootfs-bins:0
+
+# Because stage-2 init unmounted /oldroot after switch_root, /dev/rd0 must be
+# completely free to mount again as a standalone MarioFS volume.
+RUN: mkdir -p /tmp/switch-rd0 && mount -t mariofs /dev/rd0 /tmp/switch-rd0; echo rd0-mount:$?
+CHECK: rd0-mount:0
+RUN: test -x /tmp/switch-rd0/sbin/initrd.exe && test -x /tmp/switch-rd0/sbin/switch_root && test -x /tmp/switch-rd0/sbin/init.exe; echo rd0-contents:$?
+CHECK: rd0-contents:0
+RUN: umount /tmp/switch-rd0 && rmdir /tmp/switch-rd0; echo rd0-umount:$?
+CHECK: rd0-umount:0
+
+# Exercise SYS_pivot_root error paths and active root EBUSY protection.
+RUN: /usr/bin/test/pivot-root.exe /tmp/pivot-root-check
+CHECK: pivot_root: validation checks passed

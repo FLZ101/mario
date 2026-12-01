@@ -8,6 +8,7 @@ SMP ?= 1
 # grub4dos menu file installed as /menu.lst.  Prebuilt menus live in
 # qemu/grub4dos-0.4.6a.
 BOOT_MENU ?= menu.lst
+KERNEL_CMDLINE ?= root=/dev/hdc5
 BOOT_MENU_FILE := grub4dos-0.4.6a/$(BOOT_MENU)
 
 .PHONY: all clean image image-gtk run debug quick-run quick-debug \
@@ -152,6 +153,7 @@ QUICK_QEMU_FLAGS := \
 	-cpu max \
 	-kernel $(KERNEL_EXE) \
 	-initrd $(RDX) \
+	$(if $(KERNEL_CMDLINE),-append "$(KERNEL_CMDLINE)") \
 	-display $(QEMU_DISPLAY) \
 	-machine vmport=$(QEMU_VMPORT) \
 	$(NETWORK_FLAGS) \

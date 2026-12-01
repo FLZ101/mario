@@ -7,19 +7,22 @@ RUN: export PATH=/bin/toybox:/bin
 RUN: df; echo df-status:$?
 CHECK: df-status:0
 CHECK: Filesystem
-CHECK-REGEX: mariofs\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/
+CHECK-REGEX: /dev/hdc5\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/
 
-RUN: mkdir -p /mnt/ext2 /mnt/fat32
-RUN: mount -t ext2 /dev/hdc3 /mnt/ext2; echo ext2-mount-status:$?
+RUN: mkdir -p /tmp/df-mnt/mariofs /tmp/df-mnt/ext2 /tmp/df-mnt/fat32
+RUN: mount -t mariofs /dev/rd0 /tmp/df-mnt/mariofs; echo mariofs-mount-status:$?
+CHECK: mariofs-mount-status:0
+RUN: mount -t ext2 /dev/hdc3 /tmp/df-mnt/ext2; echo ext2-mount-status:$?
 CHECK: ext2-mount-status:0
-RUN: mount -t vfat /dev/hdc1 /mnt/fat32; echo fat32-mount-status:$?
+RUN: mount -t vfat /dev/hdc1 /tmp/df-mnt/fat32; echo fat32-mount-status:$?
 CHECK: fat32-mount-status:0
 
 # Check the complete non-root df rows, not just echoed mount command text.
 RUN: df; echo all-df-status:$?
 CHECK: all-df-status:0
-CHECK-REGEX: /dev/hdc3\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/mnt/ext2
-CHECK-REGEX: /dev/hdc1\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/mnt/fat32
+CHECK-REGEX: /dev/rd0\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/tmp/df-mnt/mariofs
+CHECK-REGEX: /dev/hdc3\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/tmp/df-mnt/ext2
+CHECK-REGEX: /dev/hdc1\s+[0-9]+\s+[0-9]+\s+[0-9]+\s+[0-9]+%\s+/tmp/df-mnt/fat32
 
-RUN: umount /mnt/ext2 /mnt/fat32; echo umount-status:$?
+RUN: umount /tmp/df-mnt/mariofs /tmp/df-mnt/ext2 /tmp/df-mnt/fat32 && rmdir /tmp/df-mnt/mariofs /tmp/df-mnt/ext2 /tmp/df-mnt/fat32 /tmp/df-mnt; echo umount-status:$?
 CHECK: umount-status:0

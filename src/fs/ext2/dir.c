@@ -1159,7 +1159,8 @@ static int ext2_drop_link(struct inode *inode, uint32_t ino)
 		return 0;
 	}
 
-	if (!S_ISLNK(inode->i_mode) || inode->i_nr_block) {
+	if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
+	    (S_ISLNK(inode->i_mode) && inode->i_nr_block)) {
 		down(&inode->i_sem);
 		error = ext2_truncate(inode, 0);
 		up(&inode->i_sem);
@@ -1520,7 +1521,8 @@ static int ext2_unlink(struct inode *dir, char *name, int len)
 	if (inode->i_nlink > 1) {
 		ext2_set_links(inode, inode->i_nlink - 1);
 	} else {
-		if (!S_ISLNK(inode->i_mode) || inode->i_nr_block) {
+		if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
+		    (S_ISLNK(inode->i_mode) && inode->i_nr_block)) {
 			down(&inode->i_sem);
 			error = ext2_truncate(inode, 0);
 			up(&inode->i_sem);

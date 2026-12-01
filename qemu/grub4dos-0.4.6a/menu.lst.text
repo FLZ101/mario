@@ -3,5 +3,5 @@ default 0
 
 title mario (grub4dos)
 find --set-root /kernel.exe
-kernel /kernel.exe
+kernel /kernel.exe root=/dev/hdc5
 module /rdx

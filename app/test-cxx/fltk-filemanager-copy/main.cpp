@@ -211,8 +211,10 @@ void worker_conflict(const files::CopyRequest &request)
 		"worker is reaped");
 }
 
-void matrix(const std::string &base, bool vfat)
+void matrix(const std::string &base, std::string_view mode)
 {
+	const bool vfat = mode == "vfat";
+	const bool mariofs = mode == "mariofs";
 	const auto source = base + "/fm-src", destination = base + "/fm-dst";
 	directory(source);
 	directory(destination);
@@ -276,9 +278,16 @@ void matrix(const std::string &base, bool vfat)
 	files::copy_items({source, source, {long_name}}, same_folder);
 	same_folder.expect(CopyState::copied);
 	exact(source + "/" + long_name, "name limit");
-	exact(source + (base == "/tmp" ? "/abcdefghijklmnop (copy 1).txt" :
+	exact(source + (mariofs ? "/abcdefghijklmnop (copy 1).txt" :
 		"/abcdefghijklmnopqrstuvwxy (copy 1).txt"), "name limit");
-	if (base != "/tmp") {
+	if (mariofs && base != "/tmp") {
+		directory("/tmp/fm-src");
+		Observer stage_cross;
+		files::copy_items({source, "/tmp/fm-src", {"abcdefghijklmnopqrstuvwxy.txt"}}, stage_cross);
+		stage_cross.expect(CopyState::copied);
+		exact("/tmp/fm-src/" + long_name, "name limit");
+	}
+	if (!mariofs) {
 		Observer cross_volume;
 		files::copy_items({"/tmp/fm-src", destination, {"abcdefghijklmnopqrstuvwxy.txt"}}, cross_volume);
 		cross_volume.expect(CopyState::copied);
@@ -301,9 +310,9 @@ void matrix(const std::string &base, bool vfat)
 	 * keeping /tmp/fm-src/abcdefghijklmnopqrstuvwxy.txt for cross_volume
 	 * checks on ext2 and vfat.
 	 */
-	if (base == "/tmp") {
+	if (mariofs) {
 		Observer cleanup;
-		files::copy_items({"/tmp", {}, {"fm-dst"}, files::CopyAction::remove}, cleanup);
+		files::copy_items({base, {}, {"fm-dst"}, files::CopyAction::remove}, cleanup);
 		cleanup.expect(CopyState::copied);
 		Observer trim;
 		files::copy_items({source, {},
@@ -354,6 +363,9 @@ void edge(const std::string &destination, std::string_view mode)
 		files::copy_items({"/tmp", destination, {"fm-mount"}}, traversal);
 		traversal.expect(CopyState::unsupported, EXDEV);
 		check(absent(destination + "/fm-mount"), "nested mount is not copied");
+		Observer cleanup_src;
+		files::copy_items({"/tmp", {}, {"fm-src"}, files::CopyAction::remove}, cleanup_src);
+		cleanup_src.expect(CopyState::copied);
 	} else {
 		check(mode == "mariofs-full" || mode == "ext2-full" || mode == "vfat-full", "known full fixture");
 		if (mode == "ext2-full") {
@@ -399,7 +411,7 @@ int main(int argc, char **argv)
 	const std::string_view mode = argv[2];
 	if (mode == "mariofs" || mode == "ext2" || mode == "vfat") {
 		probe(argv[1], mode == "vfat");
-		matrix(argv[1], mode == "vfat");
+		matrix(argv[1], mode);
 	} else
 		edge(argv[1], mode);
 	std::printf("filemanager copy: %s passed\n", argv[2]);

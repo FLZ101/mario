@@ -182,13 +182,12 @@ def main():
     logs = Path(tempfile.mkdtemp(prefix="mario-hda-"))
     wav = logs / "capture.wav"
     monitor = logs / "monitor.sock"
-    cmd = qemu_command(QEMU, args.smp)
-    cmd += ["-monitor", f"unix:{monitor},server=on,wait=off"]
     boot_option = {"probe": "probe", "pcm": "selftest", "late": "test-late"}.get(
         args.mode
     )
-    if boot_option:
-        cmd += ["-append", f"hda={boot_option}"]
+    cmdline = "root=/dev/hdc5" + (f" hda={boot_option}" if boot_option else "")
+    cmd = qemu_command(QEMU, args.smp, cmdline=cmdline)
+    cmd += ["-monitor", f"unix:{monitor},server=on,wait=off"]
     if args.mode != "no-controller":
         cmd += ["-device", "ich9-intel-hda,id=hda-root,msi=off"]
     if args.mode in ("probe", "pcm", "device", "late"):

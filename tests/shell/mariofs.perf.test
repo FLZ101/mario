@@ -10,7 +10,9 @@
 # repeatable workload and captures timing output.
 TIMEOUT: 60
 
-RUN: mkdir -p /tmp
+RUN: export PATH=/bin/toybox:/bin:/usr/bin
+RUN: mkdir -p /tmp/rd0-perf && mount -t mariofs /dev/rd0 /tmp/rd0-perf && cp /usr/python/lib/python3.13/pydoc_data/topics.py /tmp/rd0-perf/topics.py; echo setup-status:$?
+CHECK: setup-status:0
 
 RUN: time python <<'PYEOF'
 import os, sys
@@ -19,7 +21,7 @@ for name in sys.builtin_module_names:
         __import__(name)
     except Exception:
         pass
-path = '/usr/python/lib/python3.13/pydoc_data/topics.py'
+path = '/tmp/rd0-perf/topics.py'
 fd = os.open(path, os.O_RDONLY)
 size = os.lseek(fd, 0, os.SEEK_END)
 offsets = (
@@ -45,7 +47,7 @@ for name in sys.builtin_module_names:
         __import__(name)
     except Exception:
         pass
-path = '/usr/python/lib/python3.13/pydoc_data/topics.py'
+path = '/tmp/rd0-perf/topics.py'
 fd = os.open(path, os.O_RDONLY)
 size = os.lseek(fd, 0, os.SEEK_END)
 offsets = (
@@ -70,7 +72,7 @@ for name in sys.builtin_module_names:
         __import__(name)
     except Exception:
         pass
-path = '/usr/python/lib/python3.13/pydoc_data/topics.py'
+path = '/tmp/rd0-perf/topics.py'
 fd = os.open(path, os.O_RDONLY)
 size = os.lseek(fd, 0, os.SEEK_END)
 offsets = (
@@ -87,3 +89,6 @@ os.close(fd)
 print('mariofs-perf-run-3', size)
 PYEOF
 CHECK-REGEX: mariofs-perf-run-3\s+[0-9]+
+
+RUN: rm -f /tmp/rd0-perf/topics.py && umount /tmp/rd0-perf && rmdir /tmp/rd0-perf; echo umount-status:$?
+CHECK: umount-status:0

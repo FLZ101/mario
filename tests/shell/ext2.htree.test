@@ -1,4 +1,4 @@
-# The hdc5 ext2 partition mounted at /usr contains a hash-indexed Vim syntax
+# The hdc5 ext2 root partition contains a hash-indexed Vim syntax
 # directory.  Pick entries from each leaf block so lookup must walk the htree
 # index instead of accidentally scanning only the first directory block.
 RUN: export PATH=/bin/toybox:/bin

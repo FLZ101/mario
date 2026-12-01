@@ -1,8 +1,12 @@
-RUN: mkdir -p /tmp /mnt
+RUN: export PATH=/bin/toybox:/bin
+RUN: mkdir -p /tmp/rd0-rw /mnt && mount -t mariofs /dev/rd0 /tmp/rd0-rw; echo mariofs-mount-status:$?
+CHECK: mariofs-mount-status:0
 
-RUN: /usr/bin/test/pread_pwrite.exe /tmp/pread-pwrite; echo mariofs-status:$?
-CHECK: pread-pwrite: /tmp/pread-pwrite
+RUN: /usr/bin/test/pread_pwrite.exe /tmp/rd0-rw/pread-pwrite; echo mariofs-status:$?
+CHECK: pread-pwrite: /tmp/rd0-rw/pread-pwrite
 CHECK: mariofs-status:0
+RUN: umount /tmp/rd0-rw && rmdir /tmp/rd0-rw; echo mariofs-umount-status:$?
+CHECK: mariofs-umount-status:0
 
 RUN: mount -t ext2 /dev/hdc3 /mnt; echo ext2-mount-status:$?
 CHECK: ext2-mount-status:0

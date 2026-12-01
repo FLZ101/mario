@@ -275,6 +275,8 @@ class TmuxSerialSession:
             str(KERNEL),
             "-initrd",
             str(INITRD),
+            "-append",
+            "root=/dev/hdc5",
             "-display",
             "none",
             "-serial",

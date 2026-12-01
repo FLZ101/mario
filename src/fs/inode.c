@@ -292,3 +292,19 @@ int fs_may_umount(struct super_block *sb, struct inode *mount_root)
 	}
 	return 1;
 }
+
+void invalidate_inodes(struct super_block *sb)
+{
+	struct list_head *pos, *next;
+
+	ACQUIRE_LOCK(&inode_lock);
+	for (pos = lru.next; pos != &lru; pos = next) {
+		struct inode *tmp = list_entry(pos, struct inode, i_list);
+
+		next = pos->next;
+		if (tmp->i_sb != sb || tmp->i_count)
+			continue;
+		clear_inode(tmp);
+	}
+	RELEASE_LOCK(&inode_lock);
+}

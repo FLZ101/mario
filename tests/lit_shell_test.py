@@ -302,7 +302,9 @@ def require_files(require_kernel):
         sys.exit(2)
 
 
-def qemu_command(qemu, smp, *, cpu="qemu32,+rdrand"):
+def qemu_command(
+    qemu, smp, *, cpu="qemu32,+rdrand", cmdline: str | None = "root=/dev/hdc5"
+):
     cmd = [
         qemu,
         "-cpu",
@@ -315,6 +317,7 @@ def qemu_command(qemu, smp, *, cpu="qemu32,+rdrand"):
         KERNEL,
         "-initrd",
         INITRD,
+        *(["-append", cmdline] if cmdline else []),
         "-display",
         "none",
         "-serial",

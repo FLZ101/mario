@@ -1,11 +1,20 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <assert.h>
+#include <limits.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <stdio.h>
+
+static const char *mm_base_dir = "/root";
+
+static void mm_path(char *buf, size_t size, const char *suffix)
+{
+	int n = snprintf(buf, size, "%s/%s", mm_base_dir, suffix);
+	assert(n > 0 && (size_t)n < size);
+}
 
 // musl libc's sbrk always return -1, except for `sbrk(0)`.
 //
@@ -42,12 +51,13 @@ static void write_file(const char *path, const void *buf, size_t len)
 
 static void test_mmap_private(void)
 {
-	const char *path = "/root/mm.private";
+	char path[PATH_MAX];
 	char readbuf[4096];
 	char *map;
 	int fd;
 
 	puts("------ test_mmap_private");
+	mm_path(path, sizeof(path), "mm.private");
 
 	write_file(path, "0123456789", 10);
 	fd = open(path, O_RDWR);
@@ -69,17 +79,19 @@ static void test_mmap_private(void)
 	assert(read(fd, readbuf, sizeof(readbuf)) == 10);
 	assert(memcmp(readbuf, "0123456789", 10) == 0);
 	close(fd);
+	unlink(path);
 	printf("private-ok\n");
 }
 
 static void test_mmap_shared(void)
 {
-	const char *path = "/root/mm.shared";
+	char path[PATH_MAX];
 	char readbuf[4096];
 	char *map;
 	int fd;
 
 	puts("------ test_mmap_shared");
+	mm_path(path, sizeof(path), "mm.shared");
 
 	write_file(path, "0123456789", 10);
 	fd = open(path, O_RDWR);
@@ -100,17 +112,19 @@ static void test_mmap_shared(void)
 	assert(read(fd, readbuf, sizeof(readbuf)) == sizeof(readbuf));
 	assert(memcmp(readbuf, "SH23456789", 10) == 0);
 	close(fd);
+	unlink(path);
 	printf("shared-ok\n");
 }
 
 static void test_mmap_past_eof(void)
 {
-	const char *path = "/root/mm.pasteof";
+	char path[PATH_MAX];
 	struct stat st;
 	char *map;
 	int fd;
 
 	puts("------ test_mmap_past_eof");
+	mm_path(path, sizeof(path), "mm.pasteof");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -140,17 +154,19 @@ static void test_mmap_past_eof(void)
 		assert(byte == 'E');
 	}
 	close(fd);
+	unlink(path);
 	printf("past-eof-ok\n");
 }
 
 static void test_mmap_partial_unmap(void)
 {
-	const char *path = "/root/mm.partial";
+	char path[PATH_MAX];
 	struct stat st;
 	char *map;
 	int fd;
 
 	puts("------ test_mmap_partial_unmap");
+	mm_path(path, sizeof(path), "mm.partial");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -183,17 +199,19 @@ static void test_mmap_partial_unmap(void)
 		assert(bytes[4096] == 'B');
 	}
 	close(fd);
+	unlink(path);
 	printf("partial-unmap-ok\n");
 }
 
 static void test_mmap_truncate(void)
 {
-	const char *path = "/root/mm.truncate";
+	char path[PATH_MAX];
 	struct stat st;
 	char *map;
 	int fd;
 
 	puts("------ test_mmap_truncate");
+	mm_path(path, sizeof(path), "mm.truncate");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -222,18 +240,20 @@ static void test_mmap_truncate(void)
 	assert(map[16] == 0 && map[4096] == 0 && map[8191] == 0);
 	assert(munmap(map, 8192) == 0);
 	close(fd);
+	unlink(path);
 	printf("truncate-ok\n");
 }
 
 static void test_mmap_fork_cow(void)
 {
-	const char *path = "/root/mm.fork";
+	char path[PATH_MAX];
 	char *map;
 	pid_t pid;
 	int status;
 	int fd;
 
 	puts("------ test_mmap_fork_cow");
+	mm_path(path, sizeof(path), "mm.fork");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -258,17 +278,19 @@ static void test_mmap_fork_cow(void)
 	assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 	assert(map[0] == 'P');
 	assert(munmap(map, 4096) == 0);
+	unlink(path);
 	printf("fork-cow-ok\n");
 }
 
 static void test_mmap_shared_coherence(void)
 {
-	const char *path = "/root/mm.coherent";
+	char path[PATH_MAX];
 	char *first;
 	char *second;
 	int fd;
 
 	puts("------ test_mmap_shared_coherence");
+	mm_path(path, sizeof(path), "mm.coherent");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -290,12 +312,13 @@ static void test_mmap_shared_coherence(void)
 	assert(msync(first, 4096, MS_SYNC) == 0);
 	assert(munmap(first, 4096) == 0);
 	assert(munmap(second, 4096) == 0);
+	unlink(path);
 	printf("shared-coherent-ok\n");
 }
 
 static void test_mmap_shared_fork(void)
 {
-	const char *path = "/root/mm.sharedfork";
+	char path[PATH_MAX];
 	char readbuf[4096];
 	char *map;
 	pid_t pid;
@@ -303,6 +326,7 @@ static void test_mmap_shared_fork(void)
 	int fd;
 
 	puts("------ test_mmap_shared_fork");
+	mm_path(path, sizeof(path), "mm.sharedfork");
 
 	fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
 	assert(fd >= 0);
@@ -337,11 +361,15 @@ static void test_mmap_shared_fork(void)
 	assert(map[0] == 'C');
 	assert(msync(map, 4096, MS_SYNC) == 0);
 	assert(munmap(map, 4096) == 0);
+	unlink(path);
 	printf("shared-fork-ok\n");
 }
 
 int main(int argc, char *argv[], char *envp[])
 {
+	(void)envp;
+	if (argc > 1 && argv[1][0])
+		mm_base_dir = argv[1];
 	test_sbrk();
 	test_linked_list();
 	test_mmap_private();

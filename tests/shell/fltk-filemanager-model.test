@@ -1,8 +1,10 @@
 TIMEOUT: 90
 
-RUN: export PATH=/bin/toybox:/bin
-RUN: /usr/bin/test/fltk-filemanager-model.exe /tmp/fm-model mariofs
+RUN: export PATH=/bin/toybox:/bin:/usr/bin
+RUN: mkdir -p /tmp/rd0-fm-model && mount -t mariofs /dev/rd0 /tmp/rd0-fm-model && /usr/bin/test/fltk-filemanager-model.exe /tmp/rd0-fm-model/fm-model mariofs
 CHECK: filemanager model: mariofs passed
+RUN: umount /tmp/rd0-fm-model && rmdir /tmp/rd0-fm-model; echo rd0-umount:$?
+CHECK: rd0-umount:0
 
 RUN: mount -t ext2 /dev/hdc3 /mnt && /usr/bin/test/fltk-filemanager-model.exe /mnt/fm-model ext2
 CHECK: filemanager model: ext2 passed

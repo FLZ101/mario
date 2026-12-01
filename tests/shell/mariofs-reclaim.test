@@ -1,2 +1,7 @@
-RUN: /usr/bin/test/mariofs-reclaim.exe
+RUN: export PATH=/bin/toybox:/bin
+RUN: mkdir -p /tmp/rd0-reclaim && mount -t mariofs /dev/rd0 /tmp/rd0-reclaim; echo mount-status:$?
+CHECK: mount-status:0
+RUN: /usr/bin/test/mariofs-reclaim.exe /tmp/rd0-reclaim/mariofs-reclaim
 CHECK: mariofs: truncate and replacement return every freed block
+RUN: umount /tmp/rd0-reclaim && rmdir /tmp/rd0-reclaim; echo umount-status:$?
+CHECK: umount-status:0

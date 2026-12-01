@@ -1,21 +1,27 @@
 # A newly appended entry must leave a zero marker after it.  Otherwise a reused
 # data block can make readdir() expose records left by a deleted directory.
-RUN: rm -rf /tmp/mariofs-dir-old /tmp/mariofs-dir-new
-RUN: mkdir /tmp/mariofs-dir-old; touch /tmp/mariofs-dir-old/stale; rm /tmp/mariofs-dir-old/stale; rmdir /tmp/mariofs-dir-old
-RUN: mkdir /tmp/mariofs-dir-new; touch /tmp/mariofs-dir-new/alpha
-RUN: python3 - <<'PY'
+RUN: export PATH=/bin/toybox:/bin:/usr/bin
+RUN: mkdir -p /tmp/rd0-dir && mount -t mariofs /dev/rd0 /tmp/rd0-dir; echo mount-status:$?
+CHECK: mount-status:0
+RUN: mkdir /tmp/rd0-dir/mariofs-dir-old; touch /tmp/rd0-dir/mariofs-dir-old/stale; rm /tmp/rd0-dir/mariofs-dir-old/stale; rmdir /tmp/rd0-dir/mariofs-dir-old
+RUN: mkdir /tmp/rd0-dir/mariofs-dir-new; touch /tmp/rd0-dir/mariofs-dir-new/alpha
+RUN: python - <<'PY'
 import os
 
-names = sorted(os.listdir('/tmp/mariofs-dir-new'))
+names = sorted(os.listdir('/tmp/rd0-dir/mariofs-dir-new'))
 assert names == ['alpha'], names
 PY
-RUN: touch /tmp/mariofs-dir-new/beta /tmp/mariofs-dir-new/gamma /tmp/mariofs-dir-new/delta /tmp/mariofs-dir-new/epsilon /tmp/mariofs-dir-new/zeta /tmp/mariofs-dir-new/eta
-RUN: python3 - <<'PY'
+RUN: touch /tmp/rd0-dir/mariofs-dir-new/beta /tmp/rd0-dir/mariofs-dir-new/gamma /tmp/rd0-dir/mariofs-dir-new/delta /tmp/rd0-dir/mariofs-dir-new/epsilon /tmp/rd0-dir/mariofs-dir-new/zeta /tmp/rd0-dir/mariofs-dir-new/eta
+RUN: python - <<'PY'
 import os
 
-names = sorted(os.listdir('/tmp/mariofs-dir-new'))
+names = sorted(os.listdir('/tmp/rd0-dir/mariofs-dir-new'))
 assert names == ['alpha', 'beta', 'delta', 'epsilon', 'eta', 'gamma', 'zeta'], names
+for name in names:
+    os.unlink('/tmp/rd0-dir/mariofs-dir-new/' + name)
+os.rmdir('/tmp/rd0-dir/mariofs-dir-new')
 print('mariofs-directory-terminator-ok')
 PY
 CHECK: mariofs-directory-terminator-ok
-RUN: rm -rf /tmp/mariofs-dir-new
+RUN: umount /tmp/rd0-dir && rmdir /tmp/rd0-dir; echo umount-status:$?
+CHECK: umount-status:0

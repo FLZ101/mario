@@ -1,10 +1,12 @@
-# MarioFS file-backed mmap tests.  These run on the ramdisk root and exercise
+# MarioFS file-backed mmap tests.  Mount /dev/rd0 and exercise
 # MAP_PRIVATE, MAP_SHARED, msync, munmap, write past EOF, partial munmap, and
 # truncate/page-cache invalidation.
 TIMEOUT: 60
 
-RUN: mkdir -p /tmp
-RUN: /usr/bin/test/mm.exe
+RUN: export PATH=/bin/toybox:/bin
+RUN: mkdir -p /tmp/rd0-mm && mount -t mariofs /dev/rd0 /tmp/rd0-mm; echo mount-status:$?
+CHECK: mount-status:0
+RUN: /usr/bin/test/mm.exe /tmp/rd0-mm
 CHECK: private-ok
 CHECK: shared-ok
 CHECK: past-eof-ok
@@ -13,3 +15,5 @@ CHECK: truncate-ok
 CHECK: fork-cow-ok
 CHECK: shared-coherent-ok
 CHECK: shared-fork-ok
+RUN: umount /tmp/rd0-mm && rmdir /tmp/rd0-mm; echo umount-status:$?
+CHECK: umount-status:0

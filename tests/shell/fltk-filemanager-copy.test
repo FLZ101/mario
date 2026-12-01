@@ -1,8 +1,10 @@
 TIMEOUT: 90
 
-RUN: export PATH=/bin/toybox:/bin
-RUN: /usr/bin/test/fltk-filemanager-copy.exe /tmp mariofs
+RUN: export PATH=/bin/toybox:/bin:/usr/bin
+RUN: mkdir -p /tmp/rd0-fm && mount -t mariofs /dev/rd0 /tmp/rd0-fm && /usr/bin/test/fltk-filemanager-copy.exe /tmp/rd0-fm mariofs
 CHECK: filemanager copy: mariofs passed
+RUN: rm -f /tmp/rd0-fm/fm-src/abcdefghijklmnopqrstuvwxy.txt && rmdir /tmp/rd0-fm/fm-src && umount /tmp/rd0-fm && rmdir /tmp/rd0-fm; echo rd0-umount:$?
+CHECK: rd0-umount:0
 RUN: mount -t mariofs /dev/rd2 /mnt && /usr/bin/test/fltk-filemanager-copy.exe /mnt mariofs-full
 CHECK: filemanager copy: mariofs-full passed
 RUN: umount /mnt && mount -t mariofs -o ro /dev/rd2 /mnt && /usr/bin/test/fltk-filemanager-copy.exe /mnt mariofs-ro
@@ -38,5 +40,5 @@ RUN: mkdir -p /tmp/fm-mount/volume /tmp/fm-mount-dst && mount -t ext2 /dev/hdc3 
 CHECK: filemanager copy: mount passed
 RUN: umount /tmp/fm-mount/volume; echo unmount:$?
 CHECK: unmount:0
-RUN: rmdir /tmp/fm-mount/volume /tmp/fm-mount /tmp/fm-mount-dst && rm -f /tmp/fm-src/abcdefghijklmnopqrstuvwxy.txt && rmdir /tmp/fm-src; echo cleanup:$?
+RUN: rmdir /tmp/fm-mount/volume /tmp/fm-mount /tmp/fm-mount-dst; echo cleanup:$?
 CHECK: cleanup:0

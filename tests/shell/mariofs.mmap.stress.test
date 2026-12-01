@@ -3,13 +3,15 @@
 # in the test shell.
 TIMEOUT: 60
 
-RUN: mkdir -p /tmp
+RUN: export PATH=/bin/toybox:/bin
+RUN: mkdir -p /tmp/rd0-mmstress && mount -t mariofs /dev/rd0 /tmp/rd0-mmstress; echo mount-status:$?
+CHECK: mount-status:0
 
 RUN: python <<'PYEOF'
 import os, mmap
 
 PAGE = 4096
-path = '/tmp/mmstress.bin'
+path = '/tmp/rd0-mmstress/mmstress.bin'
 
 def block(round_no, page_no, size=64):
     return bytes((round_no * 17 + page_no * 29 + i * 7) & 0xff
@@ -50,7 +52,7 @@ RUN: python <<'PYEOF'
 import os, mmap
 
 PAGE = 4096
-path = '/tmp/mmstress.bin'
+path = '/tmp/rd0-mmstress/mmstress.bin'
 
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
 os.ftruncate(fd, PAGE)
@@ -80,7 +82,7 @@ RUN: python <<'PYEOF'
 import os, mmap
 
 PAGE = 4096
-path = '/tmp/mmstress.bin'
+path = '/tmp/rd0-mmstress/mmstress.bin'
 
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
 os.ftruncate(fd, 8 * PAGE)
@@ -117,7 +119,7 @@ RUN: python <<'PYEOF'
 import os, mmap
 
 PAGE = 4096
-path = '/tmp/mmstress.bin'
+path = '/tmp/rd0-mmstress/mmstress.bin'
 new_size = 5 * PAGE + 11
 
 fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -153,7 +155,7 @@ RUN: python <<'PYEOF'
 import os, mmap
 
 PAGE = 4096
-path = '/tmp/mmstress.bin'
+path = '/tmp/rd0-mmstress/mmstress.bin'
 
 def block(round_no, page_no, size=64):
     return bytes((round_no * 17 + page_no * 29 + i * 7) & 0xff
@@ -196,3 +198,6 @@ for r in range(3):
 print('mariofs-mmap-stress-append-ok')
 PYEOF
 CHECK: mariofs-mmap-stress-append-ok
+
+RUN: rm -f /tmp/rd0-mmstress/mmstress.bin && umount /tmp/rd0-mmstress && rmdir /tmp/rd0-mmstress; echo umount-status:$?
+CHECK: umount-status:0

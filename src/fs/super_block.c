@@ -125,6 +125,7 @@ void mount_root(void)
 			}
 			current->fs->pwd = i;
 			current->fs->root = i;
+			break;
 		}
 	}
 	up(&sb_sem);
@@ -135,6 +136,7 @@ void mount_root(void)
 
 extern int fs_may_mount(dev_t dev);
 extern int fs_may_umount(struct super_block *sb, struct inode *mount_root);
+extern void invalidate_inodes(struct super_block *sb);
 
 static int do_mount(dev_t dev, char *dir_name,
 		    struct file_system_type *fs_type, char *mountpoint,
@@ -260,6 +262,7 @@ static int do_umount_sb(struct super_block *sb)
 	sb->s_covered = NULL;
 	iput(sb->s_mounted);
 	sb->s_mounted = NULL;
+	invalidate_inodes(sb);
 	if (sb->s_mountpoint) {
 		kfree(sb->s_mountpoint);
 		sb->s_mountpoint = NULL;
@@ -335,8 +338,8 @@ int sys_umount2(char *name, int flags)
 
 struct dirent_name_capture {
 	char name[NAME_MAX + 1];
-	ino_t ino;
-	int filled;
+	ino_t target_ino;
+	int found;
 };
 
 static int capture_dirent_one(void *dirent, char *name, int namelen,
@@ -347,13 +350,17 @@ static int capture_dirent_one(void *dirent, char *name, int namelen,
 
 	(void)offset;
 	(void)d_type;
+	if (d_ino != cap->target_ino)
+		return 0;
+	if ((namelen == 1 && name[0] == '.') ||
+	    (namelen == 2 && name[0] == '.' && name[1] == '.'))
+		return 0;
 	if (copy_len >= sizeof(cap->name))
 		copy_len = sizeof(cap->name) - 1;
 	memcpy(cap->name, name, copy_len);
 	cap->name[copy_len] = '\0';
-	cap->ino = d_ino;
-	cap->filled = 1;
-	return 0;
+	cap->found = 1;
+	return 1;
 }
 
 static int find_dirent_name_kernel(struct inode *dir, ino_t ino,
@@ -379,16 +386,11 @@ static int find_dirent_name_kernel(struct inode *dir, ino_t ino,
 		struct dirent_name_capture cap = {0};
 		long prev_pos = f->f_pos;
 
+		cap.target_ino = ino;
 		err = f->f_op->readdir(dir, f, &cap, capture_dirent_one);
 		if (err < 0)
 			break;
-		if (!cap.filled || f->f_pos == prev_pos) {
-			err = -ENOENT;
-			break;
-		}
-		if (cap.ino == ino &&
-		    strcmp(cap.name, ".") != 0 &&
-		    strcmp(cap.name, "..") != 0) {
+		if (cap.found) {
 			size_t len = strlen(cap.name);
 
 			if (len + 1 > out_size) {
@@ -397,6 +399,10 @@ static int find_dirent_name_kernel(struct inode *dir, ino_t ino,
 			}
 			memcpy(out, cap.name, len + 1);
 			err = 0;
+			break;
+		}
+		if (f->f_pos == prev_pos) {
+			err = -ENOENT;
 			break;
 		}
 	}

@@ -32,8 +32,11 @@ CHECK-REGEX: VmRSS:\s+[1-9][0-9]* kB
 RUN: cat /proc/1/comm
 CHECK: init.exe
 
+RUN: cat /proc/cmdline
+CHECK: root=/dev/hdc5
+
 RUN: cat /proc/mounts
-CHECK: mariofs / mariofs rw 0 0
+CHECK: /dev/hdc5 / ext2 rw 0 0
 
 RUN: mount
 CHECK: proc on /proc type proc (rw)
@@ -54,6 +57,7 @@ RUN: /usr/bin/python -c 'import os, pty; m, s = pty.openpty(); print(os.readlink
 CHECK-REGEX: (?m)^/dev/ptmx (/dev/pts/[0-9]+) \1$
 
 RUN: ls /proc
+CHECK: cmdline
 CHECK: mounts
 CHECK: self
 CHECK: uptime

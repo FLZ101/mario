@@ -4,18 +4,23 @@ default 0
 title mario (grub4dos VBE 1024x768x32)
 find --set-root /kernel.exe
 setvbe 1024x768x32
-kernel /kernel.exe
+kernel /kernel.exe root=/dev/hdc5
 module /rdx
 
 title mario (grub4dos VBE 1920x1080x32)
 find --set-root /kernel.exe
 setvbe 1920x1080x32
-kernel /kernel.exe
+kernel /kernel.exe root=/dev/hdc5
 module /rdx
 
 title mario (grub4dos)
 find --set-root /kernel.exe
-kernel /kernel.exe
+kernel /kernel.exe root=/dev/hdc5
+module /rdx
+
+title mario (ramdisk root)
+find --set-root /kernel.exe
+kernel /kernel.exe root=/dev/rd0
 module /rdx
 
 title mario (boot.bin)
