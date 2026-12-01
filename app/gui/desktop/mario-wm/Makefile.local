@@ -6,3 +6,6 @@ LDFLAGS += -L$(ROOT)/gui/libmario-ui -L$(FREETYPE_INSTALL_DIR)/lib \
 	-L$(LIBPNG_INSTALL_DIR)/lib -L$(ZLIB_INSTALL_DIR)/lib \
 	-lmario-ui -lfreetype -lpng16 -lz
 $(EXE): $(ROOT)/gui/libmario-ui/libmario-ui.a
+ifeq ($(PINYIN_BACKEND),rime)
+include $(ROOT)/gui/libmario-ui/rime-link.mk
+endif

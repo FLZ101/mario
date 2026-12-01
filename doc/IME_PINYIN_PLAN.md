@@ -311,6 +311,22 @@ licensed engine rather than silently expanding the product scope.
   package contents are deterministic and offline; licensing is documented; and
   failure to load Rime never breaks ordinary keyboard input.
 
+#### Phase 7 Result (2026-12-01)
+
+- The Rime adapter implements the existing engine API and remains opt-in with
+  `PINYIN_BACKEND=rime`; MVP remains the default until Phase 9 passes.
+- The image packages only the selected prebuilt Pinyin schema, prism, and table
+  plus their SHA-256 manifest and third-party notices. Runtime writes go under
+  `$HOME/.config/mario/rime`; tests use unique `/tmp` homes.
+- A clean full application build with Rime succeeded. The adapter API and data
+  package shell tests passed, as did screenshot-backed IME clamp, FLTK/terminal
+  client, and terminal-cursor-blink GUI tests.
+- Integration exposed that librime can leave file descriptors open. The WM now
+  closes inherited descriptors in child processes, preserving only its shell
+  protocol descriptor, so the desktop keeps its private-fd invariant.
+- **Exit criteria:** passed for the opt-in Rime backend. Phase 8 GUI/terminal
+  behavior validation and Phase 9 release gates remain outstanding.
+
 ### Phase 8: WM, GUI, and Terminal Integration
 
 - Keep the existing WM-owned composition state, activation shortcut,

@@ -4097,6 +4097,14 @@ static int bind_listener(void)
 	return listener;
 }
 
+static void wm_close_inherited_client_fds(int preserved_fd)
+{
+	for (int descriptor = WM_SHELL_FD; descriptor < 1024; descriptor++) {
+		if (descriptor != preserved_fd)
+			close(descriptor);
+	}
+}
+
 static void shell_exec(int fd, int diagnostics)
 {
 	if (fd != WM_SHELL_FD) {
@@ -4104,7 +4112,7 @@ static void shell_exec(int fd, int diagnostics)
 			_exit(127);
 		close(fd);
 	}
-	/* All server descriptors are close-on-exec; fd 3 is the shell's only capability. */
+	wm_close_inherited_client_fds(WM_SHELL_FD);
 	if (diagnostics)
 		execl(WM_SHELL_PATH, WM_SHELL_PATH, "--wm-fd=3", "--diagnostics", NULL);
 	else
@@ -4170,7 +4178,10 @@ static int wm_detach_client_stdio(void)
 		close(devnull);
 		return -1;
 	}
-	return devnull > STDERR_FILENO ? close(devnull) : 0;
+	if (devnull > STDERR_FILENO)
+		close(devnull);
+	wm_close_inherited_client_fds(-1);
+	return 0;
 }
 
 static int wm_start_application(const char *path)

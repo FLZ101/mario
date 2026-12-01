@@ -1,2 +1,2 @@
-RUN: /usr/bin/test/gui-pinyin.exe
-CHECK: gui-pinyin: segmentation, ranking, paging and editing pass
+RUN: test_home="/tmp/gui-pinyin-home-$$"; mkdir -p "$test_home" && HOME="$test_home" /usr/bin/test/gui-pinyin.exe
+CHECK: gui-pinyin: candidate, paging and editing API passes

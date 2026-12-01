@@ -1,0 +1,7 @@
+RUN: cd /usr/share/mario/rime && sha256sum -c SHA256SUMS
+CHECK: default.yaml: OK
+CHECK: build/pinyin_simp.schema.yaml: OK
+CHECK: build/pinyin_simp.prism.bin: OK
+CHECK: build/pinyin_simp.table.bin: OK
+RUN: test -s /usr/share/doc/mario-ime/THIRD_PARTY_NOTICES.md && echo 'rime notices installed'
+CHECK: rime notices installed

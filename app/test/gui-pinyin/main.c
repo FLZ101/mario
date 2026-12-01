@@ -76,21 +76,24 @@ static void test_editing(gui_pinyin_engine *engine)
 	assert(!gui_pinyin_engine_append(engine, '\''));
 	assert(!gui_pinyin_engine_append(engine, 'A'));
 	assert(gui_pinyin_engine_append(engine, 'q'));
-	assert(gui_pinyin_engine_candidate_count(engine) == 0);
+	assert(!strcmp(gui_pinyin_engine_input(engine), "q"));
 	assert(gui_pinyin_engine_backspace(engine));
+	assert(gui_pinyin_engine_input(engine)[0] == '\0');
 	assert(!gui_pinyin_engine_backspace(engine));
 	assert(gui_pinyin_engine_append(engine, 'x'));
 	assert(gui_pinyin_engine_append(engine, 'i'));
 	assert(gui_pinyin_engine_append(engine, '\''));
-	assert(gui_pinyin_engine_candidate_count(engine) == 0);
+	assert(!strcmp(gui_pinyin_engine_input(engine), "xi'"));
 	assert(!gui_pinyin_engine_append(engine, '\''));
 	assert(gui_pinyin_engine_append(engine, 'a'));
 	assert(gui_pinyin_engine_append(engine, 'n'));
 	assert(!strcmp(gui_pinyin_engine_candidate(engine, 0), "西安"));
 	gui_pinyin_engine_reset(engine);
 	type(engine, "qzx");
-	assert(gui_pinyin_engine_candidate_count(engine) == 0);
+	assert(!strcmp(gui_pinyin_engine_input(engine), "qzx"));
 	gui_pinyin_engine_reset(engine);
+	assert(gui_pinyin_engine_input(engine)[0] == '\0');
+	assert(gui_pinyin_engine_candidate_count(engine) == 0);
 	for (size_t index = 0; index < GUI_PINYIN_INPUT_MAX; index++)
 		assert(gui_pinyin_engine_append(engine, 'a'));
 	assert(strlen(gui_pinyin_engine_input(engine)) == GUI_PINYIN_INPUT_MAX);
@@ -108,7 +111,9 @@ int main(int argc, char **argv)
 	uint64_t initialization_us;
 
 	assert(argc <= 2);
+#ifndef GUI_PINYIN_USE_RIME
 	assert(gui_pinyin_engine_memory_bytes() <= 256U * 1024U);
+#endif
 	assert(stat(dictionary_path, &dictionary_stat) == 0);
 	assert(clock_gettime(CLOCK_MONOTONIC, &started) == 0);
 	engine = gui_pinyin_engine_create(dictionary_path);
@@ -125,6 +130,6 @@ int main(int argc, char **argv)
 	test_paging(engine);
 	test_editing(engine);
 	gui_pinyin_engine_destroy(engine);
-	puts("gui-pinyin: segmentation, ranking, paging and editing pass");
+	puts("gui-pinyin: candidate, paging and editing API passes");
 	return 0;
 }

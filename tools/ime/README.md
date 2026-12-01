@@ -131,3 +131,39 @@ not performance guarantees.
 The Phase 6 guardrails are at most 8 MiB combined code/data growth, at most
 8 MiB sampled RSS, at most 1 second startup, and at most 100 ms observed
 per-key latency. Recheck them after application integration.
+
+## Mario Application Adapter
+
+The Rime engine adapter implements the existing `gui_pinyin_engine_*` API and
+keeps the MVP implementation available as the default. To build the application
+with Rime, use the same pinned source and target build directories described
+above:
+
+```sh
+make clean-app
+PINYIN_BACKEND=rime \
+RIME_SOURCE_ROOT=/path/to/pinned-sources \
+RIME_BUILD_ROOT=/path/to/mario-rime-target \
+make app
+```
+
+The backend selector is currently opt-in. Clean the application build when
+switching between `mvp` and `rime`, since both variants use the same application
+archive paths. The image includes the prebuilt Rime schema, prism, dictionary
+table, and third-party notices under `/usr/share/mario/rime` and
+`/usr/share/doc/mario-ime`; runtime deployment and network downloads are not
+used. Rime's writable per-user state lives under
+`$HOME/.config/mario/rime`. If initialization or schema selection fails, the
+WM reports the unavailable engine and continues routing ordinary Latin input.
+
+Validate the packaged data and public adapter API with the focused shell tests:
+
+```sh
+make disk-image-vbe_1024x768
+.venv/bin/python tests/lit_shell_test.py --smp 1 --jobs 1 \
+  tests/shell/gui-pinyin.test tests/shell/rime-data-package.test
+```
+
+The package test checks the committed SHA-256 manifest and installed notices.
+The adapter test uses a unique `/tmp`-backed `HOME` so Rime user data remains
+isolated from the image and other tests.
