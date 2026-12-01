@@ -360,8 +360,14 @@ static void inet_tcp_error(void *arg, err_t error)
 {
 	struct inet_endpoint *socket = arg;
 
-	socket->error = error == ERR_RST && socket->state == INET_CONNECTING ?
-		-ECONNREFUSED : inet_error(error);
+	/* lwIP reports normal TCP close here; recv must see EOF, not EPIPE. */
+	if (error == ERR_CLSD && socket->state != INET_CONNECTING) {
+		socket->eof = 1;
+		socket->error = 0;
+	} else {
+		socket->error = error == ERR_RST && socket->state == INET_CONNECTING ?
+			-ECONNREFUSED : inet_error(error);
+	}
 	if (socket->state == INET_CONNECTING)
 		socket->connect_error = socket->error;
 	socket->state = INET_FAILED;
