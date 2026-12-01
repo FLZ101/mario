@@ -39,6 +39,7 @@ static struct super_block *proc_sb;
 #define PROC_INO_PID_EXE	0x06000000UL
 #define PROC_INO_PID_STATUS	0x07000000UL
 #define PROC_INO_PID_COMM	0x08000000UL
+#define PROC_INO_TASK_DIR	0x09000000UL
 
 #define PROC_INO_TYPE_MASK 0xff000000UL
 #define PROC_INO_PID_MASK	0x0000ffffUL
@@ -57,6 +58,11 @@ static pid_t proc_ino_pid(unsigned long ino)
 static unsigned long proc_fd_dir_ino(pid_t pid)
 {
 	return PROC_INO_FD_DIR | ((unsigned long)pid & PROC_INO_PID_MASK);
+}
+
+static unsigned long proc_task_dir_ino(pid_t pid)
+{
+	return PROC_INO_TASK_DIR | ((unsigned long)pid & PROC_INO_PID_MASK);
 }
 
 static unsigned long proc_fd_ino(pid_t pid, int fd)
@@ -164,6 +170,7 @@ static mode_t proc_inode_mode(unsigned long ino)
 		return S_IFREG | 0444;
 	case PROC_INO_PID:
 	case PROC_INO_FD_DIR:
+	case PROC_INO_TASK_DIR:
 		return S_IFDIR | 0555;
 	default:
 		return S_IFREG | 0444;
@@ -799,6 +806,9 @@ static int proc_lookup_child(unsigned long dir_ino, char *name, int len,
 		pid_t pid = proc_ino_pid(dir_ino);
 		if (proc_name_is(name, len, "fd"))
 			*res = proc_make_dir(proc_fd_dir_ino(pid));
+		else if (proc_name_is(name, len, "task") &&
+			 proc_find_task(pid))
+			*res = proc_make_dir(proc_task_dir_ino(pid));
 		else if (proc_name_is(name, len, "stat"))
 			*res = proc_make_file(proc_pid_file_ino(PROC_INO_PID_STAT, pid));
 		else if (proc_name_is(name, len, "status"))
@@ -809,6 +819,26 @@ static int proc_lookup_child(unsigned long dir_ino, char *name, int len,
 			*res = proc_make_file(proc_pid_file_ino(PROC_INO_PID_CMDLINE, pid));
 		else if (proc_name_is(name, len, "exe"))
 			*res = proc_make_link(proc_pid_file_ino(PROC_INO_PID_EXE, pid));
+		return *res ? 0 : -ENOENT;
+	}
+
+	if ((dir_ino & PROC_INO_TYPE_MASK) == PROC_INO_TASK_DIR) {
+		pid_t tgid = proc_ino_pid(dir_ino);
+		pid_t tid;
+		unsigned long flags;
+		int exists = 0;
+
+		if (proc_parse_pid(name, len, &tid)) {
+			struct task_struct *task;
+
+			spin_lock_irqsave(&tasklist_lock, flags);
+			task = proc_find_task_locked(tid);
+			if (task && task->tgid == tgid)
+				exists = 1;
+			spin_unlock_irqrestore(&tasklist_lock, flags);
+		}
+		if (exists)
+			*res = proc_make_dir(proc_pid_ino(tid));
 		return *res ? 0 : -ENOENT;
 	}
 
@@ -854,6 +884,12 @@ static int proc_parent(unsigned long dir_ino, struct inode **res)
 	}
 
 	if ((dir_ino & PROC_INO_TYPE_MASK) == PROC_INO_FD_DIR) {
+		pid_t pid = proc_ino_pid(dir_ino);
+		*res = proc_make_dir(proc_pid_ino(pid));
+		return *res ? 0 : -ENOMEM;
+	}
+
+	if ((dir_ino & PROC_INO_TYPE_MASK) == PROC_INO_TASK_DIR) {
 		pid_t pid = proc_ino_pid(dir_ino);
 		*res = proc_make_dir(proc_pid_ino(pid));
 		return *res ? 0 : -ENOMEM;
@@ -956,15 +992,17 @@ static int proc_root_entry(int index, char *name, size_t size, ino_t *ino,
 			int ret = -ENOENT;
 
 			spin_lock_irqsave(&tasklist_lock, flags);
-		for_each_task(task) {
-			if (index-- == 0) {
-				sprintkn(name, size, "%d", task->pid);
-				*ino = proc_pid_ino(task->pid);
-				*type = DT_DIR;
-				ret = 0;
-				break;
+			for_each_task(task) {
+				if (task->pid != task->tgid)
+					continue;
+				if (index-- == 0) {
+					sprintkn(name, size, "%d", task->pid);
+					*ino = proc_pid_ino(task->pid);
+					*type = DT_DIR;
+					ret = 0;
+					break;
+				}
 			}
-		}
 			spin_unlock_irqrestore(&tasklist_lock, flags);
 			return ret;
 		}
@@ -1005,6 +1043,11 @@ static int proc_pid_entry(pid_t pid, int index, char *name, size_t size,
 		*ino = proc_pid_file_ino(PROC_INO_PID_COMM, pid);
 		*type = DT_REG;
 		return 0;
+	case 6:
+		sprintkn(name, size, "%s", "task");
+		*ino = proc_task_dir_ino(pid);
+		*type = DT_DIR;
+		return 0;
 	default:
 		return -ENOENT;
 	}
@@ -1040,6 +1083,29 @@ static int proc_fd_dir_entry(pid_t pid, int index, char *name, size_t size,
 	return -ENOENT;
 }
 
+static int proc_task_dir_entry(pid_t tgid, int index, char *name, size_t size,
+			       ino_t *ino, unsigned char *type)
+{
+	struct task_struct *task;
+	unsigned long flags;
+	int seen = 0;
+
+	spin_lock_irqsave(&tasklist_lock, flags);
+	for_each_task(task) {
+		if (task->tgid != tgid)
+			continue;
+		if (seen++ == index) {
+			sprintkn(name, size, "%d", task->pid);
+			*ino = proc_pid_ino(task->pid);
+			*type = DT_DIR;
+			spin_unlock_irqrestore(&tasklist_lock, flags);
+			return 0;
+		}
+	}
+	spin_unlock_irqrestore(&tasklist_lock, flags);
+	return -ENOENT;
+}
+
 static int proc_get_entry(unsigned long dir_ino, int index, char *name,
 			  size_t size, ino_t *ino, unsigned char *type)
 {
@@ -1053,6 +1119,10 @@ static int proc_get_entry(unsigned long dir_ino, int index, char *name,
 	if ((dir_ino & PROC_INO_TYPE_MASK) == PROC_INO_FD_DIR)
 		return proc_fd_dir_entry(proc_ino_pid(dir_ino), index, name,
 					 size, ino, type);
+
+	if ((dir_ino & PROC_INO_TYPE_MASK) == PROC_INO_TASK_DIR)
+		return proc_task_dir_entry(proc_ino_pid(dir_ino), index, name,
+					   size, ino, type);
 
 	return -ENOTDIR;
 }

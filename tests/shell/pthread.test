@@ -6,5 +6,7 @@ REQUIRES-SMP: >=8
 
 RUN: /usr/bin/test/pthread.exe
 CHECK-REGEX: main pid=\d+ tid=\d+
+CHECK: proc-thread-entries-hidden
+CHECK: proc-task-entries-visible
 CHECK: counter=160000
 CHECK: pthread-ok

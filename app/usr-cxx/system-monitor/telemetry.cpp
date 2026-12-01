@@ -195,12 +195,14 @@ Pids ProcSource::tasks(std::size_t limit)
 	if (!directory)
 		return {};
 	Pids result;
+	result.status = Status::complete;
 	std::size_t entries = 0;
 	for (;;) {
 		errno = 0;
 		const auto *entry = readdir(directory);
 		if (!entry) {
-			result.status = errno ? Status::partial : Status::complete;
+			if (errno)
+				result.status = Status::partial;
 			break;
 		}
 		if (++entries > limit + 32) {
@@ -210,11 +212,32 @@ Pids ProcSource::tasks(std::size_t limit)
 		int pid;
 		if (!integer(entry->d_name, pid) || pid <= 0)
 			continue;
-		if (result.values.size() == limit) {
+		const auto task_path = "/proc/" + std::to_string(pid) + "/task";
+		DIR *task_directory = opendir(task_path.c_str());
+		if (!task_directory) {
 			result.status = Status::partial;
-			break;
+			continue;
 		}
-		result.values.push_back(pid);
+		for (;;) {
+			errno = 0;
+			const auto *task_entry = readdir(task_directory);
+			if (!task_entry) {
+				if (errno)
+					result.status = Status::partial;
+				break;
+			}
+			int tid;
+			if (!integer(task_entry->d_name, tid) || tid <= 0)
+				continue;
+			if (result.values.size() == limit) {
+				result.status = Status::partial;
+				break;
+			}
+			result.values.push_back(tid);
+		}
+		closedir(task_directory);
+		if (result.values.size() == limit)
+			break;
 	}
 	closedir(directory);
 	return result;
