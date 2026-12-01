@@ -261,6 +261,7 @@ void putname(char *);
 
 int namei_at(int dirfd, const char *pathname, struct inode **res_inode, int follow);
 int namei(const char *, struct inode **, int follow);
+int _namei(char *pathname, struct inode *base, struct inode **res_inode, int follow);
 int dir_namei(char *pathname, int *namelen, char **name,
 	struct inode *base, struct inode **res_inode);
 int open_namei(char *, int, mode_t, struct inode **, struct inode *);

@@ -659,7 +659,7 @@ ENTRY(sys_call_table)
 	.long sys_setgid32
 	.long sys_not_exist /* SYS_setfsuid32 */
 	.long sys_not_exist /* SYS_setfsgid32 */
-	.long sys_not_exist /* SYS_pivot_root */
+	.long sys_pivot_root /* SYS_pivot_root */
 	.long sys_not_exist /* SYS_mincore */
 	.long sys_not_exist /* SYS_madvise */
 	.long sys_getdents64
