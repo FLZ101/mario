@@ -7,7 +7,12 @@
 # same PATH profile would provide before using commands such as mkdir.
 export PATH=/bin:/usr/bin:/bin/toybox
 
-mount -t ext2 /dev/hdc5 /usr
+if [ ! -d /usr/bin ] && [ -b /dev/hdc5 ]; then
+	mkdir -p /mnt/hdc5
+	if mount -t ext2 /dev/hdc5 /mnt/hdc5 2>/dev/null; then
+		rmdir /usr 2>/dev/null && ln -s /mnt/hdc5/usr /usr
+	fi
+fi
 
 network_started=
 if [ -r /etc/mario-network.sh ]; then

@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -272,16 +273,28 @@ void do_getty()
 
 int main(int argc, char *argv[], char *envp[])
 {
-    if (0 != open("/dev/console", O_RDWR))
+    int console_fd = open("/dev/console", O_RDWR);
+    if (console_fd < 0)
         exit(EXIT_FAILURE);
-    if (1 != dup(0))
+    if (console_fd != STDIN_FILENO && dup2(console_fd, STDIN_FILENO) < 0)
         exit(EXIT_FAILURE);
-    if (2 != dup(0))
+    if (console_fd != STDOUT_FILENO && dup2(console_fd, STDOUT_FILENO) < 0)
         exit(EXIT_FAILURE);
+    if (console_fd != STDERR_FILENO && dup2(console_fd, STDERR_FILENO) < 0)
+        exit(EXIT_FAILURE);
+    if (console_fd > STDERR_FILENO)
+        close(console_fd);
 
     if (1 != getpid()) {
         fprintf(stderr, "init must be PID 1\n");
         exit(EXIT_FAILURE);
+    }
+
+    /* Detach the pivoted initial ramdisk once execve has released rd0 VMAs. */
+    if (umount("/oldroot") == 0) {
+        printf("[init] unmounted /oldroot\n");
+    } else if (errno != EINVAL && errno != ENOENT) {
+        perror("umount /oldroot");
     }
 
     if (0 != mount("proc", "/proc", "proc", 0, NULL)) {
