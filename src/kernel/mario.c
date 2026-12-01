@@ -23,10 +23,59 @@
 #include <video/fbcon.h>
 
 #include <fs/fs.h>
+#include <fs/proc.h>
 #include <stack_protector.h>
 #include <runtime_selftest.h>
 
 #include <syscall_trace.h>
+
+#define CMDLINE_MAX 256
+
+static char saved_command_line[CMDLINE_MAX];
+static char rdinit_path[CMDLINE_MAX];
+
+const char *kernel_cmdline(void)
+{
+	return saved_command_line;
+}
+
+static void save_boot_cmdline(const struct multiboot_info *m)
+{
+	const char *cmdline;
+	const char *option;
+	size_t len;
+
+	saved_command_line[0] = '\0';
+	rdinit_path[0] = '\0';
+	if (!(m->flags & MB_FLAG_CMDLINE) || !m->cmdline)
+		return;
+
+	cmdline = (const char *)__vir(m->cmdline);
+	for (len = 0; len + 1 < sizeof(saved_command_line) && cmdline[len]; len++)
+		saved_command_line[len] = cmdline[len];
+	saved_command_line[len] = '\0';
+
+	option = saved_command_line;
+	while (*option) {
+		while (*option == ' ')
+			option++;
+		if (!*option)
+			break;
+		if (!strncmp(option, "rdinit=", 7)) {
+			const char *val = option + 7;
+			size_t vlen = 0;
+
+			while (val[vlen] && val[vlen] != ' ' &&
+			       vlen + 1 < sizeof(rdinit_path)) {
+				rdinit_path[vlen] = val[vlen];
+				vlen++;
+			}
+			rdinit_path[vlen] = '\0';
+		}
+		while (*option && *option != ' ')
+			option++;
+	}
+}
 
 int kernel_thread(void (*fun)(void *), void *arg)
 {
@@ -59,6 +108,11 @@ void init(void *arg)
 	memcpy(current->comm, "[init]", sizeof("[init]"));
 
 	// pid of init.exe is 1
+	if (rdinit_path[0]) {
+		execve(rdinit_path, argv_init, envp_init);
+		hang("Fail to start rdinit (%s): %d", rdinit_path, errno);
+	}
+	execve("/sbin/initrd.exe", argv_init, envp_init);
 	execve("/sbin/init.exe", argv_init, envp_init);
 	hang("Fail to start init.exe: %d", errno);
 }
@@ -91,6 +145,7 @@ void mario(struct multiboot_info *m)
 	/* Make fatal diagnostics available before normal serial tty setup. */
 	panic_serial_init();
 	printk_init(m);
+	save_boot_cmdline(m);
 	setup_memory_region(m);
 	fb_early_init(m);
 	hda_boot_options(m);

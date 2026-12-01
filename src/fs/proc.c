@@ -30,6 +30,7 @@ static struct super_block *proc_sb;
 #define PROC_INO_CPUINFO	7UL
 #define PROC_INO_STAT	8UL
 #define PROC_INO_MEMINFO	9UL
+#define PROC_INO_CMDLINE	10UL
 
 #define PROC_INO_PID	0x01000000UL
 #define PROC_INO_FD_DIR	0x02000000UL
@@ -158,6 +159,7 @@ static mode_t proc_inode_mode(unsigned long ino)
 	case PROC_INO_VERSION:
 	case PROC_INO_UPTIME:
 	case PROC_INO_MOUNTS:
+	case PROC_INO_CMDLINE:
 		return S_IFREG | 0444;
 	}
 
@@ -309,7 +311,7 @@ static int proc_mount_source(struct super_block *sb, char *buf, size_t size)
 {
 	int n;
 
-	if (!sb->s_covered)
+	if (!sb->s_covered && MAJOR(sb->s_dev) == RD_MAJOR)
 		return sprintkn(buf, size, "mariofs");
 
 	if (!sb->s_dev && sb->s_fsname)
@@ -504,6 +506,8 @@ static int proc_file_content(unsigned long ino, char *buf, size_t size)
 		return proc_stat_content(buf, size);
 	case PROC_INO_MEMINFO:
 		return proc_meminfo_content(buf, size);
+	case PROC_INO_CMDLINE:
+		return sprintkn(buf, size, "%s\n", kernel_cmdline());
 	default:
 		break;
 	}
@@ -793,6 +797,8 @@ static int proc_lookup_child(unsigned long dir_ino, char *name, int len,
 			*res = proc_make_file(PROC_INO_STAT);
 		else if (proc_name_is(name, len, "meminfo"))
 			*res = proc_make_file(PROC_INO_MEMINFO);
+		else if (proc_name_is(name, len, "cmdline"))
+			*res = proc_make_file(PROC_INO_CMDLINE);
 		else {
 			pid_t pid;
 			if (proc_parse_pid(name, len, &pid) &&
@@ -985,8 +991,13 @@ static int proc_root_entry(int index, char *name, size_t size, ino_t *ino,
 		*ino = PROC_INO_MEMINFO;
 		*type = DT_REG;
 		return 0;
+	case 8:
+		sprintkn(name, size, "%s", "cmdline");
+		*ino = PROC_INO_CMDLINE;
+		*type = DT_REG;
+		return 0;
 	default:
-		index -= 8;
+		index -= 9;
 		{
 			unsigned long flags;
 			int ret = -ENOENT;
