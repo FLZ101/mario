@@ -7,14 +7,8 @@
 #define GUI_PINYIN_PAGE_SIZE 9U
 #define GUI_PINYIN_CANDIDATE_MAX 27U
 #define GUI_PINYIN_TEXT_MAX_BYTES 256U
-#define GUI_PINYIN_DEFAULT_MVP_DICTIONARY "/usr/share/mario/pinyin-chars.tsv"
 #define GUI_PINYIN_DEFAULT_RIME_DATA "/usr/share/mario/rime"
-
-#ifdef GUI_PINYIN_USE_RIME
 #define GUI_PINYIN_DEFAULT_DICTIONARY GUI_PINYIN_DEFAULT_RIME_DATA
-#else
-#define GUI_PINYIN_DEFAULT_DICTIONARY GUI_PINYIN_DEFAULT_MVP_DICTIONARY
-#endif
 
 typedef struct gui_pinyin_engine gui_pinyin_engine;
 

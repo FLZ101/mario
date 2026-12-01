@@ -5,6 +5,10 @@ export SHELL
 
 ROOT := $(shell pwd)
 
+RIME_SOURCE_ROOT ?=
+RIME_BUILD_ROOT ?=
+export RIME_SOURCE_ROOT RIME_BUILD_ROOT
+
 .PHONY: all clean clean-all
 
 all: kernel app

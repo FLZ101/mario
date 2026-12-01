@@ -33,7 +33,7 @@ Build the Mario engine probe with the project sources:
 
 ```sh
 cc -std=gnu11 -Iapp/gui/libmario-ui/include \
-  app/gui/libmario-ui/src/pinyin.c app/gui/libmario-ui/src/protocol.c \
+  tools/ime/mvp_baseline.c app/gui/libmario-ui/src/protocol.c \
   tools/ime/mario_probe.c -o /tmp/mario-pinyin-probe
 ```
 
@@ -134,27 +134,33 @@ per-key latency. Recheck them after application integration.
 
 ## Mario Application Adapter
 
-The Rime engine adapter implements the existing `gui_pinyin_engine_*` API and
-keeps the MVP implementation available as the default. To build the application
-with Rime, use the same pinned source and target build directories described
-above:
+The Rime engine implements the existing `gui_pinyin_engine_*` API and is the
+only engine shipped in Mario. The old MVP implementation is retained under
+`tools/ime/mvp_baseline.c` solely to reproduce the recorded ranking baseline;
+its dictionary and license are not copied into the boot image.
+
+Build the C runtime and C++ runtime before building Rime, then build the full
+application with the pinned source and target directories:
 
 ```sh
-make clean-app
-PINYIN_BACKEND=rime \
+make musl
+make -C app/usr build-cxx-runtime
+BOOST_INCLUDE_DIR=/path/to/boost_1_83_0 \
 RIME_SOURCE_ROOT=/path/to/pinned-sources \
 RIME_BUILD_ROOT=/path/to/mario-rime-target \
-make app
+bash tools/ime/build-rime-target.sh
+RIME_SOURCE_ROOT=/path/to/pinned-sources \
+RIME_BUILD_ROOT=/path/to/mario-rime-target make app
 ```
 
-The backend selector is currently opt-in. Clean the application build when
-switching between `mvp` and `rime`, since both variants use the same application
-archive paths. The image includes the prebuilt Rime schema, prism, dictionary
-table, and third-party notices under `/usr/share/mario/rime` and
-`/usr/share/doc/mario-ime`; runtime deployment and network downloads are not
-used. Rime's writable per-user state lives under
-`$HOME/.config/mario/rime`. If initialization or schema selection fails, the
-WM reports the unavailable engine and continues routing ordinary Latin input.
+When upgrading an existing MVP build, first run
+`make -C app/gui/libmario-ui clean` so no MVP archive remains. The image
+includes the prebuilt Rime schema, prism, dictionary table, and third-party
+notices under `/usr/share/mario/rime` and `/usr/share/doc/mario-ime`; runtime
+deployment and network downloads are not used. Rime's writable per-user state
+lives under `$HOME/.config/mario/rime`. If initialization or schema selection
+fails, the WM reports the unavailable engine and continues routing ordinary
+Latin input.
 
 Validate the packaged data and public adapter API with the focused shell tests:
 

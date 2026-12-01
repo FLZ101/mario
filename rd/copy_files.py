@@ -210,8 +210,6 @@ def copy_rootfs_files(
         "app/gui/desktop/mario-desktop/mario-desktop.exe": "usr/bin/mario-desktop",
         "app/gui/desktop/mario-wm/mario-wm.exe": "usr/bin/mario-wm",
         "app/gui/desktop/assets/cursor-arrow-16.rgba": "usr/share/mario/cursor-arrow-16.rgba",
-        "rd/assets/pinyin/pinyin-chars.tsv": "usr/share/mario/pinyin-chars.tsv",
-        "rd/assets/pinyin/LICENSE-pinyin-data.txt": "usr/share/doc/mario-pinyin/LICENSE-pinyin-data.txt",
         "rd/assets/rime/default.yaml": "usr/share/mario/rime/default.yaml",
         "rd/assets/rime/SHA256SUMS": "usr/share/mario/rime/SHA256SUMS",
         "rd/assets/rime/build/*": "usr/share/mario/rime/build",

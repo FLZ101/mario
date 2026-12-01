@@ -15,10 +15,11 @@ engine memory, and 10,000 µs initialization. Those single-sample figures
 describe the MVP, not Rime.
 
 The MVP works end-to-end, but its hand-ranked phrase and character lists give
-poor everyday candidate ordering. The Phase 5 host quality gate and Phase 6
-Mario target runtime gate pass for pinned Rime sources. Phases 7–9 remain:
-adapter, data packaging, integration, and release validation. Keep the existing
-WM candidate UI, text-commit protocol, and client delivery in place.
+poor everyday candidate ordering. The Phase 5 host quality gate, Phase 6 Mario
+target runtime gate, and Phase 7–8 integration gates pass for pinned Rime
+sources. Phase 9 moves Rime to the only shipped runtime engine while preserving
+the MVP solely as a host benchmark baseline. Keep the existing WM candidate UI,
+text-commit protocol, and client delivery in place.
 
 ## Resolved Design Choices
 
@@ -314,7 +315,7 @@ licensed engine rather than silently expanding the product scope.
 #### Phase 7 Result (2026-12-01)
 
 - The Rime adapter implements the existing engine API and remains opt-in with
-  `PINYIN_BACKEND=rime`; MVP remains the default until Phase 9 passes.
+  `PINYIN_BACKEND=rime`; this was the migration state before Phase 9.
 - The image packages only the selected prebuilt Pinyin schema, prism, and table
   plus their SHA-256 manifest and third-party notices. Runtime writes go under
   `$HOME/.config/mario/rime`; tests use unique `/tmp` homes.
@@ -374,6 +375,28 @@ licensed engine rather than silently expanding the product scope.
 - **Exit criteria:** Rime is the default backend, the final image is fully
   offline and reproducible, candidate quality meets the agreed benchmark, all
   licensing notices are present, and existing IME behavior/regressions pass.
+
+#### Phase 9 Result (2026-12-01)
+
+- Rime is the sole application backend. The old C engine now lives only in
+  `tools/ime/mvp_baseline.c` for reproducible comparison; its character map and
+  license are not installed in images.
+- The pinned Rime data package is checksum-verified and offline at runtime.
+  Third-party notices ship with the image. A missing schema or initialization
+  failure disables Chinese composition but leaves Latin typing available.
+- The 159-entry host benchmark reproduces the recorded results: Rime reaches
+  96.9% top-1 and 99.4% top-5 versus the MVP's 20.8% and 22.0%, exceeding the
+  release quality thresholds.
+- The Rime-linked WM adds 4,224,950 bytes (4.03 MiB) of ELF text/data/BSS over
+  the MVP build; the 1,548,122-byte schema package brings runtime growth to
+  5.51 MiB before notices. The screenshot-backed IME test enforces an 8 MiB
+  WM RSS ceiling and passes.
+- A clean full application build, kernel build, and matching VBE/text images
+  completed. `make test-all` passed the complete SMP 1 and SMP 16 matrix,
+  including the Rime package, GUI screenshots, terminal, Vim, and tmux tests.
+  The repository code-check scanner passed for `src/`, `app/`, and `tests/`.
+- **Exit criteria:** passed. Rime is the only shipped backend, the runtime data
+  is offline and checksum-verified, and the final regression matrix is green.
 
 ## Test Matrix
 

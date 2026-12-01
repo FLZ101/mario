@@ -1,5 +1,6 @@
 RIME_BUILD_ROOT ?=
 RIME_SOURCE_ROOT ?=
+ifneq ($(MAKECMDGOALS),clean)
 ifeq ($(RIME_BUILD_ROOT),)
 $(error RIME_BUILD_ROOT must name a completed tools/ime/build-rime-target.sh build)
 endif
@@ -15,6 +16,7 @@ RIME_ARCHIVES := $(RIME_BUILD_ROOT)/librime/lib/librime.a \
 
 ifeq ($(wildcard $(RIME_API_HEADER)),)
 $(error RIME_SOURCE_ROOT must contain librime/src/rime_api.h)
+endif
 endif
 
 CFLAGS += -DGUI_PINYIN_USE_RIME -I$(RIME_SOURCE_ROOT)/librime/src

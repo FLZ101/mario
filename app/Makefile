@@ -12,6 +12,9 @@ SHELL := /bin/bash
 
 ROOT := $(shell pwd)
 export ROOT
+RIME_SOURCE_ROOT ?=
+RIME_BUILD_ROOT ?=
+export RIME_SOURCE_ROOT RIME_BUILD_ROOT
 OPTIMIZE ?= -O0
 export OPTIMIZE
 

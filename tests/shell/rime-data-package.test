@@ -5,3 +5,5 @@ CHECK: build/pinyin_simp.prism.bin: OK
 CHECK: build/pinyin_simp.table.bin: OK
 RUN: test -s /usr/share/doc/mario-ime/THIRD_PARTY_NOTICES.md && echo 'rime notices installed'
 CHECK: rime notices installed
+RUN: test ! -e /usr/share/mario/pinyin-chars.tsv && echo 'mvp pinyin data omitted'
+CHECK: mvp pinyin data omitted
