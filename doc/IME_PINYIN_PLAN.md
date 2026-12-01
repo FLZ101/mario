@@ -343,6 +343,21 @@ licensed engine rather than silently expanding the product scope.
   correctly ranked candidates; GUI widgets and terminal clients receive exact
   committed UTF-8 bytes; and ordinary Latin input and shortcuts are unchanged.
 
+#### Phase 8 Result (2026-12-01)
+
+- The WM advertises a versioned text-cursor capability. FLTK input widgets and
+  the terminal report caret bounds; the candidate panel follows that anchor,
+  uses a compact single-line layout, and clamps to the visible screen edges.
+- Terminal cursor reporting is independent of blink visibility, preventing the
+  candidate panel from tracking the terminal's blinking cursor. The oksh line
+  editor now measures UTF-8 code points by display width for left/right and
+  backspace movement.
+- Screenshot-backed GUI tests pass for candidate clamping, terminal cursor
+  blinking, FLTK and terminal commits, and rapid left/right motion around a
+  composed wide character. The FLTK GUI directive parser tests also pass.
+- **Exit criteria:** passed for focused Rime GUI/terminal integration. The full
+  release matrix remains gated on Phase 9.
+
 ### Phase 9: Release Validation and Retiring the MVP Engine
 
 - Rebuild the relevant Mario image before QEMU testing. Run focused engine and

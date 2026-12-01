@@ -76,3 +76,55 @@ diff --git a/src/Fl.cxx b/src/Fl.cxx
 +#ifndef FLTK_USE_MARIO
      fl_xfocus = window; // this should not happen!  But maybe it does:
 +#endif
+diff --git a/FL/Fl_Input_.H b/FL/Fl_Input_.H
+--- a/FL/Fl_Input_.H
++++ b/FL/Fl_Input_.H
+@@ -326,4 +326,6 @@ public:
+  FL_DEPRECATED("since 1.4.0 - use insert_position(p) instead",
+  int position(int p)) { return insert_position(p); }
+-
++
++  int ime_cursor_position(int& x, int& y, int& height) const;
++
+  /**
+diff --git a/src/Fl_Input_.cxx b/src/Fl_Input_.cxx
+--- a/src/Fl_Input_.cxx
++++ b/src/Fl_Input_.cxx
+@@ -299,5 +299,36 @@ void Fl_Input_::drawtext(int X, int Y, int W, int H) {
+   drawtext(X, Y, W, H, (Fl::focus()==this));
+ }
+-
++
++int Fl_Input_::ime_cursor_position(int& cursor_x, int& cursor_y,
++                                   int& cursor_height) const {
++  const Fl_Boxtype b = box();
++  const int X = x() + Fl::box_dx(b);
++  const int Y = y() + Fl::box_dy(b);
++  const int cursor = insert_position();
++  int line_height;
++  const char* p;
++  const char* e;
++  char buf[MAXBUF];
++  int line = 0;
++
++  setfont();
++  line_height = fl_height();
++  if (line_height <= 0)
++    return 0;
++  for (p = value();; p = e + 1, line++) {
++    e = expand(p, buf);
++    if (cursor >= p - value() && cursor <= e - value()) {
++      cursor_x = X - xscroll_ + 1 +
++        int(expandpos(p, value() + cursor, buf, 0) + .5);
++      cursor_y = Y - yscroll_ + line * line_height;
++      cursor_height = line_height;
++      return 1;
++    }
++    if (e >= value_ + size_)
++      break;
++  }
++  return 0;
++}
++
+ /**
+   Draws the text in the passed bounding box.

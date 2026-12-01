@@ -53,7 +53,8 @@
 #define WM_WINDOW_CONTENT_COLOR 0x00f8fafcU
 #define WM_PINYIN_PANEL_WIDTH 640U
 #define WM_PINYIN_PANEL_PADDING 8U
-#define WM_PINYIN_COLUMN_COUNT 3U
+#define WM_PINYIN_CANDIDATE_SPACING 8U
+#define WM_PINYIN_INPUT_CANDIDATE_GAP 4U
 #define WM_PINYIN_PANEL_BACKGROUND 0x00152035U
 #define WM_PINYIN_PANEL_FOREGROUND 0x00f8fafcU
 #define WM_PINYIN_PANEL_HIGHLIGHT 0x002563ebU
@@ -158,6 +159,8 @@ struct wm_window {
 	uint32_t height;
 	int32_t x;
 	int32_t y;
+	gui_rect text_cursor;
+	int text_cursor_valid;
 	uint64_t stack_order;
 	uint64_t configure_serial;
 	size_t reserved_bytes;
@@ -1190,15 +1193,38 @@ static int wm_pinyin_visible(const wm_server *server)
 		gui_pinyin_engine_input(server->pinyin)[0] != '\0';
 }
 
+static uint32_t wm_pinyin_text_width(const wm_server *server, const char *text)
+{
+	gui_text_layout layout;
+
+	if (text == NULL || !gui_text_measure(text, &server->pinyin_font_metrics,
+					      gui_font_lookup, server->pinyin_font,
+					      &layout))
+		return 0;
+	return (uint32_t)layout.width;
+}
+
 static gui_rect wm_pinyin_bounds(const wm_server *server)
 {
 	const wm_state *state = &server->state;
+	const wm_window *window = server->input_owner;
+	gui_rect content;
 	uint32_t line_height;
 	uint32_t width;
 	uint32_t height;
-	size_t candidate_rows;
+	uint32_t content_width;
+	uint32_t header_width;
+	uint32_t candidate_width = 0;
+	size_t visible_count;
+	char label[GUI_PINYIN_TEXT_MAX_BYTES + 8];
 	int64_t x;
 	int64_t y;
+	int64_t anchor_right;
+	int64_t anchor_bottom;
+	int64_t min_x;
+	int64_t min_y;
+	int64_t max_x;
+	int64_t max_y;
 
 	if (!wm_pinyin_visible(server))
 		return (gui_rect) { 0 };
@@ -1206,25 +1232,60 @@ static gui_rect wm_pinyin_bounds(const wm_server *server)
 		server->pinyin_font_metrics.descent + server->pinyin_font_metrics.line_gap;
 	if (line_height == 0)
 		line_height = 1;
-	candidate_rows = gui_pinyin_engine_visible_count(server->pinyin) == 0 ? 1 :
-		(gui_pinyin_engine_visible_count(server->pinyin) +
-		 WM_PINYIN_COLUMN_COUNT - 1) / WM_PINYIN_COLUMN_COUNT;
-	width = state->width > 16 ? state->width - 16 : state->width;
+	header_width = wm_pinyin_text_width(server,
+		gui_pinyin_engine_input(server->pinyin));
+	visible_count = gui_pinyin_engine_visible_count(server->pinyin);
+	if (visible_count != 0) {
+		for (size_t index = 0; index < visible_count; index++) {
+			const char *candidate = gui_pinyin_engine_candidate(server->pinyin,
+									 index);
+
+			snprintf(label, sizeof(label), "%zu %s", index + 1,
+				 candidate != NULL ? candidate : "");
+			if (index != 0)
+				candidate_width += WM_PINYIN_CANDIDATE_SPACING;
+			candidate_width += wm_pinyin_text_width(server, label);
+		}
+	}
+	content_width = header_width > candidate_width ? header_width : candidate_width;
+	width = content_width + 2 * WM_PINYIN_PANEL_PADDING;
 	if (width > WM_PINYIN_PANEL_WIDTH)
 		width = WM_PINYIN_PANEL_WIDTH;
-	height = 2 * WM_PINYIN_PANEL_PADDING + line_height * (1 + candidate_rows);
+	if (width > (state->width > 16 ? state->width - 16 : state->width))
+		width = state->width > 16 ? state->width - 16 : state->width;
+	height = 2 * WM_PINYIN_PANEL_PADDING + line_height *
+		(visible_count == 0 ? 1 : 2);
+	if (visible_count != 0)
+		height += WM_PINYIN_INPUT_CANDIDATE_GAP;
 	if (height > state->height)
 		height = state->height;
-	x = (int64_t)server->input_owner->x + WM_PINYIN_PANEL_PADDING;
-	y = (int64_t)server->input_owner->y + WM_PINYIN_PANEL_PADDING;
-	if (x + width > state->width - 8)
-		x = (int64_t)state->width - width - 8;
-	if (y + height > state->height - 8)
-		y = (int64_t)state->height - height - 8;
-	if (x < 8)
-		x = 8;
-	if (y < 8)
-		y = 8;
+	if (window->text_cursor_valid) {
+		content = wm_content_bounds(window);
+		x = (int64_t)content.x + window->text_cursor.x;
+		y = (int64_t)content.y + window->text_cursor.y;
+		anchor_right = x + window->text_cursor.w;
+		anchor_bottom = y + window->text_cursor.h;
+		if (x + width > (int64_t)state->width - 8)
+			x = anchor_right - width;
+		y = anchor_bottom + 4;
+		if (y + height > (int64_t)state->height - 8)
+			y = (int64_t)content.y + window->text_cursor.y - height - 4;
+	} else {
+		x = (int64_t)window->x + WM_PINYIN_PANEL_PADDING;
+		y = (int64_t)window->y + WM_PINYIN_PANEL_PADDING;
+	}
+	min_x = (int64_t)state->width >= (int64_t)width + 16 ? 8 : 0;
+	min_y = (int64_t)state->height >= (int64_t)height + 16 ? 8 : 0;
+	max_x = (int64_t)state->width - width - min_x;
+	max_y = (int64_t)state->height - height - min_y;
+	if (x < min_x)
+		x = min_x;
+	if (y < min_y)
+		y = min_y;
+	if (x > max_x)
+		x = max_x;
+	if (y > max_y)
+		y = max_y;
 	return (gui_rect) { (int32_t)x, (int32_t)y, (int32_t)width, (int32_t)height };
 }
 
@@ -1240,12 +1301,11 @@ static void wm_draw_pinyin(wm_server *server, gui_surface *surface,
 		bounds.y + bounds.h : paint_bounds.y + paint_bounds.h;
 	gui_surface panel;
 	uint32_t line_height;
-	uint32_t column_width;
+	int32_t candidate_x;
+	int32_t candidate_right;
 	char label[GUI_PINYIN_TEXT_MAX_BYTES + 8];
-	char header[GUI_PINYIN_INPUT_MAX + 32];
 	const char *input;
 	size_t visible_count;
-	size_t page_count;
 
 	if (bounds.w == 0 || bounds.h == 0 || right <= left || bottom <= top)
 		return;
@@ -1263,35 +1323,30 @@ static void wm_draw_pinyin(wm_server *server, gui_surface *surface,
 	if (line_height == 0)
 		line_height = 1;
 	input = gui_pinyin_engine_input(server->pinyin);
-	page_count = gui_pinyin_engine_page_count(server->pinyin);
-	snprintf(header, sizeof(header), "%s  %zu/%zu", input,
-		page_count == 0 ? 0 :
-		gui_pinyin_engine_page_index(server->pinyin) / GUI_PINYIN_PAGE_SIZE + 1,
-		page_count);
 	gui_font_draw_text(&panel, bounds.x - left + WM_PINYIN_PANEL_PADDING,
 		bounds.y - top + WM_PINYIN_PANEL_PADDING + server->pinyin_font_metrics.ascent,
-		server->pinyin_font, header, WM_PINYIN_PANEL_FOREGROUND);
+		server->pinyin_font, input, WM_PINYIN_PANEL_FOREGROUND);
 	visible_count = gui_pinyin_engine_visible_count(server->pinyin);
-	column_width = (bounds.w - 2 * WM_PINYIN_PANEL_PADDING) / WM_PINYIN_COLUMN_COUNT;
-	if (visible_count == 0)
-		gui_font_draw_text(&panel, bounds.x - left + WM_PINYIN_PANEL_PADDING,
-			bounds.y - top + WM_PINYIN_PANEL_PADDING + line_height +
-			server->pinyin_font_metrics.ascent, server->pinyin_font,
-			"No candidates", WM_PINYIN_PANEL_FOREGROUND);
+	candidate_x = bounds.x - left + WM_PINYIN_PANEL_PADDING;
+	candidate_right = bounds.x - left + bounds.w - WM_PINYIN_PANEL_PADDING;
 	for (size_t index = 0; index < visible_count; index++) {
-		int32_t x = bounds.x - left + WM_PINYIN_PANEL_PADDING +
-			(int32_t)(index % WM_PINYIN_COLUMN_COUNT * column_width);
-		int32_t y = bounds.y - top + WM_PINYIN_PANEL_PADDING +
-			(int32_t)(1 + index / WM_PINYIN_COLUMN_COUNT) * line_height;
+		int32_t y = bounds.y - top + WM_PINYIN_PANEL_PADDING + line_height +
+			WM_PINYIN_INPUT_CANDIDATE_GAP;
 		const char *candidate = gui_pinyin_engine_candidate(server->pinyin, index);
+		uint32_t label_width;
 
+		snprintf(label, sizeof(label), "%zu %s", index + 1,
+			 candidate != NULL ? candidate : "");
+		label_width = wm_pinyin_text_width(server, label);
+		if (candidate_x + (int32_t)label_width > candidate_right)
+			break;
 		if (candidate == gui_pinyin_engine_selected(server->pinyin))
-			gui_fill_rect(&panel, (gui_rect) { x, y - 1,
-				(int32_t)column_width, (int32_t)line_height },
+			gui_fill_rect(&panel, (gui_rect) { candidate_x - 3, y - 1,
+				(int32_t)label_width + 6, (int32_t)line_height },
 				WM_PINYIN_PANEL_HIGHLIGHT);
-		snprintf(label, sizeof(label), "%zu %s", index + 1, candidate);
-		gui_font_draw_text(&panel, x, y + server->pinyin_font_metrics.ascent,
+		gui_font_draw_text(&panel, candidate_x, y + server->pinyin_font_metrics.ascent,
 			server->pinyin_font, label, WM_PINYIN_PANEL_FOREGROUND);
+		candidate_x += (int32_t)label_width + WM_PINYIN_CANDIDATE_SPACING;
 	}
 }
 
@@ -3635,6 +3690,49 @@ static int wm_read_input(wm_server *server, int descriptor, int mouse)
 static void window_message(wm_window *client, const gui_protocol_header *header,
 			   const uint8_t *bytes, size_t payload_bytes)
 {
+	if (header->type == GUI_PROTOCOL_WINDOW_TEXT_CURSOR) {
+		int32_t x;
+		int32_t y;
+		uint32_t width;
+		uint32_t height;
+		int valid;
+
+		if (client->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
+		    !(client->client->capabilities & GUI_PROTOCOL_CAP_TEXT_CURSOR)) {
+			window_reject(client, GUI_PROTOCOL_WINDOW_TEXT_CURSOR, -EPERM);
+			return;
+		}
+		if (payload_bytes != sizeof(gui_protocol_wire_window_text_cursor)) {
+			window_reject(client, GUI_PROTOCOL_WINDOW_TEXT_CURSOR, -EINVAL);
+			return;
+		}
+		x = (int32_t)get_u32(bytes + 4);
+		y = (int32_t)get_u32(bytes + 8);
+		width = get_u32(bytes + 12);
+		height = get_u32(bytes + 16);
+		valid = width != 0 && height != 0;
+		if ((!valid && (width != 0 || height != 0 || x != 0 || y != 0)) ||
+		    (valid && (x < 0 || y < 0 || (uint32_t)x >= client->width ||
+		     (uint32_t)y >= client->height || width > client->width - (uint32_t)x ||
+		     height > client->height - (uint32_t)y))) {
+			window_reject(client, GUI_PROTOCOL_WINDOW_TEXT_CURSOR, -EINVAL);
+			return;
+		}
+		if (client->text_cursor_valid != valid ||
+		    (valid && (client->text_cursor.x != x || client->text_cursor.y != y ||
+		     client->text_cursor.w != (int32_t)width ||
+		     client->text_cursor.h != (int32_t)height))) {
+			client->text_cursor_valid = valid;
+			client->text_cursor = valid ?
+				(gui_rect) { x, y, (int32_t)width, (int32_t)height } :
+				(gui_rect) { 0 };
+			if (client->server->input_owner == client &&
+			    wm_pinyin_visible(client->server) &&
+			    wm_compose(client->server) == GUI_FLUSH_ERROR)
+				client->client->hello = -1;
+		}
+		return;
+	}
 	if (header->type == GUI_PROTOCOL_SURFACE_PATCH_BEGIN) {
 		(void)client_stage_patch(client, bytes);
 		return;
@@ -3851,7 +3949,8 @@ static void client_message(void *context, const gui_protocol_header *header,
 		} else {
 			client->capabilities = get_u32(bytes) &
 				(GUI_PROTOCOL_CAP_SURFACE_PATCH | GUI_PROTOCOL_CAP_WINDOW_OPACITY |
-				 GUI_PROTOCOL_CAP_BUTTON_CHANGES | GUI_PROTOCOL_CAP_TEXT_COMMIT);
+				 GUI_PROTOCOL_CAP_BUTTON_CHANGES | GUI_PROTOCOL_CAP_TEXT_COMMIT |
+				 (client->protocol_minor >= 2 ? GUI_PROTOCOL_CAP_TEXT_CURSOR : 0));
 			put_u32(capabilities, client->capabilities);
 			if (client_enqueue(client, GUI_PROTOCOL_CAPABILITIES_REPLY, capabilities, sizeof(capabilities)) < 0)
 				client->hello = -1;
@@ -4008,6 +4107,9 @@ static void client_message(void *context, const gui_protocol_header *header,
 		break;
 	case GUI_PROTOCOL_WINDOW_RESIZE:
 		window_payload_bytes = sizeof(gui_protocol_wire_window_resize);
+		break;
+	case GUI_PROTOCOL_WINDOW_TEXT_CURSOR:
+		window_payload_bytes = sizeof(gui_protocol_wire_window_text_cursor);
 		break;
 	case GUI_PROTOCOL_WINDOW_DESTROY:
 		window_payload_bytes = sizeof(gui_protocol_wire_window_id);

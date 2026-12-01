@@ -73,6 +73,8 @@ typedef struct {
 	uint32_t pending_height;
 	gui_surface_upload upload;
 	uint32_t capabilities;
+	gui_rect reported_text_cursor;
+	int reported_text_cursor_valid;
 	uint64_t base_frame;
 	int render_pending;
 	int destroy_queued;
@@ -102,10 +104,15 @@ static uint64_t terminal_now_ms(void)
 	return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
-static int terminal_cursor_visible(const terminal_state *state)
+static int terminal_cursor_valid(const terminal_state *state)
 {
 	return state->vt.view_offset == 0 && state->vt.cursor_visible && state->vt.cursor_row < state->vt.rows &&
-		state->vt.cursor_column < state->vt.columns &&
+		state->vt.cursor_column < state->vt.columns;
+}
+
+static int terminal_cursor_visible(const terminal_state *state)
+{
+	return terminal_cursor_valid(state) &&
 		(!state->vt.cursor_blink || state->cursor_blink_deadline == 0 || state->cursor_blink_on);
 }
 
@@ -1205,13 +1212,15 @@ static int terminal_negotiate(terminal_state *state, uint16_t minor)
 	if (gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_CAPABILITIES, sizeof(payload)) < 0)
 		return -1;
 	put32(frame + GUI_PROTOCOL_HEADER_SIZE, GUI_PROTOCOL_CAP_SURFACE_PATCH |
-	      GUI_PROTOCOL_CAP_WINDOW_OPACITY | GUI_PROTOCOL_CAP_TEXT_COMMIT);
+	      GUI_PROTOCOL_CAP_WINDOW_OPACITY | GUI_PROTOCOL_CAP_TEXT_COMMIT |
+	      GUI_PROTOCOL_CAP_TEXT_CURSOR);
 	if (write_full(state->fd, frame, GUI_PROTOCOL_HEADER_SIZE + sizeof(payload)) < 0 ||
 	    read_message(state->fd, &header, payload, sizeof(payload)) < 0 ||
 	    header.type != GUI_PROTOCOL_CAPABILITIES_REPLY || header.length != GUI_PROTOCOL_HEADER_SIZE + sizeof(payload) ||
 	    (get32(payload) & ~(GUI_PROTOCOL_CAP_SURFACE_PATCH |
 			 GUI_PROTOCOL_CAP_WINDOW_OPACITY |
-			 GUI_PROTOCOL_CAP_TEXT_COMMIT)) != 0)
+				 GUI_PROTOCOL_CAP_TEXT_COMMIT |
+				 GUI_PROTOCOL_CAP_TEXT_CURSOR)) != 0)
 		return -1;
 	state->capabilities = get32(payload);
 	return 0;
@@ -1316,6 +1325,40 @@ static int terminal_send_current_surface(terminal_state *state, int master)
 	if (state->surface_flow.retry_pending)
 		return 0;
 	return terminal_send_surface(state);
+}
+
+static int terminal_send_text_cursor(terminal_state *state)
+{
+	gui_rect bounds = { 0 };
+	int valid = terminal_cursor_valid(state);
+	uint8_t payload[sizeof(gui_protocol_wire_window_text_cursor)] = { 0 };
+
+	if (!(state->capabilities & GUI_PROTOCOL_CAP_TEXT_CURSOR))
+		return 0;
+	if (valid)
+		bounds = terminal_cursor_bounds(state, state->vt.cells,
+			state->vt.cursor_row, state->vt.cursor_column, state->vt.cursor_shape);
+	if (state->reported_text_cursor_valid == valid &&
+	    (!valid || (state->reported_text_cursor.x == bounds.x &&
+	     state->reported_text_cursor.y == bounds.y &&
+	     state->reported_text_cursor.w == bounds.w &&
+	     state->reported_text_cursor.h == bounds.h)))
+		return 0;
+	if (state->upload.frame_bytes != 0 || state->upload.active)
+		return 0;
+	put32(payload, state->window_id);
+	if (valid) {
+		put32(payload + 4, (uint32_t)bounds.x);
+		put32(payload + 8, (uint32_t)bounds.y);
+		put32(payload + 12, (uint32_t)bounds.w);
+		put32(payload + 16, (uint32_t)bounds.h);
+	}
+	if (gui_surface_upload_control(&state->upload, GUI_PROTOCOL_WINDOW_TEXT_CURSOR,
+		payload, sizeof(payload)) < 0)
+		return -1;
+	state->reported_text_cursor_valid = valid;
+	state->reported_text_cursor = bounds;
+	return 0;
 }
 
 static int terminal_send_title(terminal_state *state)
@@ -1581,6 +1624,8 @@ int main(int argc, char **argv)
 			if (app_gui_surface_retry_ready(&state.surface_flow))
 				state.render_pending = 1;
 			if (terminal_send_current_surface(&state, master) < 0)
+				break;
+			if (terminal_send_text_cursor(&state) < 0)
 				break;
 			if (state.upload.frame_bytes == 0 && terminal_send_title(&state) < 0)
 				break;

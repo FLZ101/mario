@@ -78,7 +78,8 @@ static void read_frame(int descriptor, gui_protocol_type expected)
 }
 
 static void create_window(int descriptor, int advertise_text_commit,
-		  uint32_t position_x, uint32_t position_y, uint32_t height)
+		  int advertise_text_cursor, uint32_t position_x,
+		  uint32_t position_y, uint32_t height)
 {
 	if (gui_protocol_encode_hello(frame, sizeof(frame),
 		&(gui_protocol_hello) { GUI_PROTOCOL_VERSION_MAJOR,
@@ -90,11 +91,15 @@ static void create_window(int descriptor, int advertise_text_commit,
 		if (gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_CAPABILITIES,
 			sizeof(gui_protocol_wire_capabilities)) < 0)
 			_exit(1);
-		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, GUI_PROTOCOL_CAP_TEXT_COMMIT);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, GUI_PROTOCOL_CAP_TEXT_COMMIT |
+			(advertise_text_cursor ? GUI_PROTOCOL_CAP_TEXT_CURSOR : 0));
 		write_full(descriptor, frame, GUI_PROTOCOL_HEADER_SIZE +
 			sizeof(gui_protocol_wire_capabilities));
 		read_frame(descriptor, GUI_PROTOCOL_CAPABILITIES_REPLY);
-		if (get_u32(frame + GUI_PROTOCOL_HEADER_SIZE) != GUI_PROTOCOL_CAP_TEXT_COMMIT)
+		if ((get_u32(frame + GUI_PROTOCOL_HEADER_SIZE) & GUI_PROTOCOL_CAP_TEXT_COMMIT) == 0 ||
+		    (advertise_text_cursor &&
+		     (get_u32(frame + GUI_PROTOCOL_HEADER_SIZE) &
+		      GUI_PROTOCOL_CAP_TEXT_CURSOR) == 0))
 			_exit(1);
 	}
 	if (gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_WINDOW_CREATE,
@@ -123,6 +128,19 @@ static void create_window(int descriptor, int advertise_text_commit,
 	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 8, position_y);
 	write_full(descriptor, frame, GUI_PROTOCOL_HEADER_SIZE +
 		sizeof(gui_protocol_wire_window_move));
+	if (advertise_text_cursor) {
+		if (gui_protocol_encode_header(frame, sizeof(frame),
+			GUI_PROTOCOL_WINDOW_TEXT_CURSOR,
+			sizeof(gui_protocol_wire_window_text_cursor)) < 0)
+			_exit(1);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, window_id);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 4, 120);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 8, 30);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 12, 2);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 16, 16);
+		write_full(descriptor, frame, GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_window_text_cursor));
+	}
 }
 
 static int open_log(const char *path)
@@ -168,6 +186,7 @@ static void append_event(const uint8_t *message, size_t bytes,
 int main(int argc, char **argv)
 {
 	int advertise_text_commit = 1;
+	int advertise_text_cursor = 0;
 	uint32_t position_x = 64;
 	uint32_t position_y = 64;
 	uint32_t window_height = 120;
@@ -185,6 +204,7 @@ int main(int argc, char **argv)
 		advertise_text_commit = 0;
 		argument_index++;
 	} else if (argc == 5 && !strcmp(argv[1], "--edge")) {
+		advertise_text_cursor = 1;
 		position_x = 780;
 		position_y = 692;
 		window_height = 48;
@@ -213,8 +233,8 @@ int main(int argc, char **argv)
 	if (ready_descriptor < 0)
 		return 1;
 	close(ready_descriptor);
-	create_window(descriptor, advertise_text_commit, position_x, position_y,
-		window_height);
+	create_window(descriptor, advertise_text_commit, advertise_text_cursor,
+		position_x, position_y, window_height);
 	ready_descriptor = open(ready_path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
 	if (ready_descriptor < 0)
 		return 1;

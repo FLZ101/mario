@@ -28,6 +28,7 @@ from lit_gui_test import (
     wait_for_frame_advance,
     wait_for_screen_rect,
     wait_for_solid_rect,
+    wait_for_solid_rects,
 )
 
 
@@ -52,6 +53,7 @@ class GuiDirectiveParserTests(unittest.TestCase):
                     "GUI-VISUAL-TEST:",
                     "GUI-CHECK-SCREEN: golden.ppm",
                     "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
+                    "GUI-CHECK-RECTS: 0 0 1 1 1 2 3; 1 1 1 1 4 5 6",
                     "GUI-CHECK-SCREEN-RECT: golden.ppm,1,1,2,2",
                     "GUI-CHECK-DIFFERENT: golden.ppm",
                     "GUI-CHECK-MATCH: golden.ppm",
@@ -61,7 +63,15 @@ class GuiDirectiveParserTests(unittest.TestCase):
         self.assertEqual(test.visual_test_markers, 1)
         self.assertEqual(
             [action for action, _value in test.actions],
-            ["visual-test", "screen", "rect", "screen-rect", "different", "match"],
+            [
+                "visual-test",
+                "screen",
+                "rect",
+                "rects",
+                "screen-rect",
+                "different",
+                "match",
+            ],
         )
 
     def test_rejects_missing_visual_assets(self) -> None:
@@ -92,6 +102,19 @@ class GuiDirectiveParserTests(unittest.TestCase):
             with self.subTest(directive=directive):
                 with self.assertRaises(GuiTestError):
                     self.parse(directive)
+
+    def test_rejects_invalid_rect_groups(self) -> None:
+        for value in (
+            "",
+            "0 0 1 1 1 2",
+            "-1 0 1 1 1 2 3",
+            "0 0 0 1 1 2 3",
+            "0 0 1 1 256 2 3",
+            "0 0 1 1 1 2 3; invalid",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(GuiTestError):
+                    self.parse(f"GUI-CHECK-RECTS: {value}")
 
     def test_checks_relocated_rectangles(self) -> None:
         solid = Image.new("RGB", (2, 2), (1, 2, 3))
@@ -134,6 +157,33 @@ class GuiDirectiveParserTests(unittest.TestCase):
                     patch("lit_gui_test.time.sleep"),
                 ):
                     self.assertFalse(check(qmp, fixed_value, 1))
+
+    def test_solid_rects_must_match_the_same_frame(self) -> None:
+        first_rect = (0, 0, 1, 1, 1, 2, 3)
+        second_rect = (2, 0, 1, 1, 4, 5, 6)
+        first_frame = Image.new("RGB", (3, 1))
+        first_frame.putpixel((0, 0), (1, 2, 3))
+        second_frame = Image.new("RGB", (3, 1))
+        second_frame.putpixel((2, 0), (4, 5, 6))
+        qmp = Mock()
+        with (
+            patch(
+                "lit_gui_test.dump_screen",
+                side_effect=(first_frame, second_frame),
+            ),
+            patch("lit_gui_test.time.monotonic", side_effect=(0, 0, 0, 1)),
+            patch("lit_gui_test.time.sleep"),
+        ):
+            self.assertFalse(wait_for_solid_rects(qmp, (first_rect, second_rect), 0.5))
+
+        combined_frame = Image.new("RGB", (3, 1))
+        combined_frame.putpixel((0, 0), (1, 2, 3))
+        combined_frame.putpixel((2, 0), (4, 5, 6))
+        with (
+            patch("lit_gui_test.dump_screen", return_value=combined_frame),
+            patch("lit_gui_test.time.monotonic", side_effect=(0, 0)),
+        ):
+            self.assertTrue(wait_for_solid_rects(qmp, (first_rect, second_rect), 0.5))
 
     def test_rect_search_requires_pixel_alignment_and_screen_bounds(self) -> None:
         screen = Image.new("RGB", (2, 2))

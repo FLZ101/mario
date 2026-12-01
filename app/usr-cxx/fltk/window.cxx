@@ -1,6 +1,8 @@
 #include "window.h"
 
 #include <FL/Fl.H>
+#include <FL/Fl_Input_.H>
+#include <FL/Fl_Text_Display.H>
 #include <FL/Fl_Tooltip.H>
 #include <FL/platform.H>
 #include <FL/fl_draw.H>
@@ -138,6 +140,32 @@ int event_key(uint32_t keysym)
 	return keysym < GUI_KEYSYM_SPECIAL_BASE ? keysym : 0;
 }
 
+bool input_cursor_bounds(Fl_Window *window, gui_rect surface, gui_rect &bounds)
+{
+	Fl_Widget *focus = Fl::focus();
+	int cursor_x;
+	int cursor_y;
+	int cursor_height;
+
+	if (focus == nullptr || !window->contains(focus) || surface.w <= 0 || surface.h <= 0)
+		return false;
+	if (auto *input = dynamic_cast<Fl_Input_ *>(focus)) {
+		if (!input->ime_cursor_position(cursor_x, cursor_y, cursor_height))
+			return false;
+	} else if (auto *display = dynamic_cast<Fl_Text_Display *>(focus)) {
+		if (!display->position_to_xy(display->insert_position(), &cursor_x, &cursor_y))
+			return false;
+		cursor_height = display->textsize();
+	} else {
+		return false;
+	}
+	cursor_x = std::clamp(cursor_x, 0, surface.w - 1);
+	cursor_y = std::clamp(cursor_y, 0, surface.h - 1);
+	cursor_height = std::clamp(cursor_height, 1, surface.h - cursor_y);
+	bounds = {cursor_x, cursor_y, std::min(2, surface.w - cursor_x), cursor_height};
+	return true;
+}
+
 class Event_Text {
 	char text_[5]{};
 	char *previous_ = Fl::e_text;
@@ -218,6 +246,19 @@ public:
 		watch();
 	}
 
+	void text_cursor(bool valid, gui_rect bounds)
+	{
+		if (!text_cursor_capable_ ||
+		    (valid == text_cursor_valid_ && (!valid ||
+		     (bounds.x == text_cursor_bounds_.x && bounds.y == text_cursor_bounds_.y &&
+		      bounds.w == text_cursor_bounds_.w && bounds.h == text_cursor_bounds_.h))))
+			return;
+		text_cursor_valid_ = valid;
+		text_cursor_bounds_ = valid ? bounds : gui_rect{};
+		text_cursor_pending_ = true;
+		watch();
+	}
+
 	gui_surface *pixels() const { return pixels_.get(); }
 	uint32_t id() const { return id_; }
 	gui_rect entire_surface() const { return {0, 0, pixels_->width, pixels_->height}; }
@@ -261,9 +302,10 @@ private:
 	gui_protocol_wire_window_move move_{};
 	bool title_pending_ = false, move_pending_ = false, resize_pending_ = false;
 	bool batch_ = false, patch_ = false, retry_ = false, button_changes_ = false;
-	bool text_commit_ = false;
+	bool text_commit_ = false, text_cursor_capable_ = false;
+	bool text_cursor_pending_ = false, text_cursor_valid_ = false;
 	unsigned failures_ = 0;
-	gui_rect dirty_{};
+	gui_rect dirty_{}, text_cursor_bounds_{};
 	Pixels pixels_, snapshot_;
 	gui_surface_upload upload_{};
 
@@ -279,7 +321,7 @@ private:
 			return;
 		const bool writing = startup_ < Startup::wait || gui_surface_upload_writable(&upload_) ||
 			(startup_ == Startup::ready && (title_pending_ || move_pending_ ||
-			 resize_pending_ || can_upload()));
+			 resize_pending_ || text_cursor_pending_ || can_upload()));
 		const int events = FL_READ | FL_EXCEPT | (writing ? FL_WRITE : 0);
 		if (events != fd_events_) {
 			Fl::remove_fd(fd_);
@@ -348,7 +390,8 @@ private:
 			return queue(GUI_PROTOCOL_CAPABILITIES,
 				     gui_protocol_wire_capabilities{GUI_PROTOCOL_CAP_SURFACE_PATCH |
 								    GUI_PROTOCOL_CAP_BUTTON_CHANGES |
-								    GUI_PROTOCOL_CAP_TEXT_COMMIT});
+								    GUI_PROTOCOL_CAP_TEXT_COMMIT |
+								    GUI_PROTOCOL_CAP_TEXT_CURSOR});
 		case Startup::create:
 			startup_ = Startup::wait;
 			resize_pending_ = title_pending_ = false;
@@ -374,6 +417,13 @@ private:
 			title_pending_ = false;
 			return queue_title(GUI_PROTOCOL_WINDOW_SET_TITLE,
 				gui_protocol_wire_window_set_title{id_, uint16_t(title_.size()), 0});
+		}
+		if (text_cursor_pending_) {
+			text_cursor_pending_ = false;
+			return queue(GUI_PROTOCOL_WINDOW_TEXT_CURSOR,
+				gui_protocol_wire_window_text_cursor{id_, text_cursor_bounds_.x,
+					text_cursor_bounds_.y, uint32_t(text_cursor_bounds_.w),
+					uint32_t(text_cursor_bounds_.h)});
 		}
 		if (!can_upload())
 			return true;
@@ -664,6 +714,8 @@ private:
 			patch_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_SURFACE_PATCH) != 0;
 			button_changes_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_BUTTON_CHANGES) != 0;
 			text_commit_ = (reply.capabilities_le & GUI_PROTOCOL_CAP_TEXT_COMMIT) != 0;
+			text_cursor_capable_ =
+				(reply.capabilities_le & GUI_PROTOCOL_CAP_TEXT_CURSOR) != 0;
 			// Enable 16 KiB/64 KiB batching only when the expanded send buffer is active.
 			upload_.batch = patch_ && batch_;
 			return true;
@@ -853,6 +905,10 @@ void Window_Driver::flush()
 		damage = {left, top, right - left, bottom - top};
 	}
 	pWindow->Fl_Window::flush();
+	gui_rect text_cursor{};
+	const bool text_cursor_valid = input_cursor_bounds(pWindow, peer_->entire_surface(),
+		text_cursor);
+	peer_->text_cursor(text_cursor_valid, text_cursor);
 	peer_->changed(damage);
 	// Push freshly drawn damage onto the nonblocking socket before sleeping in wait().
 	peer_->flush_output();

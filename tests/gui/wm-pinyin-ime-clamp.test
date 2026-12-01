@@ -12,8 +12,10 @@ GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-WAIT-FRAME:
-GUI-CHECK-RECT: 500 696 8 8 21 32 53
 GUI-SEND-KEY: spc
 SERIAL: printf '你' >/tmp/gui-ime-edge.expected; for attempt in $(seq 1 50); do test -s /tmp/gui-ime-edge.commits && break; sleep 0.1; done; cmp /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.expected
-SERIAL: kill $(cat /tmp/gui-ime-edge.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 650 680 8 8 21 32 53
 EXIT:

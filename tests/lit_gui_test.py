@@ -25,6 +25,7 @@ Directives:
   GUI-CHECK-SCREEN: golden.ppm
   GUI-CHECK-RECT: x y width height red green blue
   GUI-CHECK-RECT: anywhere width height red green blue
+  GUI-CHECK-RECTS: x y width height red green blue; ...
   GUI-CHECK-SCREEN-RECT: golden.ppm,x,y,width,height
   GUI-CHECK-SCREEN-RECT: golden.ppm,x,y,width,height,anywhere
   GUI-CHECK-DIFFERENT: golden.ppm
@@ -50,6 +51,8 @@ GUI-CHECK-* comparisons retry for at most five seconds after the screen-settle
 delay, or less if TIMEOUT is shorter. Image-based pointer actions use the
 same retry limit, without the screen-settle delay. Serial commands and
 application/frame readiness waits retain TIMEOUT.
+GUI-CHECK-RECTS requires every listed color rectangle to match one captured
+frame.
 The anywhere forms require an exact match anywhere on the guest screen. For
 GUI-CHECK-SCREEN-RECT, x and y still select the crop in the reference image.
 
@@ -361,6 +364,26 @@ class GuiTest:
                 ):
                     raise GuiTestError(f"{self.path}: invalid GUI-CHECK-RECT")
                 self.actions.append(("rect", values))
+            elif line.startswith("GUI-CHECK-RECTS:"):
+                rects = []
+                for group in line.split(":", 1)[1].split(";"):
+                    try:
+                        values = tuple(int(value) for value in group.split())
+                    except ValueError as exc:
+                        raise GuiTestError(
+                            f"{self.path}: invalid GUI-CHECK-RECTS"
+                        ) from exc
+                    if (
+                        len(values) != 7
+                        or values[0] < 0
+                        or values[1] < 0
+                        or values[2] <= 0
+                        or values[3] <= 0
+                        or any(value < 0 or value > 255 for value in values[4:])
+                    ):
+                        raise GuiTestError(f"{self.path}: invalid GUI-CHECK-RECTS")
+                    rects.append(values)
+                self.actions.append(("rects", tuple(rects)))
             elif line.startswith("GUI-CHECK-SCREEN-RECT:"):
                 self.actions.append(
                     (
@@ -416,6 +439,7 @@ class GuiTest:
             screenshot_actions = {
                 "screen",
                 "rect",
+                "rects",
                 "screen-rect",
                 "different",
                 "match",
@@ -441,6 +465,7 @@ class GuiTest:
                 "wait-frame",
                 "screen",
                 "rect",
+                "rects",
                 "screen-rect",
                 "different",
                 "match",
@@ -809,6 +834,28 @@ def wait_for_solid_rect(
                     (x, y, x + width, y + height)
                 ).get_flattened_data()
             )
+        ):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def wait_for_solid_rects(
+    qmp: Qmp, rects: tuple[tuple[int, ...], ...], timeout: float
+) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        image = dump_screen(qmp)
+        if all(
+            x + width <= image.width
+            and y + height <= image.height
+            and all(
+                pixel == (red, green, blue)
+                for pixel in image.crop(
+                    (x, y, x + width, y + height)
+                ).get_flattened_data()
+            )
+            for x, y, width, height, red, green, blue in rects
         ):
             return True
         time.sleep(0.05)
@@ -1260,6 +1307,13 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                     visual_failure = True
                     failures.append(
                         f"GUI-CHECK-RECT timed out after {visual_timeout:.1f}s: {value}"
+                    )
+            elif action == "rects":
+                time.sleep(SCREEN_SETTLE_DELAY)
+                if not wait_for_solid_rects(qmp, value, visual_timeout):
+                    visual_failure = True
+                    failures.append(
+                        f"GUI-CHECK-RECTS timed out after {visual_timeout:.1f}s: {value}"
                     )
             elif action == "screen-rect":
                 time.sleep(SCREEN_SETTLE_DELAY)

@@ -77,6 +77,94 @@
  int	x_putc(int);
 --- a/emacs.c
 +++ b/emacs.c
+@@ -1892,25 +1892,60 @@
+-static void
+-x_e_putc(int c)
+-{
+-	if (c == '\r' || c == '\n')
+-		x_col = 0;
+-	if (x_col < xx_cols) {
+-		x_putc(c);
+-		switch (c) {
+-		case BEL:
+-			break;
+-		case '\r':
+-		case '\n':
+-			break;
+-		case '\b':
+-			x_col--;
+-			break;
+-		default:
+-			if (!isu8cont(c))
+-				x_col++;
+-			break;
+-		}
+-	}
+-	if (x_adj_ok && (x_col < 0 || x_col >= (xx_cols - 2)))
+-		x_adjust();
+-}
++static void
++x_e_putc(int c)
++{
++	/* Count each UTF-8 character by its complete display width. */
++	static char multibyte[5];
++	static size_t multibyte_bytes;
++	static size_t multibyte_expected;
++	unsigned char byte = (unsigned char)c;
++
++	if (c == '\r' || c == '\n')
++		x_col = 0;
++	if (c == '\r' || c == '\n' || c == '\b') {
++		multibyte_bytes = 0;
++		multibyte_expected = 0;
++	}
++	if (x_col < xx_cols) {
++		x_putc(c);
++		switch (c) {
++		case BEL:
++			multibyte_bytes = 0;
++			multibyte_expected = 0;
++			break;
++		case '\r':
++		case '\n':
++			break;
++		case '\b':
++			x_col--;
++			break;
++		default:
++			if (isu8cont(byte)) {
++				if (multibyte_bytes != 0) {
++					multibyte[multibyte_bytes++] = byte;
++					if (multibyte_bytes == multibyte_expected) {
++						multibyte[multibyte_bytes] = '\0';
++						x_col += x_size(multibyte);
++						multibyte_bytes = 0;
++						multibyte_expected = 0;
++					}
++				}
++			} else {
++				if (multibyte_bytes != 0) {
++					x_col++;
++					multibyte_bytes = 0;
++					multibyte_expected = 0;
++				}
++				if (byte >= 0xc2 && byte <= 0xf4) {
++					multibyte[0] = byte;
++					multibyte_bytes = 1;
++					multibyte_expected = byte <= 0xdf ? 2 :
++						byte <= 0xef ? 3 : 4;
++				} else {
++					x_col++;
++				}
++			}
++			break;
++		}
++	}
++	if (x_adj_ok && (x_col < 0 || x_col >= (xx_cols - 2)))
++		x_adjust();
++}
+--- a/emacs.c
++++ b/emacs.c
 @@ -141,6 +141,7 @@
  static int	x_search(char *, int, int);
  static int	x_match(char *, char *);
@@ -210,3 +298,80 @@
  static int
  outofwin(void)
  {
+
+--- a/emacs.c
++++ b/emacs.c
+@@ -21,0 +22 @@
++#include <locale.h>
+@@ -22,0 +24 @@
++#include <wchar.h>
+@@ -135 +137 @@
+-static void	x_bs(int);
++static void	x_bs(char *);
+@@ -137 +139 @@
+-static int	x_size(int);
++static int	x_size(char *);
+@@ -475 +477 @@
+-			x_bs(*--cp);
++			x_bs(--cp);
+@@ -544 +546 @@
+-		j += x_size((unsigned char)*cp++);
++		j += x_size(cp++);
+@@ -568 +570 @@
+-		x_bs(*--cp);
++		x_bs(--cp);
+@@ -657 +659 @@
+-			x_bs((unsigned char)*--xcp);
++			x_bs(--xcp);
+@@ -665 +667 @@
+-x_bs(int c)
++x_bs(char *cp)
+@@ -669 +671 @@
+-	i = x_size(c);
++	i = x_size(cp);
+@@ -679 +678 @@
+-		size += x_size(*cp++);
++		size += x_size(cp++);
+@@ -684 +683 @@
+-x_size(int c)
++x_size(char *cp)
+@@ -685,0 +685,7 @@
++	static int locale_initialized;
++	mbstate_t state = { 0 };
++	wchar_t codepoint;
++	size_t length;
++	int width;
++	int c = (unsigned char)*cp;
++
+@@ -692 +698,13 @@
+-	return 1;
++	if (c < 0x80)
++		return 1;
++	if (!locale_initialized) {
++		(void)setlocale(LC_CTYPE, "");
++		locale_initialized = 1;
++	}
++	length = mbrtowc(&codepoint, cp, MB_CUR_MAX, &state);
++	if (length == (size_t)-1 || length == (size_t)-2 || length == 0)
++		return 1;
++	width = wcwidth(codepoint);
++	if (codepoint == 0x2764)
++		return 2;
++	return width < 0 ? 1 : width;
+@@ -1103 +1121 @@
+-		x_bs(*--cp);
++		x_bs(--cp);
+@@ -1155,2 +1173,2 @@
+-		x_bs(xcp[-1]);
+-		x_bs(xcp[-2]);
++		x_bs(xcp - 1);
++		x_bs(xcp - 2);
+@@ -1166 +1184 @@
+-		x_bs(xcp[-1]);
++		x_bs(xcp - 1);
+@@ -1172 +1190 @@
+-		x_bs(xcp[0]);
++		x_bs(xcp);
+@@ -2166 +2241 @@
+-			i += x_size((unsigned char)*rcp);
++			i += x_size(rcp);

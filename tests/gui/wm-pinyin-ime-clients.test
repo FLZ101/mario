@@ -1,6 +1,6 @@
 GUI-VISUAL-TEST:
 TIMEOUT: 20
-SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-* /tmp/imecvalue /tmp/imecmixed; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
 GUI-SEND-KEY: f8
@@ -37,10 +37,19 @@ GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-fltk-multiline-screen.png,205,164,29,19
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imec-m.pid)"
 GUI-WAIT-FRAME:
-SERIAL: printf '你好' >/tmp/imec-expected
-SERIAL: /usr/bin/terminal --command 'touch /tmp/imec-t.ready; IFS= read -r line; printf "%s" "$line" >/tmp/imec-t.value; touch /tmp/imec-t.done' >/tmp/imec-t.log 2>&1 & echo $! >/tmp/imec-t.pid
+SERIAL: printf 'touch /tmp/imec-t.ready\n' >/tmp/imec-t.env; printf '好' >/tmp/imec-expected
+SERIAL: ENV=/tmp/imec-t.env /usr/bin/terminal >/tmp/imec-t.log 2>&1 & echo $! >/tmp/imec-t.pid
 SERIAL-WAIT-FILE: /tmp/imec-t.ready
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/imec-t.log; do sleep 1; done
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEY: p
+GUI-SEND-KEY: r
+GUI-SEND-KEY: i
+GUI-SEND-KEY: n
+GUI-SEND-KEY: t
+GUI-SEND-KEY: f
+GUI-SEND-KEY: spc
+GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
 GUI-SEND-KEY: i
 GUI-SEND-KEY: h
@@ -48,10 +57,71 @@ GUI-SEND-KEY: a
 GUI-SEND-KEY: o
 GUI-SEND-KEY: spc
 GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-terminal.png,0,0,30,15,anywhere
+GUI-SEND-KEY: left
+GUI-SEND-KEY: backspace
+GUI-SEND-KEY: right
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEYS: shift,dot
+GUI-SEND-KEY: slash
+GUI-SEND-KEY: t
+GUI-SEND-KEY: m
+GUI-SEND-KEY: p
+GUI-SEND-KEY: slash
+GUI-SEND-KEY: i
+GUI-SEND-KEY: m
+GUI-SEND-KEY: e
+GUI-SEND-KEY: c
+GUI-SEND-KEY: v
+GUI-SEND-KEY: a
+GUI-SEND-KEY: l
+GUI-SEND-KEY: u
+GUI-SEND-KEY: e
 GUI-SEND-KEY: ret
-SERIAL-WAIT-FILE: /tmp/imec-t.done
-SERIAL: if cmp -s /tmp/imec-t.value /tmp/imec-expected; then printf 'imec-terminal-value-'; printf 'ok\n'; else printf 'imec-terminal-value-'; printf 'bad\n'; fi
+SERIAL-WAIT-FILE: /tmp/imecvalue
+SERIAL: if cmp -s /tmp/imecvalue /tmp/imec-expected; then printf 'imec-terminal-value-'; printf 'ok\n'; else printf 'imec-terminal-value-'; printf 'bad\n'; fi
 SERIAL-CHECK: imec-terminal-value-ok
+GUI-SEND-KEY: e
+GUI-SEND-KEY: c
+GUI-SEND-KEY: h
+GUI-SEND-KEY: o
+GUI-SEND-KEY: spc
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: spc
+GUI-SEND-KEYS: ctrl,spc
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEYS: left,right
+GUI-SEND-KEY: x
+GUI-SEND-KEY: spc
+GUI-SEND-KEYS: shift,dot
+GUI-SEND-KEY: spc
+GUI-SEND-KEY: slash
+GUI-SEND-KEY: t
+GUI-SEND-KEY: m
+GUI-SEND-KEY: p
+GUI-SEND-KEY: slash
+GUI-SEND-KEY: i
+GUI-SEND-KEY: m
+GUI-SEND-KEY: e
+GUI-SEND-KEY: c
+GUI-SEND-KEY: m
+GUI-SEND-KEY: i
+GUI-SEND-KEY: x
+GUI-SEND-KEY: e
+GUI-SEND-KEY: d
+GUI-SEND-KEY: ret
+SERIAL-WAIT-FILE: /tmp/imecmixed
+SERIAL: printf '你x\n' >/tmp/imecmixed-expected; if cmp -s /tmp/imecmixed /tmp/imecmixed-expected; then printf 'imec-terminal-wide-cursor-'; printf 'ok\n'; else printf 'imec-terminal-wide-cursor-'; printf 'bad\n'; od -An -tx1 /tmp/imecmixed 2>/dev/null; fi
+SERIAL-CHECK: imec-terminal-wide-cursor-ok
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imec-t.pid)"
 SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
