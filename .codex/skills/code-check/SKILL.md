@@ -115,6 +115,13 @@ interrupts are disabled, and configured lock-order inversions:
   `GUI-SEND-KEY`, `GUI-SEND-KEYS` (such as `meta_l,f` / `meta_l,w`), or
   `GUI-TYPE`. Note that checking menu dismissal alone (`GUI-CHECK-RECT` on the
   launcher popup column) does not prove the launched client created its window.
+  Likewise, after `GUI-SEND-KEYS: meta_l,f` (fullscreen toggle), `GUI-WAIT-FRAME:`
+  alone can be satisfied by an unrelated `mario-desktop` taskbar frame while the
+  client's `mode_pending` surface is still uploading (`terminal` defers resize
+  uploads by 100 ms via `app_gui_surface_defer`, and `mario-wm` drops client
+  key events while `mode_pending` is set). Wait for a fullscreen/restored visual
+  check or guest geometry/surface readiness before sending `GUI-TYPE` or client
+  keys.
 - **Isolate writable paths under `/tmp`**: Never mutate shared `/mnt` in a test
   unless that fixture explicitly mounts a test filesystem onto `/mnt`.
 - **Position-independent assertions**: Follow `AGENTS.md` by using

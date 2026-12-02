@@ -64,6 +64,7 @@ GUI_ZERO_TO_PRINTABLE_RE = re.compile(
     r"\s+(['\"])(?P<replacement>[^'\"]+)\2"
 )
 GUI_EXACT_GEOMETRY_RE = re.compile(r"^\s*#\s*code-check:\s*exact-geometry\b")
+GUI_MODIFIER_SHORTCUT_PREFIXES = ("meta_l,", "meta_r,", "alt,", "ctrl,")
 
 
 def load_config(path: Path) -> dict:
@@ -435,6 +436,7 @@ def scan_gui_test_file(path: Path, config: dict) -> list[tuple[Path, int, str]]:
     findings: list[tuple[Path, int, str]] = []
     exact_geometry = has_gui_exact_geometry_exception(lines)
     fullscreen_transition_seen = False
+    pending_fullscreen: int | None = None
 
     pending_launch: tuple[int, str] | None = None
     for number, key, value in steps:
@@ -470,12 +472,14 @@ def scan_gui_test_file(path: Path, config: dict) -> list[tuple[Path, int, str]]:
 
         if key == "GUI-SEND-KEYS" and GUI_FULLSCREEN_TOGGLE_RE.search(value):
             fullscreen_transition_seen = True
+            pending_fullscreen = number
         elif (
             not exact_geometry
             and fullscreen_transition_seen
             and key == "GUI-CHECK-RECT"
             and GUI_FIXED_RECT_RE.match(value)
         ):
+            pending_fullscreen = None
             findings.append(
                 (
                     path,
@@ -485,6 +489,39 @@ def scan_gui_test_file(path: Path, config: dict) -> list[tuple[Path, int, str]]:
                     "is under test (declare # code-check: exact-geometry)",
                 )
             )
+        elif pending_fullscreen is not None:
+            if key in (
+                "GUI-CHECK-RECT",
+                "GUI-CHECK-RECTS",
+                "GUI-CHECK-SCREEN-RECT",
+                "GUI-CHECK-SCREEN",
+                "GUI-CHECK-MATCH",
+                "GUI-CHECK-DIFFERENT",
+                "GUI-CLICK",
+                "GUI-RIGHT-CLICK",
+                "GUI-POINT",
+                "SERIAL-WAIT-FILE",
+                "SERIAL",
+            ):
+                pending_fullscreen = None
+            elif key in ("GUI-TYPE", "GUI-SEND-KEY", "GUI-SEND-KEYS"):
+                if key == "GUI-SEND-KEY" and value in config["gui_test_vt_keys"]:
+                    continue
+                if key == "GUI-SEND-KEYS" and value.startswith(
+                    GUI_MODIFIER_SHORTCUT_PREFIXES
+                ):
+                    continue
+                findings.append(
+                    (
+                        path,
+                        number,
+                        f"{key} after fullscreen toggle (line {pending_fullscreen}) "
+                        "with only GUI-WAIT-FRAME; wait for fullscreen/restored "
+                        "visual or guest readiness so mario-wm does not drop input "
+                        "while mode_pending is active",
+                    )
+                )
+                pending_fullscreen = None
 
         is_launcher_click = key == "GUI-CLICK" and any(
             asset in value for asset in config["gui_launcher_assets"]

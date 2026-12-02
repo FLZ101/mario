@@ -351,6 +351,31 @@ class CodeCheckTests(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertIn("mutates shared /mnt", findings[0][2])
 
+    def test_gui_input_after_fullscreen_toggle_without_mode_ready_is_flagged(self):
+        bad = self.write_file(
+            "tests/gui/fullscreen-input-race.test",
+            "GUI-VISUAL-TEST:\n"
+            "# code-check: exact-geometry (fullscreen bounds are under test)\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-WAIT-FRAME:\n"
+            "GUI-TYPE: size\n",
+        )
+        findings = check_code.scan_target(bad, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0][1], 5)
+        self.assertIn("mode_pending", findings[0][2])
+
+        synced = self.write_file(
+            "tests/gui/fullscreen-input-synced.test",
+            "GUI-VISUAL-TEST:\n"
+            "# code-check: exact-geometry (fullscreen bounds are under test)\n"
+            "GUI-SEND-KEYS: meta_l,f\n"
+            "GUI-WAIT-FRAME:\n"
+            "GUI-CHECK-RECT: 8 748 16 16 17 24 39\n"
+            "GUI-TYPE: size\n",
+        )
+        self.assertEqual(check_code.scan_target(synced, self.config, self.root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

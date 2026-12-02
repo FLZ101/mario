@@ -71,11 +71,13 @@ SERIAL: while test ! -e /tmp/gui-perf-many.input.4; do sleep 0.1; done; grep -qx
 SERIAL-CHECK: gui-performance: final input preserved
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 8 748 16 16 17 24 39
 GUI-TYPE: size
 SERIAL: while ! grep -qx '46 124' /tmp/gui-perf-many.size.4; do sleep 0.1; done
 GUI-CHECK-RECT: anywhere 8 8 4 83 137
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
+GUI-CHECK-SCREEN-RECT: assets/desktop-default.png,10,747,35,14,anywhere
 GUI-TYPE: size
 SERIAL: while ! grep -qx '10 36' /tmp/gui-perf-many.size.4; do sleep 0.1; done
 GUI-CHECK-RECT: anywhere 8 8 4 83 137
