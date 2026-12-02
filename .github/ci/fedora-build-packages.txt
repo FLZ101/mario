@@ -29,6 +29,7 @@ perl-core
 patch
 tar
 gzip
+lbzip2
 xz
 unzip
 bison

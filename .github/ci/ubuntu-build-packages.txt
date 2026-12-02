@@ -27,6 +27,7 @@ perl
 patch
 tar
 gzip
+lbzip2
 xz-utils
 unzip
 bison
