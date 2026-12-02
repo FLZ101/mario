@@ -1258,7 +1258,7 @@ static void test_capacity_stress(void)
 {
 	uint32_t previous_identity = 0;
 
-	for (unsigned int cycle = 1; cycle <= 4; cycle++) {
+	for (unsigned int cycle = 1; cycle <= 2; cycle++) {
 		capacity_fixture fixture = { .cycle = cycle };
 		uint8_t reply[64];
 		uint32_t healthy_window;

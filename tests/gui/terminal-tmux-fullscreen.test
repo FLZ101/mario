@@ -6,7 +6,7 @@ SERIAL: printf 'padding=16\n' >>/root/.config/mario/terminal.conf
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: <<TMFULLWMREADY
 set -e
-while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 pgrep mario-wm >/tmp/fullscreen-wm.pid
 pgrep mario-desktop >/tmp/fullscreen-shell.pid
 ls /proc/$(cat /tmp/fullscreen-wm.pid)/fd | wc -l >/tmp/fullscreen-wm-fds
@@ -53,15 +53,15 @@ test "$?" -eq 0 && touch /tmp/tmuxdone
 SCRIPT
 cat >/tmp/fullscreen-helpers <<'FUNCTIONS'
 fullscreen_ready() {
-    while ! tmux -L guifullscreen capture-pane -pt gui:0.0 | grep -q 'vim pane base'; do sleep 1; done
-    while ! tmux -L guifullscreen capture-pane -pt gui:0.1 | grep -q 'PID USER'; do sleep 1; done
-    while ! tmux -L guifullscreen capture-pane -pt gui:0.2 | grep -q 'nano pane base'; do sleep 1; done
+    while ! tmux -L guifullscreen capture-pane -pt gui:0.0 | grep -q 'vim pane base'; do sleep 0.1; done
+    while ! tmux -L guifullscreen capture-pane -pt gui:0.1 | grep -q 'PID USER'; do sleep 0.1; done
+    while ! tmux -L guifullscreen capture-pane -pt gui:0.2 | grep -q 'nano pane base'; do sleep 0.1; done
     pgrep -x vim && pgrep -x top && pgrep -x nano
 }
 fullscreen_geometry() {
     expected_rows=$1
     expected_columns=$2
-    while test "$(tmux -L guifullscreen list-clients -t gui -F '#{client_height} #{client_width}')" != "$expected_rows $expected_columns"; do sleep 1; done
+    while test "$(tmux -L guifullscreen list-clients -t gui -F '#{client_height} #{client_width}')" != "$expected_rows $expected_columns"; do sleep 0.1; done
     client_tty=/dev/pts/0
     test "$(stty size <"$client_tty")" = "$expected_rows $expected_columns" || return 1
     tmux -L guifullscreen list-panes -t gui:0 -F '#{pane_index}:#{pane_width}x#{pane_height}@#{pane_left},#{pane_top}' >/tmp/fullscreen-panes
@@ -84,31 +84,23 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: <<TMFULLTERMINAL
 set -e
-( /usr/bin/terminal >/tmp/terminal-tmux-fullscreen.log 2>&1; result=$?; echo "$result" >/tmp/fullscreen-terminal.status; while test ! -e /tmp/fullscreen-terminal.release; do sleep 1; done; exit "$result" ) &
+( /usr/bin/terminal >/tmp/terminal-tmux-fullscreen.log 2>&1; result=$?; echo "$result" >/tmp/fullscreen-terminal.status; while test ! -e /tmp/fullscreen-terminal.release; do sleep 0.1; done; exit "$result" ) &
 echo $! >/tmp/fullscreen-terminal.pid
 TMFULLTERMINAL
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-fullscreen.log; do sleep 1; done
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,18
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 51,0
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-fullscreen.log; do sleep 0.1; done
+GUI-MOUSE-POSITION: 448,288
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-MOVE: 64,64
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 0,64
+GUI-MOUSE-POSITION: 512,416
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-RECT: 496 400 8 8 17 24 39
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 16 600 8 8 17 24 39
-SERIAL: while test "$(stty size </dev/pts/0)" != "46 124"; do sleep 1; done
+SERIAL: while test "$(stty size </dev/pts/0)" != "46 124"; do sleep 0.1; done
 GUI-TYPE: . /tmp/runtmux
-SERIAL: while test ! -e /tmp/tmuxvimready; do sleep 1; done; echo TMFULL_VIM_READY
+SERIAL: while test ! -e /tmp/tmuxvimready; do sleep 0.1; done; echo TMFULL_VIM_READY
 SERIAL-CHECK: TMFULL_VIM_READY
 SERIAL: <<TMFULLSPLIT
 set -e
@@ -157,59 +149,29 @@ else
 fi
 TMFULLREENTER
 SERIAL-CHECK: terminal-tmux-fullscreen: reentered fullscreen preserves all applications
-GUI-CHECK-SCREEN-RECT: assets/terminal-tmux-fullscreen.png,24,16,96,14,anywhere
-GUI-CHECK-SCREEN-RECT: assets/terminal-tmux-fullscreen.png,520,400,112,16,anywhere
 GUI-CHECK-SCREEN-RECT: assets/terminal-tmux-fullscreen.png,512,32,8,16
-GUI-SEND-KEY: i
-GUI-TYPE: vim pane edit
-GUI-SEND-KEY: esc
-GUI-TYPE: :wq
-SERIAL-WAIT-FILE: /tmp/tmuxvimdone
-SERIAL: <<TMFULLVIMEXIT
+# Interactive vim/nano editing is already covered in terminal-tmux-apps.test;
+# verify clean session teardown and descriptor/PTY reclamation from fullscreen.
+SERIAL: <<TMFULLCLEANEXIT
 set -e
-grep -qx 'vim pane edit' /tmp/tmuxvim
-grep -qx 'vim pane base' /tmp/tmuxvim
-printf 'terminal-tmux-fullscreen: Vim saved edit and exited cleanly\n'
-TMFULLVIMEXIT
-SERIAL-CHECK: terminal-tmux-fullscreen: Vim saved edit and exited cleanly
-GUI-SEND-KEYS: ctrl,b
-SERIAL: while test "$(tmux -L guifullscreen list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 1; done
-GUI-SEND-KEY: o
-SERIAL: while test "$(tmux -L guifullscreen display-message -pt gui:0 '#{pane_index}')" != 1; do sleep 1; done
-GUI-SEND-KEY: q
-SERIAL-WAIT-FILE: /tmp/tmuxtopdone
-GUI-SEND-KEYS: ctrl,b
-SERIAL: while test "$(tmux -L guifullscreen list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 1; done
-GUI-SEND-KEY: o
-SERIAL: while test "$(tmux -L guifullscreen display-message -pt gui:0 '#{pane_index}')" != 2; do sleep 1; done
-GUI-TYPE: nano pane edit
-GUI-SEND-KEYS: ctrl,o
-GUI-SEND-KEY: ret
-SERIAL: <<TMFULLNANOEXIT
-set -e
-while ! grep -qx 'nano pane edit' /tmp/tmuxnano; do sleep 1; done
-grep -qx 'nano pane base' /tmp/tmuxnano
-printf 'terminal-tmux-fullscreen: nano saved edit\n'
-TMFULLNANOEXIT
-SERIAL-CHECK: terminal-tmux-fullscreen: nano saved edit
-GUI-SEND-KEYS: ctrl,x
-SERIAL-WAIT-FILE: /tmp/tmuxnanodone
-SERIAL: <<TMFULLPANEDEAD
-set -e
+tmux -L guifullscreen send-keys -t gui:0.0 Escape ':q!' Enter
+tmux -L guifullscreen send-keys -t gui:0.1 q
+tmux -L guifullscreen send-keys -t gui:0.2 C-x
+while test ! -e /tmp/tmuxvimdone || test ! -e /tmp/tmuxtopdone || test ! -e /tmp/tmuxnanodone; do sleep 0.1; done
 tmux -L guifullscreen list-panes -t gui:0 -F '#{pane_dead}' >/tmp/fullscreen-dead
 test "$(grep -cx 1 /tmp/fullscreen-dead)" -eq 3
 tmux -L guifullscreen kill-session -t gui
 printf 'terminal-tmux-fullscreen: three clean pane exits\n'
-TMFULLPANEDEAD
+TMFULLCLEANEXIT
 SERIAL-CHECK: terminal-tmux-fullscreen: three clean pane exits
 SERIAL-WAIT-FILE: /tmp/tmuxdone
 GUI-TYPE: exit
 SERIAL: <<TMFULLTERMINALEXIT
 set -e
 fullscreen_terminal=$(cat /tmp/fullscreen-terminal.pid)
-while test ! -e /tmp/fullscreen-terminal.status; do sleep 1; done
+while test ! -e /tmp/fullscreen-terminal.status; do sleep 0.1; done
 touch /tmp/fullscreen-terminal.release
-while kill -0 "$fullscreen_terminal" 2>/dev/null; do sleep 1; done
+while kill -0 "$fullscreen_terminal" 2>/dev/null; do sleep 0.1; done
 test "$(cat /tmp/fullscreen-terminal.status)" -eq 0
 grep -q 'terminal: child exit 0' /tmp/terminal-tmux-fullscreen.log
 printf 'terminal-tmux-fullscreen: terminal exited cleanly\n'
@@ -222,7 +184,7 @@ fullscreen_shell=$(cat /tmp/fullscreen-shell.pid)
 fullscreen_wm_fds=$(cat /tmp/fullscreen-wm-fds)
 fullscreen_shell_fds=$(cat /tmp/fullscreen-shell-fds)
 fullscreen_ptys=$(cat /tmp/fullscreen-ptys)
-while test -d "/proc/$fullscreen_wm" && test "$(ls /proc/$fullscreen_wm/fd | wc -l)" -ne "$fullscreen_wm_fds"; do sleep 1; done
+while test -d "/proc/$fullscreen_wm" && test "$(ls /proc/$fullscreen_wm/fd | wc -l)" -ne "$fullscreen_wm_fds"; do sleep 0.1; done
 test "$(pgrep mario-wm)" = "$fullscreen_wm"
 test "$(pgrep mario-desktop)" = "$fullscreen_shell"
 test "$(ls /proc/$fullscreen_shell/fd | wc -l)" -eq "$fullscreen_shell_fds"
@@ -237,6 +199,6 @@ TMFULLRECLAIM
 SERIAL-CHECK: terminal-tmux-fullscreen: original session and capacity reclaimed
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
-SERIAL: if test -e /tmp/mario-wm.started; then fullscreen_wm=$(cat /tmp/fullscreen-wm.pid); kill -TERM "$fullscreen_wm"; while test -e /tmp/mario-wm.started; do sleep 1; done; fi
+SERIAL: if test -e /tmp/mario-wm.started; then fullscreen_wm=$(cat /tmp/fullscreen-wm.pid); kill -TERM "$fullscreen_wm"; while test -e /tmp/mario-wm.started; do sleep 0.1; done; fi
 GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

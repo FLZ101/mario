@@ -15,16 +15,13 @@ SERIAL: <<TEXTVT
 TEXTVT
 SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-fullscreen.*; /usr/bin/mario-wm --diagnostics >>/tmp/mario-wm.log 2>&1 & wm_pid=$!
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done; shell_pid=$(pgrep mario-desktop)
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done; shell_pid=$(pgrep mario-desktop)
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
-SERIAL: ( /usr/bin/test/gui-wm-client.exe --fullscreen; fixture_status=$?; printf '%s\n' "$fixture_status" >/tmp/gui-fullscreen.status-new; mv /tmp/gui-fullscreen.status-new /tmp/gui-fullscreen.status; while test ! -e /tmp/gui-fullscreen.release; do sleep 1; done; exit "$fixture_status" ) >/tmp/gui-fullscreen.log 2>&1 & client_pid=$!
+SERIAL: ( /usr/bin/test/gui-wm-client.exe --fullscreen; fixture_status=$?; printf '%s\n' "$fixture_status" >/tmp/gui-fullscreen.status-new; mv /tmp/gui-fullscreen.status-new /tmp/gui-fullscreen.status; while test ! -e /tmp/gui-fullscreen.release; do sleep 0.1; done; exit "$fixture_status" ) >/tmp/gui-fullscreen.log 2>&1 & client_pid=$!
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.ready
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-CHECK-RECT: 680 80 128 96 221 136 68
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 57,17
+GUI-CHECK-RECTS: 144 112 32 32 34 86 136; 680 80 128 96 221 136 68
+GUI-MOUSE-POSITION: 200,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
@@ -32,36 +29,17 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-target
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-2
 GUI-SEND-KEY: a
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-CHECK-RECT: 680 80 128 96 221 136 68
+GUI-CHECK-RECTS: 144 112 32 32 34 86 136; 680 80 128 96 221 136 68
 SERIAL: touch /tmp/gui-fullscreen.commit-2
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-2
 GUI-CHECK-RECT: 0 0 1024 128 68 136 102
 GUI-CHECK-SCREEN: assets/wm-fullscreen.png
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-POSITION: 0,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.edge-top-left
 GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 7,0
+GUI-MOUSE-POSITION: 1023,767
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.edge-bottom
@@ -72,8 +50,7 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-3
 GUI-CHECK-RECT: 0 0 1000 768 68 136 102
 SERIAL: touch /tmp/gui-fullscreen.commit-3
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-3
-GUI-CHECK-RECT: 144 112 320 192 34 86 136
-GUI-CHECK-RECT: 680 80 128 96 221 136 68
+GUI-CHECK-RECTS: 144 112 320 192 34 86 136; 680 80 128 96 221 136 68
 GUI-CHECK-SCREEN-RECT: assets/wm-fullscreen-restored.png,0,0,900,740
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-4
@@ -91,28 +68,14 @@ SERIAL: touch /tmp/gui-fullscreen.commit-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-sibling
 GUI-CHECK-RECT: 144 112 320 192 34 86 136
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,-127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -61,127
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 0,28
+GUI-MOUSE-POSITION: 200,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-6
 GUI-SEND-KEY: f1
-SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done; touch /tmp/gui-fullscreen.commit-6
+SERIAL: while test -e /tmp/mario-wm.ready; do sleep 0.1; done; touch /tmp/gui-fullscreen.commit-6
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-6
 SERIAL: test ! -e /tmp/mario-wm.ready && test $(pgrep mario-wm) = "$wm_pid" && test $(pgrep mario-desktop) = "$shell_pid" && printf 'fullscreen: suspended mode and session survive\n'
 SERIAL-CHECK: fullscreen: suspended mode and session survive
@@ -122,22 +85,14 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 0 0 1024 128 68 136 102
 GUI-CHECK-SCREEN: assets/wm-fullscreen.png
-SERIAL: kill "$shell_pid"; while test $(grep -c 'private connection ready' /tmp/mario-wm.log) -lt 2; do sleep 1; done; replacement=$(pgrep mario-desktop); test "$replacement" != "$shell_pid" && test $(pgrep mario-wm) = "$wm_pid" && printf 'fullscreen: replacement shell retains owner\n'
+SERIAL: kill "$shell_pid"; while test $(grep -c 'private connection ready' /tmp/mario-wm.log) -lt 2; do sleep 0.1; done; replacement=$(pgrep mario-desktop); test "$replacement" != "$shell_pid" && test $(pgrep mario-wm) = "$wm_pid" && printf 'fullscreen: replacement shell retains owner\n'
 SERIAL-CHECK: fullscreen: replacement shell retains owner
 GUI-CHECK-RECT: 0 0 1024 128 68 136 102
 GUI-CHECK-SCREEN: assets/wm-fullscreen.png
 GUI-SEND-KEYS: meta_l,w
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.sibling-live
 GUI-CHECK-RECT: 680 80 128 96 221 136 68
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 12,0
+GUI-MOUSE-POSITION: 720,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up

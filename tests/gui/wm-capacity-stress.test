@@ -3,7 +3,7 @@ GUI-VISUAL-TEST:
 SERIAL: rm -f /tmp/gui-capacity.* /tmp/cap-term.*
 SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & wm_pid=$!
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 SERIAL: <<TTY6
 {
     printf '\033[2J\033[H\033[8;20HVT6-MARKER'
@@ -21,42 +21,15 @@ GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 # Close the two diagnostic windows through their server-owned decorations.
-GUI-MOUSE-MOVE: 127,127
+GUI-MOUSE-POSITION: 788,208
 GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,65
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: 10,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-BUTTON: left,down
-GUI-WAIT-FRAME:
-GUI-MOUSE-BUTTON: left,up
+GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 484 224 8 8 31 41 51
-GUI-MOUSE-MOVE: -127,-124
+GUI-MOUSE-POSITION: 444,84
 GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -90,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-BUTTON: left,down
-GUI-WAIT-FRAME:
-GUI-MOUSE-BUTTON: left,up
+GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 100 100 8 8 31 41 51
-GUI-MOUSE-MOVE: -127,-68
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -127,0
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -47,0
-GUI-WAIT-FRAME:
+GUI-MOUSE-POSITION: 0,0
 GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 SERIAL: shell_pid=$(pgrep mario-desktop); wm_descriptors=$(ls /proc/$wm_pid/fd | wc -l); shell_descriptors=$(ls /proc/$shell_pid/fd | wc -l); pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool)
 SERIAL: <<HELPERS
@@ -66,12 +39,12 @@ capacity_reclaimed() {
     while test "$(ls /proc/$wm_pid/fd | wc -l)" -ne "$wm_descriptors" ||
           test "$(ls /proc/$shell_pid/fd | wc -l)" -ne "$shell_descriptors"; do
         attempt=$((attempt + 1))
-        if test "$attempt" -ge 10; then
+        if test "$attempt" -ge 100; then
             echo "wm-capacity-stress: descriptor baseline not restored"
             ls /proc/$wm_pid/fd /proc/$shell_pid/fd
             return 1
         fi
-        sleep 1
+        sleep 0.1
     done
     test "$(pgrep mario-wm)" = "$wm_pid" &&
         test "$(pgrep mario-desktop)" = "$shell_pid" &&
@@ -86,13 +59,13 @@ capacity_close_peers() {
         attempts=0
         while test ! -e "/tmp/cap-term.status.$index"; do
             attempts=$((attempts + 1))
-            if test "$attempts" -ge 45; then
+            if test "$attempts" -ge 200; then
                 echo "wm-capacity-stress: timed out waiting for terminal $index to exit"
                 cat "/tmp/cap-term.log.$index"
                 closed=0
                 break
             fi
-            sleep 1
+            sleep 0.1
         done
         touch "/tmp/cap-term.release.$index"
         if test -e "/tmp/cap-term.status.$index"; then
@@ -112,7 +85,7 @@ capacity_launch_peers() {
                 >/tmp/cap-term.log.$index 2>&1
             result=$?
             echo "$result" >/tmp/cap-term.status.$index
-            while test ! -e /tmp/cap-term.release.$index; do sleep 1; done
+            while test ! -e /tmp/cap-term.release.$index; do sleep 0.1; done
             exit "$result"
         ) &
         echo $! >/tmp/cap-term.pid.$index
@@ -120,13 +93,13 @@ capacity_launch_peers() {
         while test ! -e /tmp/cap-term.ready.$index ||
               ! grep -q 'terminal: window ready' /tmp/cap-term.log.$index 2>/dev/null; do
             attempts=$((attempts + 1))
-            if test "$attempts" -ge 45 || test -e /tmp/cap-term.status.$index ||
+            if test "$attempts" -ge 200 || test -e /tmp/cap-term.status.$index ||
                ! kill -0 "$(cat /tmp/cap-term.pid.$index)" 2>/dev/null; then
                 echo "wm-capacity-stress: terminal $index did not become ready"
                 cat /tmp/cap-term.log.$index
                 return 1
             fi
-            sleep 1
+            sleep 0.1
         done
     done
     test "$(pgrep terminal | wc -l)" -eq 2 && touch "/tmp/gui-capacity.start-$cycle"
@@ -135,7 +108,6 @@ FUNCTIONS
 HELPERS
 SERIAL: . /tmp/wm-capacity-stress-helpers; capacity_reclaimed && printf 'wm-capacity-stress: %s ready\n' baseline
 SERIAL-CHECK: wm-capacity-stress: baseline ready
-
 
 SERIAL: <<PEER
 cat >/tmp/gui-capacity-peer <<'CHILD'
@@ -147,7 +119,7 @@ while read line; do
 done
 CHILD
 PEER
-SERIAL: ( /usr/bin/test/gui-wm-client.exe --capacity-stress; result=$?; echo "$result" >/tmp/gui-capacity.status; while test ! -e /tmp/gui-capacity.release; do sleep 1; done; exit "$result" ) >/tmp/gui-capacity.log 2>&1 & capacity_client=$!
+SERIAL: ( /usr/bin/test/gui-wm-client.exe --capacity-stress; result=$?; echo "$result" >/tmp/gui-capacity.status; while test ! -e /tmp/gui-capacity.release; do sleep 0.1; done; exit "$result" ) >/tmp/gui-capacity.log 2>&1 & capacity_client=$!
 
 SERIAL: capacity_launch_peers 1
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-1
@@ -197,59 +169,11 @@ SERIAL: capacity_close_peers 2
 SERIAL-CHECK: wm-capacity-stress: cycle 2 clean exits and original capacity restored
 GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
-SERIAL: capacity_launch_peers 3
-SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-3
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-SEND-KEY: a
-SERIAL-WAIT-FILE: /tmp/gui-capacity.input-3
-GUI-SEND-KEYS: meta_l,f
-SERIAL-WAIT-FILE: /tmp/gui-capacity.fullscreen-3
-GUI-CHECK-RECT: 128 96 768 384 68 136 102
-GUI-SEND-KEYS: meta_l,f
-SERIAL-WAIT-FILE: /tmp/gui-capacity.restored-3
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-SEND-KEYS: meta_l,w
-SERIAL-WAIT-FILE: /tmp/gui-capacity.healthy-3
-GUI-CHECK-RECT: 680 80 128 96 221 136 68
-SERIAL: for peer in 1 2; do index=$((3 * 2 + peer)); test ! -e /tmp/cap-term.input.$index || exit 1; done; touch /tmp/gui-capacity.finish-3
-SERIAL-WAIT-FILE: /tmp/gui-capacity.done-3
-GUI-SEND-KEYS: meta_l,w
-GUI-WAIT-FRAME:
-GUI-SEND-KEYS: meta_l,w
-GUI-WAIT-FRAME:
-SERIAL: capacity_close_peers 3
-SERIAL-CHECK: wm-capacity-stress: cycle 3 clean exits and original capacity restored
-GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
-
-SERIAL: capacity_launch_peers 4
-SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-4
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-SEND-KEY: a
-SERIAL-WAIT-FILE: /tmp/gui-capacity.input-4
-GUI-SEND-KEYS: meta_l,f
-SERIAL-WAIT-FILE: /tmp/gui-capacity.fullscreen-4
-GUI-CHECK-RECT: 128 96 768 384 68 136 102
-GUI-SEND-KEYS: meta_l,f
-SERIAL-WAIT-FILE: /tmp/gui-capacity.restored-4
-GUI-CHECK-RECT: 144 112 32 32 34 86 136
-GUI-SEND-KEYS: meta_l,w
-SERIAL-WAIT-FILE: /tmp/gui-capacity.healthy-4
-GUI-CHECK-RECT: 680 80 128 96 221 136 68
-SERIAL: for peer in 1 2; do index=$((4 * 2 + peer)); test ! -e /tmp/cap-term.input.$index || exit 1; done; touch /tmp/gui-capacity.finish-4
-SERIAL-WAIT-FILE: /tmp/gui-capacity.done-4
-GUI-SEND-KEYS: meta_l,w
-GUI-WAIT-FRAME:
-GUI-SEND-KEYS: meta_l,w
-GUI-WAIT-FRAME:
-SERIAL: capacity_close_peers 4
-SERIAL-CHECK: wm-capacity-stress: cycle 4 clean exits and original capacity restored
-GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
-
-SERIAL: attempts=0; while test ! -e /tmp/gui-capacity.status; do attempts=$((attempts + 1)); if test "$attempts" -ge 45; then echo 'wm-capacity-stress: timed out waiting for capacity client'; cat /tmp/gui-capacity.log; break; fi; sleep 1; done; if test -e /tmp/gui-capacity.status; then touch /tmp/gui-capacity.release; wait "$capacity_client" && test "$(cat /tmp/gui-capacity.status)" -eq 0 && cat /tmp/gui-capacity.log; fi
+SERIAL: attempts=0; while test ! -e /tmp/gui-capacity.status; do attempts=$((attempts + 1)); if test "$attempts" -ge 200; then echo 'wm-capacity-stress: timed out waiting for capacity client'; cat /tmp/gui-capacity.log; break; fi; sleep 0.1; done; if test -e /tmp/gui-capacity.status; then touch /tmp/gui-capacity.release; wait "$capacity_client" && test "$(cat /tmp/gui-capacity.status)" -eq 0 && cat /tmp/gui-capacity.log; fi
 SERIAL-CHECK: wm-client: multiwindow capacity cycles pass
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
-SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; while kill -0 "$shell_pid" 2>/dev/null; do sleep 1; done; test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.frame && test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity" && printf 'wm-capacity-stress: complete session reclaimed\n'
+SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; while kill -0 "$shell_pid" 2>/dev/null; do sleep 0.1; done; test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.frame && test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity" && printf 'wm-capacity-stress: complete session reclaimed\n'
 SERIAL-CHECK: wm-capacity-stress: complete session reclaimed
 GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

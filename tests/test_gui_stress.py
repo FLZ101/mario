@@ -122,12 +122,12 @@ exit "$result"
     def test_bounds_wait_for_each_unreclaimed_resource(self):
         for resource in ("WM_DELAY", "SHELL_DELAY", "TERMINAL_DELAY", "PTY_DELAY"):
             with self.subTest(resource=resource):
-                result = self.run_reclamation(**{resource: 100})
+                result = self.run_reclamation(**{resource: 200})
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn("baseline not restored", result.stdout)
                 self.assertIn("terminal processes:", result.stdout)
                 self.assertIn("available PTYs", result.stdout)
-                self.assertIn("sleeps=9\n", result.stdout)
+                self.assertIn("sleeps=99\n", result.stdout)
 
     def test_rejects_replacement_wm_or_desktop(self):
         for process in ("CURRENT_WM_PID", "CURRENT_SHELL_PID"):
@@ -139,7 +139,7 @@ exit "$result"
         result = self.run_reclamation(PTY_OUTPUT="unavailable")
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("baseline not restored", result.stdout)
-        self.assertIn("sleeps=9\n", result.stdout)
+        self.assertIn("sleeps=99\n", result.stdout)
 
 
 if __name__ == "__main__":
