@@ -130,9 +130,9 @@ void moves(const std::string &target)
 	}
 }
 
-void interrupted()
+void interrupted(const std::string &base = "/tmp")
 {
-	const std::string source = "/tmp/fm-source", target = "/tmp/fm-target";
+	const std::string source = base + "/fm-source", target = base + "/fm-target";
 	directory(source);
 	directory(target);
 	Observer job;
@@ -187,16 +187,20 @@ void interrupted()
 	check(absent(target + "/tree") && !absent(source + "/tree/special"), "unsupported descendant preserves the source tree");
 	exact(source + "/tree/first", large);
 
-	directory(source + "/busy");
-	write_file(source + "/busy/data", "completed destination survives");
-	const int pinned = open((source + "/busy").c_str(), O_DIRECTORY | O_RDONLY);
-	check(pinned >= 0, "keep the MarioFS directory busy during removal");
-	job.run({source, target, {"busy"}, CopyAction::move}, CopyState::failed, EBUSY);
-	const auto retained = job.results.front();
-	check(retained.destination_complete && retained.source_remaining == 1 &&
-	      std::string_view(retained.first_remaining.data()) == "busy", "report the remaining source directory");
-	exact(target + "/busy/data", "completed destination survives");
-	check(absent(source + "/busy/data") && close(pinned) == 0, "child was removed before the busy directory");
+	if (base != "/tmp") {
+		directory(source + "/busy");
+		write_file(source + "/busy/data", "completed destination survives");
+		const int pinned = open((source + "/busy").c_str(), O_DIRECTORY | O_RDONLY);
+		check(pinned >= 0, "keep the MarioFS directory busy during removal");
+		job.run({source, target, {"busy"}, CopyAction::move}, CopyState::failed, EBUSY);
+		const auto retained = job.results.front();
+		check(retained.destination_complete && retained.source_remaining == 1 &&
+		      std::string_view(retained.first_remaining.data()) == "busy", "report the remaining source directory");
+		exact(target + "/busy/data", "completed destination survives");
+		check(absent(source + "/busy/data") && close(pinned) == 0, "child was removed before the busy directory");
+	}
+	job.run({base, {}, {"fm-source"}, CopyAction::remove});
+	job.run({base, {}, {"fm-target"}, CopyAction::remove});
 }
 
 std::string find_slot(const std::string &store)
@@ -214,7 +218,7 @@ std::string find_slot(const std::string &store)
 	return name;
 }
 
-void trash(const std::string &volume)
+void trash(const std::string &volume, bool busy_rmdir = false)
 {
 	const auto source = (volume == "/" ? "/tmp" : volume) + std::string("/fm-trash");
 	directory(source);
@@ -259,7 +263,7 @@ void trash(const std::string &volume)
 	const auto discard = find_slot(store);
 	job.run({store, {}, {discard}, CopyAction::remove});
 	check(absent(store + "/" + discard) && absent(path), "purge a single slot without touching the store");
-	if (volume == "/") {
+	if (busy_rmdir) {
 		const auto tree = source + "/tree";
 		directory(tree);
 		write_file(tree + "/last", "complete restored copy");
@@ -273,7 +277,10 @@ void trash(const std::string &volume)
 		      "a partially removed payload is never offered as a full restore");
 		exact(tree + "/last", "complete restored copy");
 		job.run({store, {}, {busy}, CopyAction::remove});
+		job.run({source, {}, {"tree"}, CopyAction::remove});
 	}
+	job.run({volume == "/" ? "/tmp" : volume, {}, {"fm-trash"}, CopyAction::remove});
+	check(unlink((store + "/owner").c_str()) == 0 && rmdir(store.c_str()) == 0, "remove test trash store");
 }
 
 void protection(const std::string &mount)
@@ -300,10 +307,14 @@ int main(int argc, char **argv)
 	const std::string_view mode = argv[1];
 	if (mode == "moves" && argc == 3)
 		moves(argv[2]);
-	else if (mode == "interrupted")
+	else if (mode == "interrupted" && argc == 2)
 		interrupted();
+	else if (mode == "interrupted" && argc == 3)
+		interrupted(argv[2]);
 	else if (mode == "trash" && argc == 3)
 		trash(argv[2]);
+	else if (mode == "trash-busy" && argc == 3)
+		trash(argv[2], true);
 	else if (mode == "protected" && argc == 3)
 		protection(argv[2]);
 	else

@@ -87,7 +87,7 @@ GUI-CHECK-RECT: anywhere 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 2 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 2 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 2 1
 # code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 100,0
+GUI-MOUSE-MOVE: 56,0
 GUI-MOUSE-CLICK: left
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
@@ -194,7 +194,7 @@ GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: anywhere 2 2 248 250 252
 GUI-MOUSE-CLICK: left
 # code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 47,0
+GUI-MOUSE-MOVE: 42,0
 GUI-MOUSE-CLICK: left
 GUI-MOUSE-CLICK: left
 GUI-MOUSE-CLICK: left
@@ -220,7 +220,7 @@ GUI-CHECK-RECT: anywhere 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: growth focus 2 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 2 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: growth focus 2 1
 # code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 120,0
+GUI-MOUSE-MOVE: 91,0
 GUI-MOUSE-CLICK: left
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
@@ -606,7 +606,7 @@ GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: anywhere 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: recovered focus 4 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 4 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: recovered focus 4 1
-GUI-MOUSE-MOVE: 100,0
+GUI-MOUSE-MOVE: 60,0
 GUI-MOUSE-CLICK: left
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0

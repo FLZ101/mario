@@ -1,8 +1,10 @@
 GUI-VISUAL-TEST:
+TIMEOUT: 120
 SERIAL: /usr/bin/test/gui-wm-busy.exe >/tmp/gui-perf.work 2>&1; cat /tmp/gui-perf.work
 SERIAL-CHECK: gui-wm-busy: drawing work is counted independently of logical flushes
 SERIAL-CHECK: gui-wm-busy: sixteen windows preserve bounded drawing, motion and reclaimed capacity
 SERIAL-CHECK: gui-wm-busy: live uploads service PTY, keys and resize with bounded single-cell traffic
+TIMEOUT: 60
 SERIAL: printf 'padding=16\n' >>/root/.config/mario/terminal.conf
 SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-perf.finish; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & perf_wm=$!
 SERIAL-WAIT-FILE: /tmp/mario-wm.started

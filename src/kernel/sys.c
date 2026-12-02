@@ -425,7 +425,7 @@ int sys_prlimit64(pid_t pid, int resource, const struct rlimit *new, struct rlim
 	return 0;
 }
 
-void jiffiestotv64(long jiffies, struct timeval64 *value);
+void jiffiestotv(long jiffies, struct timeval *value);
 
 int sys_getrusage(int who, struct rusage *usage)
 {
@@ -450,8 +450,8 @@ int sys_getrusage(int who, struct rusage *usage)
 	default:
 		return -EINVAL;
 	}
-	jiffiestotv64(utime, &r.ru_utime);
-	jiffiestotv64(stime, &r.ru_stime);
+	jiffiestotv(utime, &r.ru_utime);
+	jiffiestotv(stime, &r.ru_stime);
 
 	memcpy_tofs(usage, &r, sizeof(r));
 	return 0;

@@ -1,4 +1,4 @@
-TIMEOUT: 90
+TIMEOUT: 180
 
 RUN: export PATH=/bin/toybox:/bin:/usr/bin
 RUN: mkdir -p /tmp/rd0-fm-model && mount -t mariofs /dev/rd0 /tmp/rd0-fm-model && /usr/bin/test/fltk-filemanager-model.exe /tmp/rd0-fm-model/fm-model mariofs

@@ -12,6 +12,7 @@ extern uint64_t current_time(void);
 static struct super_operations ext2_sops = {
 	.read_inode = ext2_read_inode,
 	.write_inode = ext2_write_inode,
+	.delete_inode = ext2_delete_inode,
 	.write_super = ext2_write_super,
 	.clear_inode = ext2_clear_inode,
 };

@@ -28,7 +28,10 @@ GUI-SEND-KEYS: ctrl,c
 GUI-SEND-KEY: end
 GUI-SEND-KEY: spc
 GUI-SEND-KEYS: ctrl,v
-GUI-CLICK: assets/fltk-editor-ready-screen.png,129,97,32,24,15,11
+GUI-POINT: assets/fltk-editor-ready-screen.png,129,97,32,24,15,11
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-SCREEN-RECT: assets/fltk-editor-menu-save-screen.png,134,160,40,16,anywhere
 GUI-CLICK: assets/fltk-editor-menu-save-screen.png,134,160,40,16
 GUI-WAIT-FRAME:

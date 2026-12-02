@@ -1152,26 +1152,13 @@ static int ext2_update_entry_inode(struct inode *dir, const char *name, int len,
 
 static int ext2_drop_link(struct inode *inode, uint32_t ino)
 {
-	int error;
-
+	(void)ino;
 	if (inode->i_nlink > 1) {
 		ext2_set_links(inode, inode->i_nlink - 1);
 		return 0;
 	}
-
-	if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
-	    (S_ISLNK(inode->i_mode) && inode->i_nr_block)) {
-		down(&inode->i_sem);
-		error = ext2_truncate(inode, 0);
-		up(&inode->i_sem);
-		if (error)
-			return error;
-	}
-
-	error = ext2_free_inode(inode->i_sb, ino);
-	if (!error)
-		clear_bit(I_Dirty, &inode->i_state);
-	return error;
+	ext2_set_links(inode, 0);
+	return 0;
 }
 
 static int ext2_lookup(struct inode *dir, char *name, int len,
@@ -1364,6 +1351,10 @@ static int ext2_link(struct inode *old_inode, struct inode *dir, char *name,
 		iput(dir);
 		return len > EXT2_NAME_LEN ? -ENAMETOOLONG : -EPERM;
 	}
+	if (old_inode->i_nlink == 0) {
+		iput(dir);
+		return -ENOENT;
+	}
 	if (old_inode->i_nlink >= 0xffff) {
 		iput(dir);
 		return -EMLINK;
@@ -1518,19 +1509,7 @@ static int ext2_unlink(struct inode *dir, char *name, int len)
 		return error;
 	}
 
-	if (inode->i_nlink > 1) {
-		ext2_set_links(inode, inode->i_nlink - 1);
-	} else {
-		if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
-		    (S_ISLNK(inode->i_mode) && inode->i_nr_block)) {
-			down(&inode->i_sem);
-			error = ext2_truncate(inode, 0);
-			up(&inode->i_sem);
-		}
-		if (!error)
-			error = ext2_free_inode(dir->i_sb, ino);
-		clear_bit(I_Dirty, &inode->i_state);
-	}
+	error = ext2_drop_link(inode, ino);
 
 	iput(inode);
 	up(&dir->i_sem);
@@ -1588,6 +1567,12 @@ static int ext2_rmdir(struct inode *dir, char *name, int len)
 		iput(dir);
 		return -EBUSY;
 	}
+	if (inode->i_mount) {
+		iput(inode);
+		up(&dir->i_sem);
+		iput(dir);
+		return -EBUSY;
+	}
 	error = ext2_dir_is_empty(inode);
 	if (error <= 0) {
 		iput(inode);
@@ -1602,13 +1587,7 @@ static int ext2_rmdir(struct inode *dir, char *name, int len)
 		ext2_write16((uint8_t *)&EXT2_INODE(dir).raw.i_links_count,
 			     dir->i_nlink);
 		set_bit(I_Dirty, &dir->i_state);
-
-		down(&inode->i_sem);
-		error = ext2_truncate(inode, 0);
-		up(&inode->i_sem);
-		if (!error)
-			error = ext2_free_inode(dir->i_sb, ino);
-		clear_bit(I_Dirty, &inode->i_state);
+		ext2_set_links(inode, 0);
 	}
 
 	iput(inode);
@@ -1667,6 +1646,11 @@ static int ext2_rename(struct inode *old_dir, char *old_name, int old_len,
 			goto out;
 		}
 		if (S_ISDIR(new_inode->i_mode)) {
+			if (new_inode == new_dir->i_sb->s_mounted ||
+			    new_inode->i_mount) {
+				error = -EBUSY;
+				goto out;
+			}
 			error = ext2_dir_is_empty(new_inode);
 			if (error <= 0) {
 				error = error ? error : -ENOTEMPTY;

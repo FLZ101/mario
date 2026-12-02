@@ -53,6 +53,7 @@ struct super_block;
 struct super_operations {
 	int (*read_inode)(struct inode *);
 	int (*write_inode)(struct inode *);
+	void (*delete_inode)(struct inode *);
 	int (*write_super)(struct super_block *);
 	void (*clear_inode)(struct inode *);
 };
@@ -143,12 +144,14 @@ struct inode {
 #define I_Pipe		2
 #define I_Hash		3
 #define I_Socket	4
+#define I_Deleting	5
 
 #define inode_dirty(i)		test_bit(I_Dirty, &(i)->i_state)
 #define inode_up2date(i)	test_bit(I_Up2date, &(i)->i_state)
 #define inode_pipe(i)		test_bit(I_Pipe, &(i)->i_state)
 #define inode_hashed(i)		test_bit(I_Hash, &(i)->i_state)
 #define inode_socket(i)		test_bit(I_Socket, &(i)->i_state)
+#define inode_deleting(i)	test_bit(I_Deleting, &(i)->i_state)
 
 void inode_init(void);
 void inode_invalidate(struct super_block *sb, ino_t ino);

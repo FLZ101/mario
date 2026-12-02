@@ -84,6 +84,77 @@ assert os.read(fd, 64) == b'rename-data\n'
 os.close(fd)
 os.unlink(rename_dst)
 
+# Unlink and rename-over while an open file descriptor still references the old inode.
+open_unlinked = os.path.join(base, 'open-unlinked.txt')
+fd = os.open(open_unlinked, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, b'still-readable-after-unlink\n')
+os.unlink(open_unlinked)
+assert not os.path.exists(open_unlinked)
+assert os.fstat(fd).st_nlink == 0
+os.lseek(fd, 0, os.SEEK_SET)
+assert os.read(fd, 64) == b'still-readable-after-unlink\n'
+os.close(fd)
+
+old_target = os.path.join(base, 'replace-target.txt')
+new_source = os.path.join(base, 'replace-source.txt')
+fd = os.open(old_target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, b'old-generation\n')
+os.close(fd)
+old_fd = os.open(old_target, os.O_RDONLY)
+fd = os.open(new_source, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, b'new-generation\n')
+os.close(fd)
+os.rename(new_source, old_target)
+assert os.read(old_fd, 64) == b'old-generation\n'
+os.close(old_fd)
+new_fd = os.open(old_target, os.O_RDONLY)
+assert os.read(new_fd, 64) == b'new-generation\n'
+os.close(new_fd)
+os.unlink(old_target)
+
+# Rapid atomic rename replacement must safely recycle freed inode numbers.
+status_target = os.path.join(base, 'status.txt')
+status_temp = os.path.join(base, 'status.txt.new')
+for seq in range(64):
+    payload = f'frame-{seq}\n'.encode()
+    fd = os.open(status_temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    assert os.write(fd, payload) == len(payload)
+    os.close(fd)
+    os.rename(status_temp, status_target)
+fd = os.open(status_target, os.O_RDONLY)
+assert os.read(fd, 64) == b'frame-63\n'
+os.close(fd)
+os.unlink(status_target)
+
+# Concurrent inode-table block read-modify-write across multiple processes
+# sharing the same ext2 inode-table block must not clobber adjacent inodes.
+pid = os.fork()
+if pid == 0:
+    child_temp = os.path.join(base, 'child-status.new')
+    child_target = os.path.join(base, 'child-status')
+    for seq in range(48):
+        fd = os.open(child_temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.write(fd, f'c-{seq}\n'.encode())
+        os.close(fd)
+        os.rename(child_temp, child_target)
+    os.unlink(child_target)
+    os._exit(0)
+
+parent_temp = os.path.join(base, 'parent-status.new')
+parent_target = os.path.join(base, 'parent-status')
+for seq in range(48):
+    fd = os.open(parent_temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.write(fd, f'p-{seq}\n'.encode())
+    os.close(fd)
+    os.rename(parent_temp, parent_target)
+    fd = os.open(parent_target, os.O_RDONLY)
+    got = os.read(fd, 32)
+    os.close(fd)
+    assert got == f'p-{seq}\n'.encode(), got
+os.unlink(parent_target)
+_, wait_status = os.waitpid(pid, 0)
+assert wait_status == 0, wait_status
+
 # Hard link a regular file, then verify link count and shared data.
 link_target = os.path.join(base, 'link-target.txt')
 hard_link = os.path.join(base, 'hard-link.txt')

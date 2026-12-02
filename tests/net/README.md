@@ -109,8 +109,9 @@ An infinite lease reports `lease_seconds_left=4294967295`.
 DNS is manual by default: enabling DHCP alone never writes `/etc/resolv.conf`.
 Run `/sbin/netctl.exe dns auto &` once to opt in to replacing that file.
 It polls once per second, publishes changed nameservers by renaming a
-completed file, and removes DHCP entries when the lease is lost. If a reader
-holds the file open on MarioFS, the helper retries on the next poll. Identical
+completed file, and removes DHCP entries when the lease is lost. Open readers
+continue reading the previous file descriptor across atomic replacement, and if
+a MarioFS mount returns `EBUSY`, the helper retries on the next poll. Identical
 DNS renewals do not rewrite the file. Stop the process before editing it
 manually again.
 

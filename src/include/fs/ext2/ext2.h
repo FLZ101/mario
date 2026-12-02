@@ -251,6 +251,7 @@ int ext2_write_group_desc(struct super_block *sb, uint32_t group);
 
 int ext2_read_inode(struct inode *inode);
 int ext2_write_inode(struct inode *inode);
+void ext2_delete_inode(struct inode *inode);
 void ext2_clear_inode(struct inode *inode);
 int ext2_write_super(struct super_block *sb);
 struct super_block *ext2_read_super(struct super_block *sb);

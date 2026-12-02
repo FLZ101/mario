@@ -1,10 +1,16 @@
-TIMEOUT: 90
+TIMEOUT: 120
 
 RUN: export PATH=/bin/toybox:/bin
 RUN: /usr/bin/test/fltk-filemanager-move.exe interrupted
 CHECK: filemanager move: interrupted passed
 RUN: /usr/bin/test/fltk-filemanager-move.exe trash /
 CHECK: filemanager move: trash / passed
+RUN: mkdir -p /tmp/rd0-fm-move && mount -t mariofs /dev/rd0 /tmp/rd0-fm-move && /usr/bin/test/fltk-filemanager-move.exe interrupted /tmp/rd0-fm-move
+CHECK: filemanager move: interrupted /tmp/rd0-fm-move passed
+RUN: /usr/bin/test/fltk-filemanager-move.exe trash-busy /tmp/rd0-fm-move
+CHECK: filemanager move: trash-busy /tmp/rd0-fm-move passed
+RUN: umount /tmp/rd0-fm-move && rmdir /tmp/rd0-fm-move; echo rd0-umount:$?
+CHECK: rd0-umount:0
 
 RUN: mount -t ext2 /dev/hdc3 /mnt && mkdir /mnt/fm-ext2 && /usr/bin/test/fltk-filemanager-move.exe moves /mnt/fm-ext2
 CHECK: filemanager move: moves /mnt/fm-ext2 passed

@@ -1,6 +1,8 @@
 #ifndef _RESOURCE_H
 #define _RESOURCE_H
 
+#include <time.h>
+
 typedef unsigned long long rlim_t;
 
 struct rlimit {
@@ -36,8 +38,8 @@ struct rlimit {
 }
 
 struct rusage {
-	struct timeval64 ru_utime; /* user CPU time used */
-	struct timeval64 ru_stime; /* system CPU time used */
+	struct timeval ru_utime; /* user CPU time used */
+	struct timeval ru_stime; /* system CPU time used */
 	long ru_maxrss;
 	long ru_ixrss;
 	long ru_idrss;

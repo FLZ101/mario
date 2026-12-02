@@ -115,7 +115,9 @@ static int do_getdents(struct file *file, void *dirent, unsigned int count, fill
 	buf.count = count;
 	buf.error = 0;
 
+	down(&file->f_inode->i_sem);
 	int error = file->f_op->readdir(file->f_inode, file, &buf, fn);
+	up(&file->f_inode->i_sem);
 	if (error < 0)
 		return error;
 	if (fn == filldir) {

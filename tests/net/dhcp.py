@@ -237,10 +237,11 @@ def transitions(child, qmp, peer, connection):
     )
     assert sequence(changed, "lease_generation") == first_generation + 2, changed
     peer.lease = None
-    time.sleep(1.1)
-    assert "# preserve identical renewal" in resolver(child, FIRST_DNS)
-    run(child, "exec 9<&-")
     assert "# preserve identical renewal" not in resolver(child, SECOND_DNS)
+    open_fd_lines = run(child, "cat <&9").replace("\r", "").splitlines()
+    assert f"nameserver {FIRST_DNS}" in open_fd_lines, open_fd_lines
+    assert "# preserve identical renewal" in open_fd_lines, open_fd_lines
+    run(child, "exec 9<&-")
     lookup(child, "198.51.100.3")
     assert peer.dns_queries[-2:] == [
         (FIRST_DNS, FIXTURE_NAME),

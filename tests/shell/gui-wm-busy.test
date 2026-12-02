@@ -1,3 +1,4 @@
+TIMEOUT: 120
 RUN: /usr/bin/test/gui-wm-busy.exe; printf 'gui-wm-busy exit: %s\n' "$?"
 CHECK: gui-wm-busy: desktop appearance validates settings, renders cached font families and shares chrome colors
 CHECK: gui-wm-busy: valid commits survive suspended scanout

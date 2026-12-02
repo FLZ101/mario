@@ -5,6 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <gui/appearance.h>
 #include <gui/font.h>
@@ -700,6 +701,9 @@ static void commit_staged(wm_window *client)
 static void test_status_readers(void)
 {
 	wm_state state = { .frame_number = 17 };
+	const char *mariofs_mount = "/tmp/rd0-wm-status";
+	const char *mariofs_frame = "/tmp/rd0-wm-status/mario-wm.frame";
+	const char *mariofs_frame_new = "/tmp/rd0-wm-status/mario-wm.frame.new";
 	int descriptor;
 	int synchronization[2];
 	pid_t child;
@@ -739,11 +743,32 @@ static void test_status_readers(void)
 	assert(state.frame_number == 19);
 	descriptor = open(WM_FRAME_PATH, O_RDONLY);
 	assert(descriptor >= 0);
-	assert(wm_publish_completed_frame(&state) < 0 && errno == EBUSY);
-	assert(state.frame_number == 19 && access(WM_FRAME_PATH ".new", F_OK) < 0);
+	assert(wm_publish_completed_frame(&state) == 0 && state.frame_number == 20);
+	assert(access(WM_FRAME_PATH ".new", F_OK) < 0);
 	memset(marker, 0, sizeof(marker));
 	assert(read(descriptor, marker, sizeof(marker)) == 3 && strcmp(marker, "19\n") == 0);
 	close(descriptor);
+	descriptor = open(WM_FRAME_PATH, O_RDONLY);
+	assert(descriptor >= 0);
+	memset(marker, 0, sizeof(marker));
+	assert(read(descriptor, marker, sizeof(marker)) == 3 && strcmp(marker, "20\n") == 0);
+	close(descriptor);
+	if (mkdir(mariofs_mount, 0700) == 0 || errno == EEXIST) {
+		if (mount("/dev/rd0", mariofs_mount, "mariofs", 0, NULL) == 0) {
+			assert(write_status_file(mariofs_frame, mariofs_frame_new, "19\n", 3) == 0);
+			descriptor = open(mariofs_frame, O_RDONLY);
+			assert(descriptor >= 0);
+			assert(write_status_file(mariofs_frame, mariofs_frame_new, "20\n", 3) < 0 &&
+			       errno == EBUSY);
+			assert(access(mariofs_frame_new, F_OK) < 0);
+			memset(marker, 0, sizeof(marker));
+			assert(read(descriptor, marker, sizeof(marker)) == 3 && strcmp(marker, "19\n") == 0);
+			close(descriptor);
+			assert(unlink(mariofs_frame) == 0);
+			assert(umount(mariofs_mount) == 0);
+		}
+		rmdir(mariofs_mount);
+	}
 	unlink(WM_FRAME_PATH);
 	unlink(WM_READY_PATH);
 }

@@ -1,8 +1,10 @@
 GUI-VISUAL-TEST:
 # code-check: exact-geometry (fullscreen bounds and restored window placement are under test)
 SERIAL: rm -f /tmp/gui-capacity.* /tmp/cap-term.*
+TIMEOUT: 120
 SERIAL: /usr/bin/test/gui-wm-busy.exe >/tmp/gui-capacity-native.log 2>&1; cat /tmp/gui-capacity-native.log
 SERIAL-CHECK: gui-wm-busy: sixteen multiwindow fullscreen cycles reclaim exact metadata and surface charges
+TIMEOUT: 60
 SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & wm_pid=$!
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done

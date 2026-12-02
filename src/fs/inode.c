@@ -224,19 +224,53 @@ static void into_lru_list(struct inode *i)
 
 void iput(struct inode *i)
 {
+	int deleted = 0;
+
 	ACQUIRE_LOCK(&inode_lock);
 
 	assert(i->i_count > 0);
 
-	if (i->i_count == 1 && inode_up2date(i) && inode_dirty(i)) {
+	while (i->i_count == 1 && inode_up2date(i)) {
+		if (i->i_nlink == 0 && !inode_deleting(i) && i->i_sb &&
+		    i->i_sb->s_op && i->i_sb->s_op->delete_inode) {
+			/* Unhash before dropping inode_lock so a concurrent
+			 * allocator cannot reuse i_ino and hit this dying
+			 * in-core inode via iget() while delete_inode sleeps. */
+			if (inode_hashed(i)) {
+				list_del(&i->i_hash);
+				clear_bit(I_Hash, &i->i_state);
+			}
+			set_bit(I_Deleting, &i->i_state);
+			RELEASE_LOCK(&inode_lock);
+			down(&i->i_sem);
+			if (i->i_nlink == 0 && inode_up2date(i)) {
+				i->i_sb->s_op->delete_inode(i);
+				deleted = 1;
+			}
+			ACQUIRE_LOCK(&inode_lock);
+			up(&i->i_sem);
+			break;
+		}
+		if (!inode_dirty(i))
+			break;
 		RELEASE_LOCK(&inode_lock);
 		down(&i->i_sem);
 		write_inode(i);
 		ACQUIRE_LOCK(&inode_lock);
 		up(&i->i_sem);
+		break;
 	}
 
 	if (!--i->i_count) {
+		if (deleted || (inode_up2date(i) && i->i_nlink == 0 &&
+		    i->i_sb && i->i_sb->s_op && i->i_sb->s_op->delete_inode)) {
+			clear_inode(i);
+			into_lru_list(i);
+			wake_up_all(&inode_wait);
+			RELEASE_LOCK(&inode_lock);
+			return;
+		}
+
 		into_lru_list(i);
 
 		if (inode_pipe(i)) {

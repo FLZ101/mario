@@ -72,7 +72,9 @@ int ext2_read_inode(struct inode *inode)
 	buf = kmalloc(EXT2_BLOCK_SIZE(sb));
 	if (!buf)
 		return -ENOMEM;
+	down(&sb->s_sem);
 	error = ext2_read_block(sb, block, buf);
+	up(&sb->s_sem);
 	if (error) {
 		kfree(buf);
 		return error;
@@ -156,15 +158,40 @@ int ext2_write_inode(struct inode *inode)
 	buf = kmalloc(EXT2_BLOCK_SIZE(sb));
 	if (!buf)
 		return -ENOMEM;
+	down(&sb->s_sem);
 	error = ext2_read_block(sb, block, buf);
 	if (error) {
+		up(&sb->s_sem);
 		kfree(buf);
 		return error;
 	}
 	memcpy(buf + offset, raw, sizeof(*raw));
 	error = ext2_write_block(sb, block, buf);
+	up(&sb->s_sem);
 	kfree(buf);
 	return error;
+}
+
+void ext2_delete_inode(struct inode *inode)
+{
+	struct super_block *sb = inode->i_sb;
+	uint32_t ino = inode->i_ino;
+
+	if (!sb || EXT2_SB(sb).readonly || ino == 0) {
+		clear_bit(I_Dirty, &inode->i_state);
+		return;
+	}
+
+	if (S_ISREG(inode->i_mode) || S_ISDIR(inode->i_mode) ||
+	    (S_ISLNK(inode->i_mode) && inode->i_nr_block))
+		ext2_truncate(inode, 0);
+
+	inode->i_nlink = 0;
+	ext2_write16((uint8_t *)&EXT2_INODE(inode).raw.i_links_count, 0);
+	ext2_write_inode(inode);
+	ext2_free_inode(sb, ino);
+	clear_bit(I_Dirty, &inode->i_state);
+	clear_bit(I_Up2date, &inode->i_state);
 }
 
 void ext2_clear_inode(struct inode *inode)

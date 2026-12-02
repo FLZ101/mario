@@ -179,8 +179,10 @@ int dir_namei(char *pathname, int *namelen, char **name,
 			break;
 
 		// POSIX.1-2017: "Symbolic links in any component of path other than the last shall be followed."
+		down(&base->i_sem);
 		iref(base);
 		error = lookup(base, thisname, len, &inode);
+		up(&base->i_sem);
 		if (error) {
 			iput(base);
 			return error;
@@ -211,8 +213,10 @@ int _namei(char *pathname, struct inode *base, struct inode **res_inode, int fol
 	if (error)
 		return error;
 
+	down(&base->i_sem);
 	iref(base);
 	error = lookup(base, basename, namelen, &inode);
+	up(&base->i_sem);
 	if (error) {
 		iput(base);
 		return error;
