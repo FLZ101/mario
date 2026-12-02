@@ -27,7 +27,7 @@ test pattern or an AI-generated image.
   The image is included as informational GUI test material. NASA does not
   endorse Mario.
 
-`desktop-wallpaper-real.test` compares small, distinctive patches of the scaled
+`desktop-wallpaper.test` compares small, distinctive patches of the scaled
 wallpaper beneath the launcher and terminal. It verifies background restoration
 after each overlay closes and cached rendering after removing the configured
 image path and switching between text and graphics modes. The wallpaper patches

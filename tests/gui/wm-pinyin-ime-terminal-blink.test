@@ -1,14 +1,12 @@
 GUI-VISUAL-TEST:
 TIMEOUT: 20
-SERIAL: rm -f /tmp/mario-wm.* /tmp/ime-blink-*; mkdir -p /tmp/ime-blink-storage; mount -t ext2 /dev/hdc3 /tmp/ime-blink-storage && mkdir -p /tmp/ime-blink-storage/home && printf '%s%s\n' ime-blink-storage- ready
-SERIAL-CHECK: ime-blink-storage-ready
-SERIAL: HOME=/tmp/ime-blink-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/ime-blink-*; HOME=/root /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'printf "\\033[?12h"; sleep 60' >/tmp/ime-blink-terminal.log 2>&1 & echo $! >/tmp/ime-blink-terminal.pid
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/ime-blink-terminal.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/ime-blink-terminal.log; do sleep 0.1; done
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n
@@ -22,5 +20,5 @@ SERIAL: sleep 1
 GUI-CHECK-RECTS: 129 118 8 4 21 32 53; 140 140 8 2 37 99 235
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/ime-blink-terminal.pid)" || true
-SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

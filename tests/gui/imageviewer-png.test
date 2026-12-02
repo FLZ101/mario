@@ -1,12 +1,13 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/imageviewer.log /tmp/imageviewer.pid; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/imageviewer.log /tmp/imageviewer.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/imageviewer.log 2>&1 & echo $! >/tmp/imageviewer.pid
 # Bound the readiness wait: if imageviewer dies during window setup, fail with
 # its log instead of spinning until the harness times out.
-SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/imageviewer.log && kill -0 "$(cat /tmp/imageviewer.pid)" 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/imageviewer.log && kill -0 "$(cat /tmp/imageviewer.pid)" 2>/dev/null; do sleep 0.1; done
 SERIAL: cat /tmp/imageviewer.log
 SERIAL-CHECK: imageviewer: window ready
 # "window ready" is printed before the WM composes the commit, so wait for a
@@ -14,6 +15,6 @@ SERIAL-CHECK: imageviewer: window ready
 GUI-WAIT-FRAME:
 GUI-CHECK-SCREEN-RECT: assets/imageviewer-png-alpha.png,208,148,32,24,anywhere
 GUI-SEND-KEYS: meta_l,w
-SERIAL: while pgrep imageviewer >/dev/null; do sleep 1; done
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: while pgrep imageviewer >/dev/null; do sleep 0.1; done
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

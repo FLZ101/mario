@@ -1,10 +1,8 @@
 GUI-VISUAL-TEST:
 TIMEOUT: 20
-SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-* /tmp/imecvalue /tmp/imecmixed; mkdir -p /tmp/imec-storage; mount -t ext2 /dev/hdc3 /tmp/imec-storage && mkdir -p /tmp/imec-storage/home && printf '%s%s\n' imec-storage- ready
-SERIAL-CHECK: imec-storage-ready
-SERIAL: HOME=/tmp/imec-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/imec-* /tmp/imecvalue /tmp/imecmixed; HOME=/root /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/fltk-ime-client.exe /tmp/imec-f.ready /tmp/imec-f.value >/tmp/imec-f.log 2>&1 & echo $! >/tmp/imec-f.pid
@@ -44,7 +42,7 @@ GUI-WAIT-FRAME:
 SERIAL: printf 'touch /tmp/imec-t.ready\n' >/tmp/imec-t.env; printf '好' >/tmp/imec-expected
 SERIAL: ENV=/tmp/imec-t.env /usr/bin/terminal >/tmp/imec-t.log 2>&1 & echo $! >/tmp/imec-t.pid
 SERIAL-WAIT-FILE: /tmp/imec-t.ready
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/imec-t.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imec-t.log; do sleep 0.1; done
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: p
 GUI-SEND-KEY: r
@@ -128,5 +126,5 @@ SERIAL: printf '你x\n' >/tmp/imecmixed-expected; if cmp -s /tmp/imecmixed /tmp/
 SERIAL-CHECK: imec-terminal-wide-cursor-ok
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imec-t.pid)"
-SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

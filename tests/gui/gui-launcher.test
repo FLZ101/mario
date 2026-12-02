@@ -1,7 +1,7 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-launcher.log /tmp/gui-launcher.pid; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 54 747 1 1 37 99 235
@@ -32,10 +32,10 @@ GUI-POINT: assets/desktop-default.png,8,748,49,8
 GUI-CHECK-RECT: 10 730 1 1 37 99 235
 GUI-CLICK: assets/desktop-launcher.png,15,642,84,16
 GUI-CHECK-RECT: 10 640 1 1 31 41 51
-SERIAL: while ! pgrep terminal >/dev/null; do sleep 1; done; echo launcher: terminal started
+SERIAL: while ! pgrep terminal >/dev/null; do sleep 0.1; done; echo launcher: terminal started
 SERIAL-CHECK: launcher: terminal started
 GUI-CHECK-RECT: 10 650 1 1 31 41 51
-SERIAL: while pgrep terminal >/dev/null; do kill -TERM $(pgrep terminal) 2>/dev/null; sleep 1; done
+SERIAL: while pgrep terminal >/dev/null; do kill -TERM $(pgrep terminal) 2>/dev/null; sleep 0.1; done
 GUI-CLICK: assets/desktop-default.png,10,747,35,14
 GUI-CLICK: assets/desktop-launcher.png,15,662,84,16
 GUI-CHECK-RECT: 10 670 1 1 31 41 51
@@ -43,7 +43,7 @@ GUI-CHECK-RECT: 150 745 1 1 37 99 235
 SERIAL: pgrep -x filemanager >/dev/null && printf 'launcher: %s started\n' filemanager
 SERIAL-CHECK: launcher: filemanager started
 GUI-SEND-KEYS: meta_l,w
-SERIAL: while pgrep -x filemanager >/dev/null; do sleep 1; done
+SERIAL: while pgrep -x filemanager >/dev/null; do sleep 0.1; done
 GUI-CLICK: assets/desktop-default.png,10,747,35,14
 GUI-CLICK: assets/desktop-launcher.png,15,682,115,16
 GUI-CHECK-RECT: 10 690 1 1 31 41 51
@@ -51,6 +51,6 @@ GUI-CHECK-RECT: 150 745 1 1 37 99 235
 SERIAL: pgrep -x system-monitor >/dev/null && printf 'launcher: %s started\n' system-monitor
 SERIAL-CHECK: launcher: system-monitor started
 GUI-SEND-KEYS: meta_l,w
-SERIAL: while pgrep -x system-monitor >/dev/null; do sleep 1; done
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: while pgrep -x system-monitor >/dev/null; do sleep 0.1; done
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

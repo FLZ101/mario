@@ -1,0 +1,47 @@
+INIT-WM: keep
+GUI-VISUAL-TEST:
+TIMEOUT: 30
+SERIAL: rm -f /tmp/wm-commit.* /tmp/wm-shortcuts.*
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
+GUI-SEND-KEY: f8
+GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 32 32 32 32 31 41 51
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --surface-only
+SERIAL-CHECK: wm-client: staging ok
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --commit-only >/tmp/wm-commit.log 2>&1 & echo $! >/tmp/wm-commit.pid
+SERIAL: while ! grep -q 'wm-client: commit ok' /tmp/wm-commit.log; do sleep 0.1; done; cat /tmp/wm-commit.log
+SERIAL-CHECK: wm-client: commit ok
+GUI-CHECK-RECT: 64 64 2 2 255 0 0
+SERIAL: kill $(cat /tmp/wm-commit.pid); wait $(cat /tmp/wm-commit.pid) 2>/dev/null || true
+GUI-CHECK-RECT: 64 64 2 2 31 41 51
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --partial-only
+SERIAL-CHECK: wm-client: partial recovery ok
+
+SERIAL: quota_ok=1; for round in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do /usr/bin/test/gui-wm-client.exe --quota-only || { quota_ok=0; break; }; done; test "$quota_ok" -eq 1 && printf 'wm-client: %s quota rounds passed\n' 20
+SERIAL-CHECK: wm-client: 20 quota rounds passed
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --launch-only
+SERIAL-CHECK: wm-client: launch requests handled safely
+# Non-shell launch requests are rejected, so no application window appears at
+# the former diagnostic-cascade terminal position.
+GUI-CHECK-RECT: 128 96 1 1 31 41 51
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --shortcuts-only >/tmp/wm-shortcuts.log 2>&1 & echo $! >/tmp/wm-shortcuts.pid
+SERIAL: while ! grep -q 'wm-client: shortcuts ready' /tmp/wm-shortcuts.log; do sleep 0.1; done
+GUI-SEND-KEYS: alt,tab
+GUI-WAIT-FRAME:
+SERIAL: while ! grep -q 'wm-client: alt-tab intercepted' /tmp/wm-shortcuts.log; do sleep 0.1; done
+GUI-SEND-KEYS: meta_l,w
+SERIAL: while ! grep -q 'wm-client: super-w intercepted' /tmp/wm-shortcuts.log; do sleep 0.1; done; cat /tmp/wm-shortcuts.log
+SERIAL-CHECK: wm-client: super-w intercepted
+SERIAL: kill $(cat /tmp/wm-shortcuts.pid); wait $(cat /tmp/wm-shortcuts.pid) 2>/dev/null || true
+
+SERIAL: /usr/bin/test/gui-wm-client.exe --capabilities-only
+SERIAL-CHECK: wm-client: text capability negotiation ok
+GUI-SEND-KEY: f6
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
+EXIT:

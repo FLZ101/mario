@@ -2,22 +2,19 @@ GUI-VISUAL-TEST:
 TIMEOUT: 20
 SERIAL: <<SETUP
 rm -f /tmp/mario-wm.* /tmp/imew-*
-mkdir -p /tmp/imew-storage && mount -t ext2 /dev/hdc3 /tmp/imew-storage && mkdir -p /tmp/imew-storage/home
 printf 'call writefile(["ready"], "/tmp/imew-r")\n' >/tmp/imew-i.vim
 cat >/tmp/imew-run <<'READER'
 exec vim -Nu NONE -n -i NONE -S /tmp/imew-i.vim /tmp/imew.txt
 READER
 SETUP
-SERIAL: mount | grep -q '/tmp/imew-storage' && printf '%s%s\n' imew-storage- ready
-SERIAL-CHECK: imew-storage-ready
-SERIAL: HOME=/tmp/imew-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: HOME=/root /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'exec tmux -L wm-ime-vim -f /dev/null new-session -s ime "/bin/oksh /tmp/imew-run"' >/tmp/imew-l 2>&1 & echo $! >/tmp/imew-p
 SERIAL-WAIT-FILE: /tmp/imew-r
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/imew-l; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imew-l; do sleep 0.1; done
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEY: i
 GUI-SEND-KEYS: ctrl,spc
@@ -36,5 +33,5 @@ SERIAL: for attempt in $(seq 1 100); do test -f /tmp/imew.txt && break; sleep 0.
 SERIAL-CHECK: imew-file-ok
 GUI-SEND-KEYS: meta_l,w
 SERIAL: tmux -L wm-ime-vim kill-server 2>/dev/null || true; wait "$(cat /tmp/imew-p)" || true
-SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

@@ -1,10 +1,11 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/vim-utf8-zwj-wm.log /tmp/vim-utf8-zwj-terminal.log /tmp/vim-utf8-zwj-terminal.pid /tmp/vim-utf8-zwj-ready; /usr/bin/mario-wm >/tmp/vim-utf8-zwj-wm.log 2>&1 &
+SERIAL: rm -f /tmp/vim-utf8-zwj-terminal.log /tmp/vim-utf8-zwj-terminal.pid /tmp/vim-utf8-zwj-ready
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/vim-utf8-zwj-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/terminal --command 'vim -Nu NONE -n -c "set shortmess+=I guicursor=a:block-blinkon0-blinkoff0" -c "call cursor(12, 999)" -c "call writefile([\"ready\"], \"/tmp/vim-utf8-zwj-ready\")" /root/utf8-sample.txt; sleep 60' >/tmp/vim-utf8-zwj-terminal.log 2>&1 & echo $! >/tmp/vim-utf8-zwj-terminal.pid
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/vim-utf8-zwj-terminal.log && kill -0 "$(cat /tmp/vim-utf8-zwj-terminal.pid)" 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/vim-utf8-zwj-terminal.log && kill -0 "$(cat /tmp/vim-utf8-zwj-terminal.pid)" 2>/dev/null; do sleep 0.1; done
 SERIAL-WAIT-FILE: /tmp/vim-utf8-zwj-ready
 GUI-WAIT-FRAME:
 GUI-CHECK-SCREEN-RECT: assets/vim-utf8-zwj.png,0,0,320,64,anywhere

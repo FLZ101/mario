@@ -1,10 +1,9 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-*; mkdir -p /tmp/gui-ime-storage; mount -t ext2 /dev/hdc3 /tmp/gui-ime-storage && mkdir -p /tmp/gui-ime-storage/home && printf '%s%s\n' gui-ime-storage- ready
-SERIAL-CHECK: gui-ime-storage-ready
-SERIAL: HOME=/tmp/gui-ime-storage/home /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/gui-ime-*
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
-SERIAL: rss_kib=0; while read label value unit rest; do if test "$label" = 'VmRSS:'; then rss_kib=$value; break; fi; done < "/proc/$(cat /tmp/mario-wm.pid)/status"; test "$rss_kib" -gt 0 && test "$rss_kib" -le 8192 && printf '%s%s\n' rime-wm-rss-under- 8m
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
+SERIAL: rss_kib=0; while read label value unit rest; do if test "$label" = 'VmRSS:'; then rss_kib=$value; break; fi; done < "/proc/$(pgrep mario-wm)/status"; test "$rss_kib" -gt 0 && test "$rss_kib" -le 8192 && printf '%s%s\n' rime-wm-rss-under- 8m
 SERIAL-CHECK: rime-wm-rss-under-8m
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
@@ -103,5 +102,5 @@ GUI-SEND-KEY: a
 GUI-SEND-KEY: o
 SERIAL: printf 'nihao' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do if cmp -s /tmp/gui-ime-c.keys /tmp/gui-ime-expected && test ! -s /tmp/gui-ime-c.commits; then break; fi; sleep 0.1; done; if cmp -s /tmp/gui-ime-c.keys /tmp/gui-ime-expected && test ! -s /tmp/gui-ime-c.commits; then printf '%s%s\n' gui-ime-unsupported-client- ok; else printf '%s%s\n' gui-ime-unsupported-client- bad; fi
 SERIAL-CHECK: gui-ime-unsupported-client-ok
-SERIAL: kill $(cat /tmp/gui-ime-a.pid) $(cat /tmp/gui-ime-b.pid) $(cat /tmp/gui-ime-c.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill $(cat /tmp/gui-ime-a.pid) $(cat /tmp/gui-ime-b.pid) $(cat /tmp/gui-ime-c.pid); kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

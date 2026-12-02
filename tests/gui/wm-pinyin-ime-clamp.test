@@ -1,9 +1,8 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-edge-*; mkdir -p /tmp/gui-ime-edge-storage; mount -t ext2 /dev/hdc3 /tmp/gui-ime-edge-storage && mkdir -p /tmp/gui-ime-edge-storage/home && printf '%s%s\n' gui-ime-edge-storage- ready
-SERIAL-CHECK: gui-ime-edge-storage-ready
-SERIAL: HOME=/tmp/gui-ime-edge-storage/home /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/gui-ime-edge*
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-ime-client.exe --edge /tmp/gui-ime-edge.ready /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.keys >/tmp/gui-ime-edge.log 2>&1 & echo $! >/tmp/gui-ime-edge.pid

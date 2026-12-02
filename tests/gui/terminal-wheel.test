@@ -1,7 +1,8 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/terminal-wheel.*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/terminal-wheel.*
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 SERIAL: <<END
 cat >/tmp/terminal-wheel.sh <<'SCRIPT'
@@ -30,7 +31,7 @@ GUI-SEND-KEY: b
 GUI-CHECK-RECT: 128 100 8 8 217 70 239
 GUI-MOUSE-WHEEL: up
 GUI-MOUSE-WHEEL: down
-SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/terminal-wheel.log; do sleep 1; done; cat /tmp/terminal-wheel.hex
+SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/terminal-wheel.log; do sleep 0.1; done; cat /tmp/terminal-wheel.hex
 SERIAL-CHECK: 1b5b3c36343b31303b354d1b5b3c36353b31303b354d
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

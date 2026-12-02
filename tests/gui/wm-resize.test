@@ -1,11 +1,12 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-resize.* /tmp/wm-resize.log /tmp/wm-resize.pid; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/gui-resize.* /tmp/wm-resize.log /tmp/wm-resize.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --resize-only >/tmp/wm-resize.log 2>&1 & echo $! >/tmp/wm-resize.pid
-SERIAL: while ! grep -q 'wm-client: resize ready' /tmp/wm-resize.log; do sleep 1; done
+SERIAL: while ! grep -q 'wm-client: resize ready' /tmp/wm-resize.log; do sleep 0.1; done
 GUI-CHECK-RECT: 64 100 1 1 255 0 0
 SERIAL: touch /tmp/gui-resize.initial-checked
 
@@ -98,8 +99,8 @@ GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
 SERIAL: touch /tmp/gui-resize.click-done
-SERIAL: while ! grep -q 'wm-client: resize no-configure pass' /tmp/wm-resize.log; do sleep 1; done
+SERIAL: while ! grep -q 'wm-client: resize no-configure pass' /tmp/wm-resize.log; do sleep 0.1; done; cat /tmp/wm-resize.log
 SERIAL-CHECK: wm-client: resize no-configure pass
 
-SERIAL: kill $(cat /tmp/wm-resize.pid) 2>/dev/null; kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill $(cat /tmp/wm-resize.pid) 2>/dev/null; kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

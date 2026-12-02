@@ -1,17 +1,17 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-CHECK-RECT: 32 32 32 32 31 41 51
 SERIAL: /usr/bin/test/gui-wm-client.exe >/tmp/wm-client.log 2>&1 &
-SERIAL: while ! grep -q 'wm-client: focus reset ready' /tmp/wm-client.log; do sleep 1; done
+SERIAL: while ! grep -q 'wm-client: focus reset ready' /tmp/wm-client.log; do sleep 0.1; done
 GUI-SEND-KEY: f6
-SERIAL: while ! grep -q 'wm-client: text seat reset ready' /tmp/wm-client.log; do sleep 1; done
+SERIAL: while ! grep -q 'wm-client: text seat reset ready' /tmp/wm-client.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
-SERIAL: while ! grep -q 'wm-client: graphics seat reset ready' /tmp/wm-client.log; do sleep 1; done
+SERIAL: while ! grep -q 'wm-client: graphics seat reset ready' /tmp/wm-client.log; do sleep 0.1; done
 GUI-TYPE: x
-SERIAL: sleep 1; cat /tmp/wm-client.log
+SERIAL: while ! grep -q 'wm-client: ownership resets ok' /tmp/wm-client.log; do sleep 0.1; done; cat /tmp/wm-client.log
 SERIAL-CHECK: wm-client: ownership resets ok
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

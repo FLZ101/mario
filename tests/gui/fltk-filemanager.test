@@ -1,14 +1,14 @@
+INIT-WM: keep
 GUI-VISUAL-TEST:
 TIMEOUT: 15
-SERIAL: rm -f /tmp/mario-wm.started /tmp/filemanager-smoke.*; /usr/bin/mario-wm >/tmp/filemanager-smoke-wm.log 2>&1 & echo $! >/tmp/filemanager-smoke-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/filemanager-smoke-wm.log; do sleep 1; done; printf 'filemanager: desktop ready\n'
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done; printf 'filemanager: desktop ready\n'
 SERIAL-CHECK: filemanager: desktop ready
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CLICK: assets/desktop-default.png,10,747,35,14
 GUI-CLICK: assets/desktop-launcher.png,15,662,84,16
-SERIAL: while ! pgrep -x filemanager >/dev/null; do sleep 1; done; printf 'filemanager: process running\n'
+SERIAL: while ! pgrep -x filemanager >/dev/null; do sleep 0.1; done; printf 'filemanager: process running\n'
 SERIAL-CHECK: filemanager: process running
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-screen.png,56,83,244,20,anywhere
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-screen.png,324,111,48,23,anywhere

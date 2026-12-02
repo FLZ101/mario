@@ -1,0 +1,58 @@
+INIT-WM: keep
+GUI-VISUAL-TEST:
+# code-check: exact-geometry (title-bar and taskbar window state controls are under test)
+SERIAL: rm -f /tmp/wm-title-state.log /tmp/wm-title-state.pid
+SERIAL-WAIT-FILE: /tmp/mario-wm.started
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
+GUI-SEND-KEY: f8
+SERIAL-WAIT-FILE: /tmp/mario-wm.ready
+SERIAL: /usr/bin/terminal --command 'sleep 70' >/tmp/wm-title-state.log 2>&1 & echo $! >/tmp/wm-title-state.pid
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/wm-title-state.log; do sleep 0.1; done
+GUI-MOUSE-POSITION: 0,0
+GUI-CHECK-RECT: 160 84 1 1 37 99 235
+
+# Title-bar maximize and restore button hit-testing.
+GUI-MOUSE-POSITION: 423,83
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 512 16 1 1 37 99 235
+GUI-MOUSE-POSITION: 995,16
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 160 84 1 1 37 99 235
+
+# Title-bar double-click maximize and restore hit-testing.
+GUI-MOUSE-POSITION: 200,84
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-BUTTON: left,up
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 512 16 1 1 37 99 235
+GUI-MOUSE-POSITION: 512,16
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-BUTTON: left,up
+GUI-MOUSE-BUTTON: left,down
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 160 84 1 1 37 99 235
+
+# Minimize button and taskbar restore hit-testing.
+GUI-MOUSE-POSITION: 408,84
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 160 84 1 1 31 41 51
+GUI-MOUSE-POSITION: 112,750
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,down
+GUI-WAIT-FRAME:
+GUI-MOUSE-BUTTON: left,up
+GUI-CHECK-RECT: 160 84 1 1 37 99 235
+
+SERIAL: kill $(cat /tmp/wm-title-state.pid); wait $(cat /tmp/wm-title-state.pid) 2>/dev/null || true; kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done; printf 'wm-title-state: clean teardown\n'
+SERIAL-CHECK: wm-title-state: clean teardown
+EXIT:

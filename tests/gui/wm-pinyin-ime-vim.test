@@ -1,15 +1,13 @@
 GUI-VISUAL-TEST:
 TIMEOUT: 20
-SERIAL: rm -f /tmp/mario-wm.* /tmp/imev-*; mkdir -p /tmp/imev-storage; mount -t ext2 /dev/hdc3 /tmp/imev-storage && mkdir -p /tmp/imev-storage/home && printf '%s%s\n' imev-storage- ready
-SERIAL-CHECK: imev-storage-ready
-SERIAL: printf 'call writefile(["ready"], "/tmp/imev-r")\n' >/tmp/imev-i.vim; HOME=/tmp/imev-storage/home /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/imev*; printf 'call writefile(["ready"], "/tmp/imev-r")\n' >/tmp/imev-i.vim; HOME=/root /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'exec vim -Nu NONE -n -i NONE -S /tmp/imev-i.vim /tmp/imev.txt' >/tmp/imev-l 2>&1 & echo $! >/tmp/imev-p
 SERIAL-WAIT-FILE: /tmp/imev-r
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/imev-l; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/imev-l; do sleep 0.1; done
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEY: i
 GUI-SEND-KEYS: ctrl,spc
@@ -28,5 +26,5 @@ SERIAL: for attempt in $(seq 1 100); do test -f /tmp/imev.txt && break; sleep 0.
 SERIAL-CHECK: imev-file-ok
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$(cat /tmp/imev-p)" || true
-SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:

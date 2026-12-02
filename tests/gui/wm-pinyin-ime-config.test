@@ -1,9 +1,7 @@
 GUI-VISUAL-TEST:
-SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-config-*; mkdir -p /tmp/gui-ime-config-storage; mount -t ext2 /dev/hdc3 /tmp/gui-ime-config-storage && mkdir -p /tmp/gui-ime-config-storage/home && printf '%s%s\n' gui-ime-config-storage- ready
-SERIAL-CHECK: gui-ime-config-storage-ready
-SERIAL: printf 'ime_enabled=true\nime_toggle=ctrl+shift+space\n' >/tmp/gui-ime-config.conf; MARIO_DESKTOP_CONFIG=/tmp/gui-ime-config.conf HOME=/tmp/gui-ime-config-storage/home /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
+SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-ime-config*; printf 'ime_enabled=true\nime_toggle=ctrl+shift+space\n' >/tmp/gui-ime-config.conf; MARIO_DESKTOP_CONFIG=/tmp/gui-ime-config.conf HOME=/root /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-config.ready /tmp/gui-ime-config.commits /tmp/gui-ime-config.keys >/tmp/gui-ime-config.log 2>&1 & echo $! >/tmp/gui-ime-config.pid
@@ -17,5 +15,5 @@ GUI-CHECK-RECT: anywhere 8 8 21 32 53
 GUI-SEND-KEY: spc
 SERIAL: printf '你' >/tmp/gui-ime-config.expected; for attempt in $(seq 1 50); do if cmp -s /tmp/gui-ime-config.commits /tmp/gui-ime-config.expected; then break; fi; sleep 0.1; done; if cmp -s /tmp/gui-ime-config.commits /tmp/gui-ime-config.expected; then printf '%s%s\n' gui-ime-config-commit- ok; else printf '%s%s\n' gui-ime-config-commit- bad; fi
 SERIAL-CHECK: gui-ime-config-commit-ok
-SERIAL: kill $(cat /tmp/gui-ime-config.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill $(cat /tmp/gui-ime-config.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 EXIT:
