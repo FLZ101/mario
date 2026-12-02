@@ -76,6 +76,22 @@ suites.
     `TTY-CHECK-NOT`, `TTY-CHECK-REGEX`, and `TTY-CHECK-NOT-REGEX` checks over
     full-grid `TTY-CHECK-PANEL` snapshots or row/column-locked patterns unless
     exact pane layout or border alignment is itself under test.
+- Keep guest test runtime bounded while preserving essential coverage:
+  - Do not re-run monolithic unit-test binaries (for example
+    `/usr/bin/test/gui-wm-busy.exe`, which is already covered in
+    `tests/shell/gui-wm-busy.test`) inside `tests/gui/*.test` fixtures just to
+    check a subset of lines; keep in-process unit sweeps in `tests/shell/*.test`
+    and reserve `tests/gui/*.test` for live compositor/application behavior.
+  - Avoid high-trip-count identical loops in live QEMU GUI/TTY fixtures when
+    state reuse and resource reclamation are under test; 3–4 iterations are
+    sufficient to cover initial state, repeated transitions, and FD/PTY/surface
+    reclamation, while high-iteration churn belongs in fast native unit binaries.
+  - When testing multi-item or multi-page UI containers (such as taskbar pages,
+    menus, or lists), create the full target item count to exercise capacity and
+    layout, but interact with boundary and representative slots (first, page
+    transitions, last) rather than clicking and serial-polling every item.
+  - Keep cache/performance smoke tests to 1 cold run + 1 warm run unless a
+    specific multi-pass eviction invariant is being asserted.
 - When a non-GUI test genuinely requires writable fixtures, isolate them under
   unique paths in `/tmp` rather than mutating shared directories such as `/mnt`.
 

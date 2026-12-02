@@ -137,6 +137,16 @@ interrupts are disabled, and configured lock-order inversions:
   unit sweeps belong in `tests/shell/gui-wm-busy.test`; invoking
   `gui-wm-busy.exe` inside individual GUI tests adds ~55s of redundant runtime
   per fixture.
+- **Bound live QEMU cycles and sample boundary UI slots**:
+  - Keep repeated live GUI/TTY lifecycle loops (move/resize/VT-switch/fullscreen/
+    close/reopen) to 3–4 iterations to verify state reuse and resource
+    reclamation; put high-iteration churn in fast native unit binaries.
+  - When exercising large window/item counts or paged taskbars/lists, populate
+    the full count for capacity/layout coverage, then assert boundary and
+    page-transition slots (first, page step, last) rather than clicking and
+    serial-polling every slot.
+  - Limit cold/warm cache smoke benchmarks in guest tests to 2 passes (1 cold +
+    1 warm) unless multi-pass eviction is specifically under test.
 - **Post-`switch_root` disk rootfs (`/dev/hdc5`) conventions**:
   - Normal boots run `/init` from initrd, mount ext2 `/dev/hdc5`, and
     `switch_root` into it. Any custom QEMU runner passing `-append` (e.g.,
