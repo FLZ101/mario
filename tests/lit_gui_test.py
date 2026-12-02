@@ -118,6 +118,17 @@ IMAGE_POINTER_ACTIONS = {
     "GUI-RIGHT-CLICK": "right-click",
 }
 ABSOLUTE_MOUSE_ACTIONS = {"mouse-position", *IMAGE_POINTER_ACTIONS.values()}
+FRAME_SNAPSHOT_INPUT_ACTIONS = {
+    "send-key",
+    "send-keys",
+    "type",
+    "mouse-move",
+    "mouse-position",
+    "mouse-button",
+    "mouse-wheel",
+    *IMAGE_POINTER_ACTIONS.values(),
+}
+UNSYNCED_INPUT_ACTIONS = set(FRAME_SNAPSHOT_INPUT_ACTIONS)
 
 
 class GuiTestError(RuntimeError):
@@ -1127,14 +1138,37 @@ def snapshot_guest_frame_counter(child: pexpect.spawn, timeout: float) -> int:
     return 0 if counter is None else counter
 
 
+def frame_snapshot_indices(actions: list[tuple[str, object]]) -> set[int]:
+    """Select input actions needing frame baselines or relative PS/2 pacing."""
+
+    indices: set[int] = set()
+    last_input_index: int | None = None
+    track_frames = any(
+        action in {"wait-frame", "mouse-click"} for action, _value in actions
+    )
+    for index, (action, _value) in enumerate(actions, 1):
+        if action in {"visual-test", "timeout"}:
+            continue
+        if track_frames and action == "mouse-move":
+            indices.add(index)
+        if action in FRAME_SNAPSHOT_INPUT_ACTIONS:
+            last_input_index = index
+        elif action == "mouse-click":
+            last_input_index = None
+        elif action == "wait-frame" and last_input_index is not None:
+            indices.add(last_input_index)
+            last_input_index = None
+    return indices
+
+
 def stop_init_window_manager(child: pexpect.spawn, timeout: float) -> str:
     """Release init's dormant graphics seat for an isolated GUI fixture."""
 
     return run_serial_script(
         child,
-        """while ! test -e /tmp/mario-wm.started; do sleep 1; done
+        """while ! test -e /tmp/mario-wm.started; do sleep 0.1; done
 kill -TERM $(pgrep mario-wm)
-while test -e /tmp/mario-wm.started; do sleep 1; done
+while test -e /tmp/mario-wm.started; do sleep 0.1; done
 """,
         timeout,
         "stop init window manager",
@@ -1217,58 +1251,72 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                 last_serial = ""
             else:
                 last_serial = stop_init_window_manager(child, DEFAULT_TIMEOUT)
-        # Low-level framebuffer fixtures also inject keys, but only fixtures
-        # that opt into GUI-WAIT-FRAME require the WM-owned frame protocol.
-        track_frames = any(
-            action in {"wait-frame", "mouse-click"} for action, _ in test.actions
-        )
+        # Only snapshot /tmp/mario-wm.frame before input actions whose baseline
+        # can actually be consumed by a later GUI-WAIT-FRAME.
+        snapshot_indices = frame_snapshot_indices(test.actions)
+        pending_unsynced_input = False
         for action_index, (action, value) in enumerate(test.actions, 1):
-            if action == "visual-test":
+            if action in {"visual-test", "timeout"}:
+                if action == "timeout":
+                    timeout = value
                 continue
             visual_timeout = min(timeout, VISUAL_CHECK_TIMEOUT)
+            need_snapshot = action_index in snapshot_indices
             if action == "serial":
                 send_line(child, value)
                 last_serial = expect_prompt(child, timeout, f"SERIAL {value!r}")
+                pending_unsynced_input = False
             elif action == "serial-script":
                 last_serial = run_serial_script(child, value, timeout, "SERIAL heredoc")
+                pending_unsynced_input = False
             elif action == "serial-check":
                 if value not in last_serial:
                     failures.append(
                         f"SERIAL-CHECK: {value!r}; last output: {last_serial!r}"
                     )
+                pending_unsynced_input = False
             elif action == "serial-wait-file":
                 last_serial = wait_for_guest_file(child, value, timeout)
+                pending_unsynced_input = False
             elif action == "send-key":
                 # Snapshot before input so the wait cannot accept an older frame.
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_key(qmp, value)
+                pending_unsynced_input = True
             elif action == "send-keys":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_keys(qmp, value)
+                pending_unsynced_input = True
             elif action == "type":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 type_text(qmp, value)
+                pending_unsynced_input = True
             elif action == "mouse-move":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_mouse_move(qmp, *value)
+                pending_unsynced_input = True
             elif action == "mouse-position":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_mouse_position(qmp, *value)
+                pending_unsynced_input = True
             elif action == "mouse-button":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_mouse_button(qmp, *value)
+                pending_unsynced_input = True
             elif action == "mouse-click":
                 frame_baseline = send_mouse_click(qmp, child, value, timeout)
+                pending_unsynced_input = False
             elif action == "mouse-wheel":
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 send_mouse_wheel(qmp, value)
+                pending_unsynced_input = True
             elif action in IMAGE_POINTER_ACTIONS.values():
                 try:
                     position = wait_for_pointer_target(
@@ -1278,13 +1326,14 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                     visual_failure = True
                     failures.append(f"action {action_index}: {exc}")
                     break
-                if track_frames:
+                if need_snapshot:
                     frame_baseline = snapshot_guest_frame_counter(child, timeout)
                 if action == "point":
                     send_mouse_position(qmp, *position)
                 else:
                     button = "right" if action == "right-click" else "left"
                     send_click(qmp, *position, button=button)
+                pending_unsynced_input = True
             elif action == "wait-frame":
                 if frame_baseline is None:
                     raise GuiTestError(
@@ -1300,29 +1349,38 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                     raise GuiTestError(
                         f"action {action_index} GUI-WAIT-FRAME: {exc}"
                     ) from exc
+                pending_unsynced_input = False
             elif action == "screen":
-                time.sleep(SCREEN_SETTLE_DELAY)
+                if pending_unsynced_input:
+                    time.sleep(SCREEN_SETTLE_DELAY)
+                    pending_unsynced_input = False
                 if not wait_for_screen(qmp, value, visual_timeout):
                     visual_failure = True
                     failures.append(
                         f"GUI-CHECK-SCREEN timed out after {visual_timeout:.1f}s: {value}"
                     )
             elif action == "rect":
-                time.sleep(SCREEN_SETTLE_DELAY)
+                if pending_unsynced_input:
+                    time.sleep(SCREEN_SETTLE_DELAY)
+                    pending_unsynced_input = False
                 if not wait_for_solid_rect(qmp, value, visual_timeout):
                     visual_failure = True
                     failures.append(
                         f"GUI-CHECK-RECT timed out after {visual_timeout:.1f}s: {value}"
                     )
             elif action == "rects":
-                time.sleep(SCREEN_SETTLE_DELAY)
+                if pending_unsynced_input:
+                    time.sleep(SCREEN_SETTLE_DELAY)
+                    pending_unsynced_input = False
                 if not wait_for_solid_rects(qmp, value, visual_timeout):
                     visual_failure = True
                     failures.append(
                         f"GUI-CHECK-RECTS timed out after {visual_timeout:.1f}s: {value}"
                     )
             elif action == "screen-rect":
-                time.sleep(SCREEN_SETTLE_DELAY)
+                if pending_unsynced_input:
+                    time.sleep(SCREEN_SETTLE_DELAY)
+                    pending_unsynced_input = False
                 if not wait_for_screen_rect(qmp, value, visual_timeout):
                     visual_failure = True
                     failures.append(
@@ -1331,6 +1389,7 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                     )
             elif action == "different":
                 time.sleep(SCREEN_SETTLE_DELAY)
+                pending_unsynced_input = False
                 if not wait_for_screen_match(qmp, value, visual_timeout, False):
                     visual_failure = True
                     failures.append(
@@ -1339,13 +1398,12 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                     )
             elif action == "match":
                 time.sleep(SCREEN_SETTLE_DELAY)
+                pending_unsynced_input = False
                 if not wait_for_screen_match(qmp, value, visual_timeout, True):
                     visual_failure = True
                     failures.append(
                         f"GUI-CHECK-MATCH timed out after {visual_timeout:.1f}s: {value}"
                     )
-            elif action == "timeout":
-                timeout = value
     finally:
         try:
             if visual_failure:

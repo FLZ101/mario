@@ -12,15 +12,18 @@ from unittest.mock import Mock, call, patch
 from PIL import Image
 
 from lit_gui_test import (
+    BOOT_MENU_DELAY,
     DEFAULT_TIMEOUT,
     FRAME_MISSING,
     FRAME_PRESENT_BEGIN,
     FRAME_PRESENT_END,
     GuiTest,
     GuiTestError,
+    SCREEN_SETTLE_DELAY,
     VISUAL_CHECK_TIMEOUT,
     _run_test_locked,
     dump_screen,
+    frame_snapshot_indices,
     parse_frame_probe,
     retain_visual_failure_diagnostics,
     screen_contains_rect,
@@ -526,6 +529,72 @@ class GuiDirectiveParserTests(unittest.TestCase):
                         mocked["retain_visual_failure_diagnostics"].assert_called_once()
                     child.close.assert_called_once_with(force=True)
                     qmp.close.assert_called_once_with()
+
+    def test_snapshots_frames_only_for_inputs_consumed_by_wait_frame(self) -> None:
+        fixture = self.parse(
+            "\n".join(
+                (
+                    "INIT-WM: keep",
+                    "GUI-VISUAL-TEST:",
+                    "GUI-SEND-KEY: a",
+                    "GUI-SEND-KEY: b",
+                    "GUI-WAIT-FRAME:",
+                    "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
+                    "GUI-MOUSE-POSITION: 30,0",
+                    "GUI-MOUSE-CLICK: left",
+                    "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
+                    "GUI-SEND-KEY: f8",
+                    "GUI-CHECK-RECT: 0 0 1 1 1 2 3",
+                )
+            )
+        )
+        self.assertEqual(frame_snapshot_indices(fixture.actions), {3})
+        with ExitStack() as stack:
+            mocked = {}
+            for name in (
+                "pexpect.spawn",
+                "make_pexpect_raw",
+                "send_line",
+                "expect_prompt",
+                "Qmp",
+                "time.sleep",
+                "os.unlink",
+                "snapshot_guest_frame_counter",
+                "wait_for_frame_advance",
+                "send_mouse_position",
+                "send_mouse_click",
+                "send_key",
+                "wait_for_solid_rect",
+            ):
+                mocked[name] = stack.enter_context(patch(f"lit_gui_test.{name}"))
+            mocked["snapshot_guest_frame_counter"].return_value = 10
+            mocked["wait_for_frame_advance"].return_value = 11
+            mocked["send_mouse_click"].return_value = 12
+            mocked["wait_for_solid_rect"].return_value = True
+            failures = _run_test_locked(fixture, "qemu", 0, 1)
+        self.assertEqual(failures, [])
+        mocked["snapshot_guest_frame_counter"].assert_called_once()
+        # BOOT_MENU_DELAY once, plus SCREEN_SETTLE_DELAY once for the unsynced GUI-SEND-KEY check.
+        self.assertEqual(
+            mocked["time.sleep"].call_args_list,
+            [call(BOOT_MENU_DELAY), call(SCREEN_SETTLE_DELAY)],
+        )
+
+    def test_rejects_wait_frame_without_preceding_input_at_runtime(self) -> None:
+        fixture = self.parse("INIT-WM: keep\nGUI-WAIT-FRAME:")
+        with ExitStack() as stack:
+            for name in (
+                "pexpect.spawn",
+                "make_pexpect_raw",
+                "send_line",
+                "expect_prompt",
+                "Qmp",
+                "time.sleep",
+                "os.unlink",
+            ):
+                stack.enter_context(patch(f"lit_gui_test.{name}"))
+            with self.assertRaisesRegex(GuiTestError, "preceding GUI input action"):
+                _run_test_locked(fixture, "qemu", 0, 1)
 
 
 if __name__ == "__main__":
