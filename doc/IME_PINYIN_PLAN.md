@@ -67,10 +67,9 @@ text-commit protocol, and client delivery in place.
   `Up`/`Down` move the highlight and `PageUp`/`PageDown` change candidate
   pages. Number keys select visible candidates only when a candidate list is
   active; otherwise the number is passed through after resolving preedit.
-- `Enter` commits the highlighted candidate and is consumed; it must not also
-  submit a terminal command. If there are no candidates, commit the raw Pinyin
-  first, requiring another `Enter` to submit. `Escape` cancels preedit without
-  committing it.
+- `Enter` directly commits the raw Pinyin preedit and is consumed; it must not
+  select a candidate or also submit a terminal command, requiring another
+  `Enter` to submit. `Escape` cancels preedit without committing it.
 - If `Space` or punctuation arrives with no candidates, commit the raw Pinyin
   first. Punctuation then passes through exactly once. With no active preedit,
   ordinary keys go to the focused client unchanged.

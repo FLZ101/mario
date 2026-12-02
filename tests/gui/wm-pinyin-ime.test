@@ -69,6 +69,20 @@ GUI-SEND-KEY: o
 GUI-SEND-KEY: comma
 SERIAL: printf '好你你好室强制性你好,' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do if cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected; then break; fi; sleep 0.1; done; if cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected; then printf '%s%s\n' gui-ime-punctuation-commit- ok; else printf '%s%s\n' gui-ime-punctuation-commit- bad; od -An -tx1 /tmp/gui-ime-b.commits; fi
 SERIAL-CHECK: gui-ime-punctuation-commit-ok
+GUI-SEND-KEY: n
+GUI-SEND-KEY: i
+GUI-SEND-KEY: h
+GUI-SEND-KEY: a
+GUI-SEND-KEY: o
+GUI-SEND-KEY: ret
+GUI-SEND-KEY: x
+GUI-SEND-KEY: i
+GUI-SEND-KEY: apostrophe
+GUI-SEND-KEY: a
+GUI-SEND-KEY: n
+GUI-SEND-KEY: ret
+SERIAL: printf '好你你好室强制性你好,nihaoxi'"'"'an' >/tmp/gui-ime-expected; for attempt in $(seq 1 50); do if cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && test ! -s /tmp/gui-ime-b.keys; then break; fi; sleep 0.1; done; if cmp -s /tmp/gui-ime-b.commits /tmp/gui-ime-expected && test ! -s /tmp/gui-ime-b.keys; then printf '%s%s\n' gui-ime-enter-raw-commit- ok; else printf '%s%s\n' gui-ime-enter-raw-commit- bad; od -An -tx1 /tmp/gui-ime-b.commits /tmp/gui-ime-b.keys; fi
+SERIAL-CHECK: gui-ime-enter-raw-commit-ok
 GUI-SEND-KEY: q
 GUI-SEND-KEY: z
 GUI-SEND-KEY: x

@@ -3004,7 +3004,8 @@ static uint32_t wm_keysym(uint16_t scancode, uint32_t modifiers)
 	case 0x01: return GUI_KEYSYM_ESCAPE;
 	case 0x0e: return GUI_KEYSYM_BACKSPACE;
 	case 0x0f: return '\t';
-	case 0x1c: return '\n';
+	case 0x1c:
+	case 0x11c: return '\n';
 	case 0x39: return ' ';
 	case 0x147: return GUI_KEYSYM_HOME;
 	case 0x148: return GUI_KEYSYM_UP;
@@ -3125,7 +3126,7 @@ static int wm_pinyin_finish(wm_server *server, int use_raw,
 	input = gui_pinyin_engine_input(server->pinyin);
 	input_bytes = strlen(input);
 	had_input = input_bytes != 0;
-	if (gui_pinyin_engine_candidate_count(server->pinyin) != 0)
+	if (!use_raw && gui_pinyin_engine_candidate_count(server->pinyin) != 0)
 		candidate = gui_pinyin_engine_selected(server->pinyin);
 	if (candidate != NULL) {
 		text = candidate;
@@ -3175,7 +3176,7 @@ static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym)
 			return 1;
 		}
 		if (*input)
-			wm_pinyin_finish(server, 1, NULL, 0);
+			wm_pinyin_finish(server, candidate_count == 0, NULL, 0);
 		return 0;
 	}
 	if (keysym == '\'' && *input) {
@@ -3213,11 +3214,11 @@ static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym)
 
 		if (visible_index < gui_pinyin_engine_visible_count(server->pinyin)) {
 			gui_pinyin_engine_select(server->pinyin, visible_index);
-			wm_pinyin_finish(server, 1, NULL, 0);
+			wm_pinyin_finish(server, 0, NULL, 0);
 		} else {
 			char suffix = (char)keysym;
 
-			wm_pinyin_finish(server, 1, &suffix, 1);
+			wm_pinyin_finish(server, candidate_count == 0, &suffix, 1);
 		}
 		return 1;
 	}
@@ -3247,7 +3248,7 @@ static int wm_pinyin_handle_key(wm_server *server, uint32_t keysym)
 	      (keysym >= '0' && keysym <= '9'))) {
 		char suffix = (char)keysym;
 
-		wm_pinyin_finish(server, 1, &suffix, 1);
+		wm_pinyin_finish(server, candidate_count == 0, &suffix, 1);
 		return 1;
 	}
 	if (*input)
