@@ -43,67 +43,72 @@ SERIAL: /usr/bin/test/gui-wm-client.exe --many-windows >>/tmp/gui-many.log 2>&1 
 SERIAL: while test ! -e /tmp/gui-many.initial && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: fourteen 320x192 windows ready beside two real terminals
 GUI-CHECK-SCREEN-RECT: assets/wm-many-windows.png,0,740,56,28,anywhere
+# code-check: exact-geometry (taskbar page navigation is under test)
 GUI-MOUSE-MOVE: 58,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
-GUI-MOUSE-MOVE: 0,101
+GUI-MOUSE-MOVE: 0,103
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECTS: 478 746 2 2 71 85 105; 825 746 2 2 71 85 105
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-MOVE: 94,0
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 278 746 2 2 37 99 235
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 378 746 2 2 37 99 235
 GUI-TYPE: one
 SERIAL: while ! grep -q '^one$' /tmp/gui-many.term1.input; do sleep 1; done; printf 'many-windows: terminal 1 input one\n'
 SERIAL-CHECK: many-windows: terminal 1 input one
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 478 746 2 2 37 99 235
 GUI-TYPE: two
 SERIAL: while ! grep -q '^two$' /tmp/gui-many.term2.input; do sleep 1; done; printf 'many-windows: terminal 2 input two\n'
 SERIAL-CHECK: many-windows: terminal 2 input two
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 578 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 0 1
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 678 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 1 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 1 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 1 1
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 2 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 2 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 2 1
-# code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 56,0
-GUI-WAIT-FRAME:
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: initial focus 9 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 9 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: initial focus 9 1
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 825 746 2 2 17 24 39
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -110,0
+GUI-MOUSE-MOVE: -109,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 378 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 12 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 12 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 12 1
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 478 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: initial focus 13 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: initial focus 13 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: initial focus 13 1
 GUI-SEND-KEYS: alt,tab
@@ -119,75 +124,110 @@ SERIAL: while test ! -e /tmp/gui-many.grown && kill -0 $(cat /tmp/gui-many.pid) 
 SERIAL-CHECK: wm-client: forty live windows, new identities and busy peer ready
 SERIAL-WAIT-FILE: /tmp/gui-many.busy
 GUI-MOUSE-MOVE: -127,-127
-GUI-MOUSE-MOVE: -125,-127
+GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-MOVE: -1,-127
 GUI-MOUSE-MOVE: 0,-127
 GUI-MOUSE-MOVE: 0,-127
-GUI-MOUSE-MOVE: 0,-127
-GUI-MOUSE-MOVE: 0,-101
+GUI-MOUSE-MOVE: 0,-103
 GUI-CHECK-SCREEN-RECT: assets/wm-many-windows-growth.png,0,740,56,28,anywhere
-GUI-MOUSE-MOVE: -152,127
+GUI-MOUSE-MOVE: -107,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
 GUI-MOUSE-MOVE: 0,127
-GUI-MOUSE-MOVE: 0,101
+GUI-MOUSE-MOVE: 0,103
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 278 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-# code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 42,0
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: growth focus 3 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 3 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: growth focus 3 1
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 81,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 578 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: growth focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: growth focus 0 1
-# code-check: exact-geometry (taskbar page navigation is under test)
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
-GUI-MOUSE-MOVE: 37,0
-GUI-WAIT-FRAME:
+GUI-MOUSE-MOVE: 36,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 578 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: growth focus 38 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 38 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: growth focus 38 1
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 825 746 2 2 17 24 39
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -56,0
+GUI-MOUSE-MOVE: -55,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: growth focus 39 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 39 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: growth focus 39 1
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 278 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: growth focus 40 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: growth focus 40 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: growth focus 40 1
 GUI-SEND-KEY: f1
@@ -211,325 +251,257 @@ GUI-MOUSE-MOVE: -127,-127
 GUI-MOUSE-MOVE: -127,-127
 GUI-MOUSE-MOVE: -127,-127
 GUI-MOUSE-MOVE: -127,-127
+SERIAL: sleep 4
+GUI-CHECK-RECTS: 578 746 2 2 71 85 105; 678 746 2 2 37 99 235; 825 746 2 2 17 24 39
 GUI-MOUSE-MOVE: 127,127
 GUI-MOUSE-MOVE: 127,127
 GUI-MOUSE-MOVE: 127,127
 GUI-MOUSE-MOVE: 127,127
-GUI-MOUSE-MOVE: 127,127
-GUI-MOUSE-MOVE: 43,119
-GUI-MOUSE-MOVE: -100,0
+GUI-MOUSE-MOVE: 28,127
+GUI-MOUSE-MOVE: 0,119
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 578 746 2 2 37 99 235
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 678 746 2 2 37 99 235
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -96,0
+GUI-MOUSE-MOVE: -54,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 678 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: large focus 245 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: large focus 245 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: large focus 245 1
+GUI-MOUSE-MOVE: -72,-127
+GUI-MOUSE-MOVE: 0,-127
+GUI-MOUSE-MOVE: 0,-127
+GUI-MOUSE-MOVE: 0,-127
+GUI-MOUSE-MOVE: 0,-96
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECTS: 378 746 2 2 37 99 235; 66 746 2 2 17 24 39
+SERIAL: while ! grep -q '^wm-client: recovered focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: recovered focus 0 1
+GUI-MOUSE-MOVE: 72,127
+GUI-MOUSE-MOVE: 0,127
+GUI-MOUSE-MOVE: 0,127
+GUI-MOUSE-MOVE: 0,127
+GUI-MOUSE-MOVE: 0,96
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-MOVE: 94,0
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-TYPE: recoveredone
 SERIAL: while ! grep -q '^recoveredone$' /tmp/gui-many.term1.input; do sleep 1; done; printf 'many-windows: terminal 1 input recoveredone\n'
 SERIAL-CHECK: many-windows: terminal 1 input recoveredone
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 278 746 2 2 37 99 235
 GUI-TYPE: recoveredtwo
 SERIAL: while ! grep -q '^recoveredtwo$' /tmp/gui-many.term2.input; do sleep 1; done; printf 'many-windows: terminal 2 input recoveredtwo\n'
 SERIAL-CHECK: many-windows: terminal 2 input recoveredtwo
-GUI-MOUSE-MOVE: 100,0
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: recovered focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
-SERIAL-CHECK: wm-client: recovered focus 0 1
-# code-check: exact-geometry (taskbar page navigation is under test)
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
-GUI-MOUSE-MOVE: 79,0
-GUI-WAIT-FRAME:
+GUI-MOUSE-MOVE: 119,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: recovered focus 4 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 4 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: recovered focus 4 1
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
 GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -65,0
+GUI-MOUSE-MOVE: -63,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 678 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: recovered focus 39 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 39 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: recovered focus 39 1
 GUI-MOUSE-MOVE: 100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: recovered focus 40 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: recovered focus 40 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: recovered focus 40 1
-GUI-MOUSE-MOVE: 100,0
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
 GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -65,0
+GUI-MOUSE-MOVE: -55,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: large focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: large focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: large focus 0 1
 SERIAL: touch /tmp/gui-many.drop-large
 SERIAL: while test ! -e /tmp/gui-many.dropped && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: large disconnect reclaimed without losing the shell
-GUI-MOUSE-MOVE: -100,0
-GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
-GUI-MOUSE-BUTTON: left,down
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-# code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 36,0
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-# code-check: exact-geometry (taskbar tab selection is under test)
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: 336,0
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-GUI-MOUSE-MOVE: 100,0
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 71 85 105
+GUI-MOUSE-MOVE: 62,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: post-large focus 5 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 5 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: post-large focus 5 1
+GUI-MOUSE-MOVE: -62,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
+GUI-MOUSE-MOVE: 127,0
+GUI-MOUSE-MOVE: 127,0
+GUI-MOUSE-MOVE: 108,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 478 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: post-large focus 1 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 1 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: post-large focus 1 1
 GUI-MOUSE-MOVE: -100,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 378 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: post-large focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: post-large focus 0 1
-# code-check: exact-geometry (taskbar page navigation is under test)
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-MOVE: 127,0
-GUI-MOUSE-MOVE: 111,0
-GUI-WAIT-FRAME:
+GUI-MOUSE-MOVE: 109,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 378 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
 GUI-MOUSE-CLICK: left
-GUI-WAIT-FRAME:
-GUI-MOUSE-MOVE: -92,0
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: post-large focus 33 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 33 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: post-large focus 33 1
+GUI-MOUSE-MOVE: 90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -90,0
+GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 778 746 2 2 37 99 235
 SERIAL: while ! grep -q '^wm-client: post-large focus 40 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 40 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: post-large focus 40 1
-# code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: 72,0
+GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-MOVE: -127,-127
+GUI-MOUSE-MOVE: -127,-96
+GUI-MOUSE-MOVE: -37,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECTS: 378 746 2 2 37 99 235; 66 746 2 2 17 24 39
+SERIAL: while ! grep -q '^wm-client: post-large focus 0 2$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 0 2$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: post-large focus 0 2
+GUI-MOUSE-MOVE: 127,127
+GUI-MOUSE-MOVE: 127,127
+GUI-MOUSE-MOVE: 127,127
+GUI-MOUSE-MOVE: 127,127
+GUI-MOUSE-MOVE: 127,96
+GUI-MOUSE-MOVE: 127,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
+GUI-CHECK-RECT: 378 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -127,0
+GUI-MOUSE-MOVE: -127,0
+GUI-MOUSE-MOVE: -127,0
+GUI-MOUSE-MOVE: -127,0
+GUI-MOUSE-MOVE: -82,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECT: 278 746 2 2 37 99 235
+SERIAL: while ! grep -q '^wm-client: post-large focus 6 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; grep '^wm-client: post-large focus 6 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL-CHECK: wm-client: post-large focus 6 1
+GUI-MOUSE-MOVE: -127,0
+GUI-MOUSE-MOVE: -35,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 71 85 105
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: -127,0
-GUI-MOUSE-MOVE: 136,0
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-TYPE: exit
 SERIAL: while kill -0 $(cat /tmp/gui-many.term1.pid) 2>/dev/null; do sleep 1; done; wait $(cat /tmp/gui-many.term1.pid) && printf "many-windows: terminal one clean exit\n"
 SERIAL-CHECK: many-windows: terminal one clean exit
-GUI-MOUSE-MOVE: -94,0
+GUI-CHECK-RECTS: 178 746 2 2 37 99 235; 66 746 2 2 71 85 105
+GUI-MOUSE-MOVE: -62,0
 GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 1 1 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 1 1 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 1 1 248 250 252
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 1 1 248 250 252
-GUI-MOUSE-CLICK: left
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
 GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
+GUI-CHECK-RECT: 66 746 2 2 17 24 39
 GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-GUI-MOUSE-BUTTON: left,up
-GUI-MOUSE-BUTTON: left,down
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-GUI-MOUSE-BUTTON: left,up
-GUI-CHECK-RECT: anywhere 1 1 71 85 105
-# code-check: exact-geometry (taskbar page navigation is under test)
-GUI-MOUSE-MOVE: 30,0
+GUI-MOUSE-MOVE: 62,0
 GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-CLICK: left
-GUI-MOUSE-MOVE: 64,0
-GUI-MOUSE-CLICK: left
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-GUI-CHECK-RECT: anywhere 6 2 248 250 252
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-GUI-CHECK-RECT: anywhere 4 2 248 250 252
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
-GUI-CHECK-RECT: anywhere 2 2 248 250 252
-GUI-CHECK-RECT: anywhere 4 2 248 250 252
-GUI-CHECK-RECT: anywhere 2 2 37 99 235
+GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-TYPE: exit
 SERIAL: while kill -0 $(cat /tmp/gui-many.term2.pid) 2>/dev/null; do sleep 1; done; wait $(cat /tmp/gui-many.term2.pid) && printf "many-windows: terminal two clean exit\n"
 SERIAL-CHECK: many-windows: terminal two clean exit
 SERIAL: touch /tmp/gui-many.finish
 SERIAL: while test ! -e /tmp/gui-many.done && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: paged workloads and resource reclamation pass
-GUI-MOUSE-MOVE: -127,-127
-GUI-MOUSE-MOVE: -25,-127
+GUI-MOUSE-MOVE: -120,-127
 GUI-MOUSE-MOVE: 0,-127
 GUI-MOUSE-MOVE: 0,-127
 GUI-MOUSE-MOVE: 0,-127
-GUI-MOUSE-MOVE: 0,-101
-GUI-CHECK-RECT: anywhere 8 8 71 85 105
+GUI-MOUSE-MOVE: 0,-127
+GUI-MOUSE-MOVE: 0,-103
+GUI-CHECK-RECT: 128 746 8 8 71 85 105
 SERIAL: while test "$(ls /proc/$(cat /tmp/mario-wm.pid)/fd | wc -l)" != "$(cat /tmp/gui-many.wm-fds)"; do sleep 1; done; test "$(ls /proc/$(pgrep mario-desktop)/fd | wc -l)" = "$(cat /tmp/gui-many.shell-fds)" && kill -0 $(cat /tmp/mario-wm.pid) && printf "many-windows: WM and shell descriptor counts restored\n"
 SERIAL-CHECK: many-windows: WM and shell descriptor counts restored
 SERIAL: /usr/bin/test/pty.exe
