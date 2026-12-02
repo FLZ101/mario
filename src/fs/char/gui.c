@@ -3,6 +3,7 @@
 #include <fs/gui.h>
 #include <fs/tty/console.h>
 #include <lib/spinlock.h>
+#include <mm/kmalloc.h>
 #include <time.h>
 #include <uapi/mario/input.h>
 #include <video/fbcon.h>
@@ -88,7 +89,9 @@ static struct file_operations gui_fops = {
 static int gui_read(struct inode *i, struct file *f, char *buf, int count)
 {
 	unsigned long flags;
+	unsigned int max_events;
 	unsigned int events;
+	struct mario_gui_key_event *staging;
 	int bytes;
 
 	(void)i;
@@ -96,32 +99,45 @@ static int gui_read(struct inode *i, struct file *f, char *buf, int count)
 		return 0;
 	if (count < sizeof(gui_events[0]) || count % sizeof(gui_events[0]))
 		return -EINVAL;
+
+	max_events = (unsigned int)(count / sizeof(gui_events[0]));
+	if (max_events > GUI_EVENT_COUNT)
+		max_events = GUI_EVENT_COUNT;
+	staging = kmalloc(max_events * sizeof(*staging));
+	if (!staging)
+		return -ENOMEM;
+
 	for (;;) {
 		spin_lock_irqsave(&gui_lock, flags);
 		if (gui_event_count) {
-			events = count / sizeof(gui_events[0]);
+			events = max_events;
 			if (events > gui_event_count)
 				events = gui_event_count;
 			bytes = events * sizeof(gui_events[0]);
 			if (verify_area(VERIFY_WRITE, buf, bytes)) {
 				spin_unlock_irqrestore(&gui_lock, flags);
+				kfree(staging);
 				return -EFAULT;
 			}
 			for (unsigned int index = 0; index < events; index++) {
-				memcpy_tofs(buf + index * sizeof(gui_events[0]),
-					     &gui_events[gui_event_tail],
-					     sizeof(gui_events[0]));
+				staging[index] = gui_events[gui_event_tail];
 				gui_event_tail = (gui_event_tail + 1) % GUI_EVENT_COUNT;
 			}
 			gui_event_count -= events;
 			spin_unlock_irqrestore(&gui_lock, flags);
+			memcpy_tofs(buf, staging, bytes);
+			kfree(staging);
 			return bytes;
 		}
 		spin_unlock_irqrestore(&gui_lock, flags);
-		if (f->f_flags & O_NONBLOCK)
+		if (f->f_flags & O_NONBLOCK) {
+			kfree(staging);
 			return -EAGAIN;
-		if (current->signal & ~current->blocked)
+		}
+		if (current->signal & ~current->blocked) {
+			kfree(staging);
 			return -ERESTARTSYS;
+		}
 		sleep_on(&gui_wait, TASK_INTERRUPTIBLE, NULL);
 	}
 }

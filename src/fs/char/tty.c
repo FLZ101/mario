@@ -5,7 +5,9 @@
 
 #include <misc.h>
 
+#include <mm/kmalloc.h>
 #include <mm/page_alloc.h>
+#include <mm/uaccess.h>
 
 struct termios default_termios = {
 	.c_cflag = 0,
@@ -484,9 +486,17 @@ int tty_read(struct inode *i, struct file *f, char *buf, int count)
 {
 	struct tty_struct *tty = (struct tty_struct *)f->private_data;
 	unsigned long flags;
+	char *staging;
+	size_t stage_cap;
 	cc_t eof;
+
+	(void)i;
 	if (!tty)
 		return -EIO;
+	if (count < 0)
+		return -EINVAL;
+	if (!count)
+		return 0;
 
 	if (current->tty == tty) {
 		if (current->pgrp != tty->pgrp) {
@@ -496,36 +506,48 @@ int tty_read(struct inode *i, struct file *f, char *buf, int count)
 	}
 
 	struct ring_buffer *rb = &tty->read_buf;
+	stage_cap = MIN((size_t)count, rb->size);
+	staging = kmalloc(stage_cap);
+	if (!staging)
+		return -ENOMEM;
 
 try:
-	if (current->signal & ~current->blocked)
+	if (current->signal & ~current->blocked) {
+		kfree(staging);
 		return -ERESTARTSYS;
+	}
 
 	spin_lock_irqsave(&tty->lock, flags);
 	int n = get_n_read(tty);
 	if (!n) {
 		if (tty->hung_up) {
 			spin_unlock_irqrestore(&tty->lock, flags);
+			kfree(staging);
 			return 0;
 		}
 		spin_unlock_irqrestore(&tty->lock, flags);
-		if (f->f_flags & O_NONBLOCK)
+		if (f->f_flags & O_NONBLOCK) {
+			kfree(staging);
 			return -EAGAIN;
+		}
 		sleep_on(&tty->wait_read, TASK_INTERRUPTIBLE, NULL);
-			goto try;
+		goto try;
 	}
 
 	n = MIN(n, count);
 
-	int m = ring_buffer_read(rb, buf, n, 1);
+	int m = ring_buffer_read(rb, staging, n, 0);
 	eof = tty->termios.c_cc[VEOF];
 	spin_unlock_irqrestore(&tty->lock, flags);
 	wake_up_interruptible(&tty->wait_input);
 	assert(n == m);
 
 	// Except in the case of EOF, the line delimiter is included in the buffer returned by read(2).
-	if (buf[n-1] == eof)
+	if ((unsigned char)staging[n - 1] == eof)
 		--n;
+	if (n > 0)
+		memcpy_tofs(buf, staging, n);
+	kfree(staging);
 	return n;
 }
 

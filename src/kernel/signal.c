@@ -78,9 +78,10 @@ int sys_sigprocmask(int how, sigset_t *set, sigset_t *oset)
 			return -EINVAL;
 		}
 	}
+	spin_unlock_irqrestore(&current->lock, flags);
+
 	if (oset)
 		put_fs_long(old_set, (unsigned long *)oset);
-	spin_unlock_irqrestore(&current->lock, flags);
 	return 0;
 }
 

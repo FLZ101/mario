@@ -4,6 +4,7 @@
 #include <fs/vmmouse.h>
 #include <io.h>
 #include <lib/spinlock.h>
+#include <mm/kmalloc.h>
 #include <time.h>
 #include <uapi/mario/input.h>
 
@@ -79,7 +80,9 @@ static void psaux_release(struct inode *i, struct file *f)
 static int psaux_read(struct inode *i, struct file *f, char *buf, int count)
 {
 	unsigned long flags;
+	unsigned int max_events;
 	unsigned int events;
+	struct mario_psaux_event *staging;
 	int bytes;
 
 	(void)i;
@@ -87,37 +90,51 @@ static int psaux_read(struct inode *i, struct file *f, char *buf, int count)
 		return 0;
 	if (count < sizeof(psaux_events[0]) || count % sizeof(psaux_events[0]))
 		return -EINVAL;
+
+	max_events = (unsigned int)(count / sizeof(psaux_events[0]));
+	if (max_events > PSAUX_EVENT_COUNT)
+		max_events = PSAUX_EVENT_COUNT;
+	staging = kmalloc(max_events * sizeof(*staging));
+	if (!staging)
+		return -ENOMEM;
+
 	for (;;) {
 		spin_lock_irqsave(&psaux_lock, flags);
 		if (!psaux_available) {
 			spin_unlock_irqrestore(&psaux_lock, flags);
+			kfree(staging);
 			return -EIO;
 		}
 		if (psaux_event_count) {
-			events = count / sizeof(psaux_events[0]);
+			events = max_events;
 			if (events > psaux_event_count)
 				events = psaux_event_count;
 			bytes = events * sizeof(psaux_events[0]);
 			if (verify_area(VERIFY_WRITE, buf, bytes)) {
 				spin_unlock_irqrestore(&psaux_lock, flags);
+				kfree(staging);
 				return -EFAULT;
 			}
 			for (unsigned int index = 0; index < events; index++) {
-				memcpy_tofs(buf + index * sizeof(psaux_events[0]),
-					     &psaux_events[psaux_event_tail],
-					     sizeof(psaux_events[0]));
+				staging[index] = psaux_events[psaux_event_tail];
 				psaux_event_tail =
 					(psaux_event_tail + 1) % PSAUX_EVENT_COUNT;
 			}
 			psaux_event_count -= events;
 			spin_unlock_irqrestore(&psaux_lock, flags);
+			memcpy_tofs(buf, staging, bytes);
+			kfree(staging);
 			return bytes;
 		}
 		spin_unlock_irqrestore(&psaux_lock, flags);
-		if (f->f_flags & O_NONBLOCK)
+		if (f->f_flags & O_NONBLOCK) {
+			kfree(staging);
 			return -EAGAIN;
-		if (current->signal & ~current->blocked)
+		}
+		if (current->signal & ~current->blocked) {
+			kfree(staging);
 			return -ERESTARTSYS;
+		}
 		sleep_on(&psaux_wait, TASK_INTERRUPTIBLE, NULL);
 	}
 }

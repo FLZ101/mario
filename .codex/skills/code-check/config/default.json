@@ -1,19 +1,31 @@
 {
   "description": "Mario source and test rules for check_code.py and check_kernel_locks.py",
-  "generic_lock_pattern": "\\b(?:spin_lock_irqsave|spin_lock|ACQUIRE_LOCK)\\s*\\(",
-  "generic_unlock_pattern": "\\b(?:spin_unlock_irqrestore|spin_unlock|RELEASE_LOCK)\\s*\\(",
+  "generic_lock_pattern": "\\b(?:spin_lock_irqsave|spin_lock|ACQUIRE_LOCK|mm_lock)\\s*\\(",
+  "generic_unlock_pattern": "\\b(?:spin_unlock_irqrestore|spin_unlock|RELEASE_LOCK|mm_unlock|socket_wait_locked|pcm_sleep|switch_to)\\s*\\(|\\bsleep_on\\s*\\([^;]*,\\s*&",
   "unsafe_checks": [
     {
       "pattern": "\\bmemcpy_(?:tofs|fromfs|fs)\\s*\\(",
       "message": "user-memory copy inside spinlock region"
     },
     {
-      "pattern": "\\b(?:get|put)_fs_long\\s*\\(",
+      "pattern": "\\b(?:get|put)_(?:fs|user)_(?:byte|word|long|long_long)\\s*\\(",
       "message": "user-memory access inside spinlock region"
     },
     {
       "pattern": "\\bring_buffer_(?:read|write)\\s*\\([^;]*,\\s*1\\s*\\)",
       "message": "ring_buffer user copy (u=1) inside spinlock region"
+    },
+    {
+      "pattern": "\\bdown\\s*\\(",
+      "message": "semaphore down() inside spinlock region"
+    },
+    {
+      "pattern": "\\b(?:iget|iput|__iget)\\s*\\(",
+      "message": "sleepable inode cache call inside spinlock region"
+    },
+    {
+      "pattern": "\\b(?:sleep_on_(?:un)?interruptible|schedule|schedule_timeout)\\s*\\(|\\bsleep_on\\s*\\([^;]*,\\s*(?:NULL|0)\\s*\\)",
+      "message": "sleeping call inside spinlock region"
     }
   ],
   "locks": [

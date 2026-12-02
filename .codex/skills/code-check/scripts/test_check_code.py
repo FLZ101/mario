@@ -64,6 +64,107 @@ class CodeCheckTests(unittest.TestCase):
         self.assertTrue(any("user-memory copy inside spinlock" in m for m in messages))
         self.assertTrue(any("ring_buffer user copy (u=1)" in m for m in messages))
 
+    def test_kernel_early_return_does_not_mask_subsequent_spinlock_hazards(self):
+        bad = self.write_file(
+            "src/kernel/early_return.c",
+            "int sys_demo(char *user_ptr, unsigned long *oset)\n"
+            "{\n"
+            "\tunsigned long flags;\n"
+            "\tspin_lock_irqsave(&current->lock, flags);\n"
+            "\tif (!user_ptr) {\n"
+            "\t\tspin_unlock_irqrestore(&current->lock, flags);\n"
+            "\t\treturn -EINVAL;\n"
+            "\t}\n"
+            "\tput_fs_long(1, oset);\n"
+            "\t(void)get_fs_byte(user_ptr);\n"
+            "\tdown(&sem);\n"
+            "\tiput(inode);\n"
+            "\tsleep_on(&wq, TASK_INTERRUPTIBLE, NULL);\n"
+            "\tspin_unlock_irqrestore(&current->lock, flags);\n"
+            "\treturn 0;\n"
+            "}\n",
+        )
+        messages = [
+            msg for _, _, msg in check_code.scan_target(bad, self.config, self.root)
+        ]
+        self.assertEqual(
+            sum("user-memory access inside spinlock" in m for m in messages), 2
+        )
+        self.assertTrue(any("semaphore down() inside spinlock" in m for m in messages))
+        self.assertTrue(
+            any("sleepable inode cache call inside spinlock" in m for m in messages)
+        )
+        self.assertTrue(any("sleeping call inside spinlock" in m for m in messages))
+
+        safe_wait = self.write_file(
+            "src/kernel/safe_wait.c",
+            "int wait_demo(char *user_ptr)\n"
+            "{\n"
+            "\tACQUIRE_LOCK(&demo_lock);\n"
+            "\tif (!ready) {\n"
+            "\t\tsleep_on(&demo_wq, TASK_INTERRUPTIBLE, &demo_lock);\n"
+            "\t\t(void)get_fs_byte(user_ptr);\n"
+            "\t\treturn 0;\n"
+            "\t}\n"
+            "\tRELEASE_LOCK(&demo_lock);\n"
+            "\treturn 0;\n"
+            "}\n",
+        )
+        self.assertEqual(check_code.scan_target(safe_wait, self.config, self.root), [])
+
+    def test_kernel_time64_abi_mismatch_is_flagged(self):
+        bad_hdr = self.write_file(
+            "src/include/resource.h",
+            "struct rusage {\n" "\tstruct timeval64 ru_utime;\n" "};\n",
+        )
+        findings = check_code.scan_target(bad_hdr, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("corrupts i386 userspace ABI", findings[0][2])
+
+        bad_sys = self.write_file(
+            "src/kernel/time_bad.c",
+            "int sys_clock_gettime(int clk, struct timespec64 *tp)\n"
+            "{\n"
+            "\treturn 0;\n"
+            "}\n",
+        )
+        findings = check_code.scan_target(bad_sys, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("i386 ABI mismatch", findings[0][2])
+
+        ok_sys64 = self.write_file(
+            "src/kernel/time_ok64.c",
+            "int sys_clock_gettime64(int clk, struct timespec64 *tp)\n"
+            "{\n"
+            "\treturn 0;\n"
+            "}\n",
+        )
+        self.assertEqual(check_code.scan_target(ok_sys64, self.config, self.root), [])
+
+    def test_wm_keysym_keypad_enter_parity_is_flagged(self):
+        bad = self.write_file(
+            "app/gui/desktop/mario-wm/main.c",
+            "static uint32_t wm_keysym(uint16_t scancode, uint32_t modifiers)\n"
+            "{\n"
+            "\tswitch (scancode) {\n"
+            "\tcase 0x1c: return '\\n';\n"
+            "\tdefault: return 0;\n"
+            "\t}\n"
+            "}\n",
+        )
+        findings = check_code.scan_target(bad, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("0x11c", findings[0][2])
+
+    def test_gui_test_invoking_gui_wm_busy_is_flagged(self):
+        bad = self.write_file(
+            "tests/gui/redundant-busy.test",
+            "GUI-VISUAL-TEST:\n" "SERIAL: /usr/bin/test/gui-wm-busy.exe\n",
+        )
+        findings = check_code.scan_target(bad, self.config, self.root)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("gui-wm-busy.exe", findings[0][2])
+
     def test_app_batch_upload_requires_so_sndbuf(self):
         bad = self.write_file(
             "app/usr-cxx/fltk/window.cxx",

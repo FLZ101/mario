@@ -222,6 +222,7 @@ static int pty_master_write(struct inode *i, struct file *f, char *buf, int coun
 	struct pty_pair *pty = f->private_data;
 
 	for (int i = 0; i < count; i++) {
+		unsigned char ch = get_fs_byte(buf + i);
 		unsigned long flags;
 		pid_t signal_pgrp;
 		int signal;
@@ -235,7 +236,7 @@ static int pty_master_write(struct inode *i, struct file *f, char *buf, int coun
 				spin_unlock_irqrestore(&pty->lock, flags);
 				return i ? i : -EIO;
 			}
-			err = tty_receive_c_atomic(&pty->tty, get_fs_byte(buf + i),
+			err = tty_receive_c_atomic(&pty->tty, ch,
 						   &pty->output, &output_full,
 						   &wake_read, &signal_pgrp, &signal);
 			spin_unlock_irqrestore(&pty->lock, flags);

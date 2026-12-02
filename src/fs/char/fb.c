@@ -1,6 +1,7 @@
 #include <fs/fs.h>
 #include <fs/fbdev.h>
 #include <fs/gui.h>
+#include <mm/kmalloc.h>
 #include <video/fb.h>
 
 #define FMODE_FB_WRITER 0x800
@@ -145,6 +146,7 @@ static int fb_write_at(struct inode *i, struct file *f, char *buf, int count,
 	const struct fb_info *info = fb_get_info();
 	unsigned long generation;
 	unsigned long flags;
+	char *line_buf;
 	int completed = 0;
 	int remaining;
 #ifdef CONFIG_FB_TRANSITION_RACE_SELF_TEST
@@ -153,6 +155,8 @@ static int fb_write_at(struct inode *i, struct file *f, char *buf, int count,
 #ifdef CONFIG_FB_WRITE_CHUNK_SELF_TEST
 	int inject_generation_change = 1;
 #endif
+	(void)i;
+	(void)f;
 	if (!position || *position < 0 || count < 0)
 		return -EINVAL;
 	if (fb_write_generation_snapshot(&generation))
@@ -173,22 +177,28 @@ static int fb_write_at(struct inode *i, struct file *f, char *buf, int count,
 	spin_unlock_irqrestore(&fb_lock, flags);
 	if (!info->pitch)
 		return -EINVAL;
+	if (!count)
+		return 0;
+	line_buf = kmalloc(info->pitch);
+	if (!line_buf)
+		return -ENOMEM;
 	remaining = count;
 	while (remaining) {
 		int chunk = info->pitch - *position % info->pitch;
 
 		if (chunk > remaining)
 			chunk = remaining;
+		memcpy_fromfs(line_buf, buf + completed, chunk);
 		spin_lock_irqsave(&fb_lock, flags);
 		/* Each scanline starts only while the original frame is current. */
 		if (!fb_write_generation_valid(fb_console_state,
 					       fb_console_transitioning,
 					       fb_console_generation, generation)) {
 			spin_unlock_irqrestore(&fb_lock, flags);
+			kfree(line_buf);
 			return completed ? completed : -EBUSY;
 		}
-		memcpy_fromfs((char *)info->virt_addr + *position, buf + completed,
-				      chunk);
+		memcpy((char *)info->virt_addr + *position, line_buf, chunk);
 #ifdef CONFIG_FB_WRITE_CHUNK_SELF_TEST
 		/* The rebuilt test kernel invalidates exactly one multi-row write. */
 		if (inject_generation_change && remaining > chunk) {
@@ -210,13 +220,16 @@ static int fb_write_at(struct inode *i, struct file *f, char *buf, int count,
 		spin_unlock_irqrestore(&fb_lock, flags);
 		while (wait_for_transition) {
 			spin_lock_irqsave(&fb_lock, flags);
-			wait_for_transition = !fb_console_transitioning;
+			wait_for_transition = fb_write_generation_valid(
+				fb_console_state, fb_console_transitioning,
+				fb_console_generation, generation);
 			spin_unlock_irqrestore(&fb_lock, flags);
 			if (wait_for_transition)
 				safe_halt();
 		}
 #endif
 	}
+	kfree(line_buf);
 	return completed;
 }
 

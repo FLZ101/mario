@@ -1,6 +1,6 @@
 ---
 name: code-check
-description: Review and scan kernel C (`src/`), userspace GUI/IPC code (`app/`), and guest test fixtures (`tests/`) for spinlock/user-copy/lock-order hazards, AF_UNIX surface-upload socket invariants, compositor stdio leaks, and GUI test window-focus races or fixture isolation bugs.
+description: Review and scan kernel C (`src/`), userspace GUI/IPC code (`app/`), and guest test fixtures (`tests/`) for spinlock/user-copy/lock-order hazards, VFS/ext2 concurrency and i386 syscall ABI pitfalls, AF_UNIX surface-upload socket invariants, compositor stdio/IME/scancode pitfalls, and GUI/root-switch test hazards.
 ---
 
 # Mario Code Check
@@ -43,15 +43,35 @@ interrupts are disabled, and configured lock-order inversions:
 
 - `spin_lock_irqsave()` runs `cli` before acquiring the lock. If the holder
   then sleeps, it may never receive the wakeup IPI and may never resume.
-- `memcpy_tofs`, `memcpy_fromfs`, `memcpy_fs`, `get_fs_long`, and `put_fs_long`
+- `memcpy_tofs`, `memcpy_fromfs`, `memcpy_fs`, `(get|put)_(fs|user)_(byte|word|long|long_long)`
   touch user memory and can demand-page fault (`verify_area()` does not prevent
-  later faults).
+  later faults). Never dereference a user pointer directly in C either.
 - `ring_buffer_read(..., 1)` and `ring_buffer_write(..., 1)` copy user memory.
   The `0` variants copy kernel memory.
+- Semaphore `down(...)`, inode cache `iget`/`iput`/`__iget`, `schedule()`, and
+  `sleep_on(..., NULL)` / `sleep_on_(un)?interruptible(...)` sleep and must
+  never execute inside spinlock regions.
 - `sleep_on()` releases only the lock passed to it, not an outer spinlock.
+- Early-return branches (`if (...) { spin_unlock_irqrestore(...); return -EFAULT; }`)
+  only release the lock on the exiting path; code after the branch still holds
+  the spinlock (`check_kernel_locks.py` models scopes and early exits).
 - `tasklist_lock` and `mm_lock` are mutually non-nestable (`forbidden_pairs`);
   prefer atomic counters maintained under `mm_lock` when reading under
   `tasklist_lock`.
+- **i386 vs `time64` UAPI ABI**: Non-`*64` kernel structs in `src/include/*.h`
+  (e.g., `struct rusage`) and non-`*64` syscalls (`sys_getrusage`,
+  `sys_utimensat`, `sys_nanosleep`, `sys_select`) must use 32-bit `struct timeval`,
+  `struct timespec`, or `struct itimerval` — never `struct timeval64` /
+  `struct timespec64` / `struct itimerval64`, which corrupts caller stack memory.
+- **VFS & ext2 SMP concurrency**:
+  - Defer block truncation and on-disk inode freeing of unlinked open files to
+    `s_op->delete_inode` on final `iput()` (`i_count == 0 && i_nlink == 0`), and
+    unhash the dying inode under `inode_lock` (`I_Deleting`) *before* dropping
+    `inode_lock` to sleep so concurrent `iget()` cannot observe a reused `i_ino`.
+  - Serialize shared inode-table block read-modify-write in `ext2_read_inode` /
+    `ext2_write_inode` with `sb->s_sem`, hold `dir->i_sem` across VFS `lookup`
+    and `readdir`, and reject `rmdir` / `rename`-overwrite on mount roots or
+    mountpoints (`inode == sb->s_mounted || inode->i_mount`) with `-EBUSY`.
 
 ### 2. GUI / compositor / AF_UNIX client code (`app/`)
 
@@ -73,6 +93,16 @@ interrupts are disabled, and configured lock-order inversions:
   `wm_detach_client_stdio()`, and `terminal_drain_pty()` must never mirror raw
   PTY bytes to `STDOUT_FILENO`, or sustained output (e.g., `btop`) will fill
   `/tmp/mario-wm.log` on the 5 MiB root ramdisk (`ENOSPC`).
+- **Extended Set-1 scancodes & Pinyin IME key semantics**:
+  - `mario_gui_key_event.scancode` encodes extended PS/2 Set-1 keys with bit 8
+    (`0x100`). Whenever `wm_keysym()` maps main Enter (`0x1c`), also map Keypad
+    Enter (`0x11c`) to `'\n'`.
+  - In `mario-wm` Pinyin IME, `Enter` commits raw Pinyin preedit (`use_raw = 1`,
+    including `'` syllable separators) and is consumed without forwarding `\n`;
+    `Space` and visible `1..9` commit the selected candidate (`use_raw = 0`);
+    out-of-range digits and punctuation commit the selected candidate when
+    `candidate_count > 0` and fall back to raw preedit only when
+    `candidate_count == 0`.
 
 ### 3. GUI, TTY, and shell test fixtures (`tests/`)
 
@@ -103,6 +133,17 @@ interrupts are disabled, and configured lock-order inversions:
   should not translate large `/dev/zero` NUL streams into printable characters.
   That forces millions of cell updates and can time out the test; send raw NUL
   bytes when stressing PTY throughput without testing visible glyph rendering.
+- **Do not run `gui-wm-busy.exe` inside `tests/gui/*.test`**: Full compositor
+  unit sweeps belong in `tests/shell/gui-wm-busy.test`; invoking
+  `gui-wm-busy.exe` inside individual GUI tests adds ~55s of redundant runtime
+  per fixture.
+- **Post-`switch_root` disk rootfs (`/dev/hdc5`) conventions**:
+  - Normal boots run `/init` from initrd, mount ext2 `/dev/hdc5`, and
+    `switch_root` into it. Any custom QEMU runner passing `-append` (e.g.,
+    `lit_shell_test.py`, `lit_tty_test.py`, `hda_test.py`) must preserve
+    `root=/dev/hdc5` unless explicitly testing ramdisk-only fallback.
+  - MarioFS-specific tests (`mariofs*.test`) must mount `/dev/rd0` onto a
+    unique `/tmp/...` mountpoint instead of assuming `/` is MarioFS.
 
 ## Workflow
 
@@ -126,13 +167,14 @@ interrupts are disabled, and configured lock-order inversions:
 ## Manual searches
 
 ```sh
-rg -n "spin_lock_irqsave|spin_lock\(|ACQUIRE_LOCK" src
-rg -n "memcpy_(tofs|fromfs|fs)|(get|put)_fs_long|verify_area" src
-rg -n "\bsleep_on\b|\bschedule\b|wait_queue" src
+rg -n "spin_lock_irqsave|spin_lock\(|ACQUIRE_LOCK|mm_lock\(" src
+rg -n "memcpy_(tofs|fromfs|fs)|(get|put)_(fs|user)_(byte|word|long|long_long)|verify_area" src
+rg -n "\bsleep_on\b|\bschedule\b|\bdown\s*\(|\biget\s*\(|\biput\s*\(" src
 rg -n "ring_buffer_(read|write)\([^;]*,\s*1\s*\)" src
 rg -n "tasklist_lock|mm_lock\(|mm_unlock\(" src
-rg -n "gui_surface_upload|SO_SNDBUF|wm_detach_client_stdio" app
-rg -n "desktop-launcher|GUI-SEND-KEYS" tests/gui
+rg -n "timeval64|timespec64|itimerval64" src
+rg -n "gui_surface_upload|SO_SNDBUF|wm_detach_client_stdio|0x11c" app
+rg -n "desktop-launcher|GUI-SEND-KEYS|gui-wm-busy" tests/gui
 ```
 
 ## Fix pattern for configured lock inversions

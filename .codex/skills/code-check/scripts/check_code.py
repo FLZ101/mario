@@ -2,14 +2,17 @@
 """Check kernel, userspace GUI/IPC, and guest test invariants.
 
 Covers:
-  - src/: spinlock/irqsave user-memory copies, blocking calls, and configured
-    lock-order inversions (via check_kernel_locks.py).
+  - src/: spinlock/irqsave user-memory copies, blocking calls, configured
+    lock-order inversions (via check_kernel_locks.py), and 32-bit vs time64
+    syscall/UAPI struct ABI mismatches.
   - app/: AF_UNIX surface-upload batching without SO_SNDBUF expansion,
-    SO_SNDBUF setsockopt before connect()/socketpair(), and compositor client
-    stdio / terminal PTY stdout root-ramdisk hazards.
+    SO_SNDBUF setsockopt before connect()/socketpair(), compositor client
+    stdio / terminal PTY stdout leaks, and extended Set-1 Keypad Enter (`0x11c`)
+    parity alongside `0x1c` in `wm_keysym`.
   - tests/: GUI launcher / background app spawn races before keyboard input
     injection, expensive zero-to-printable PTY floods, fixed-coordinate checks
-    after fullscreen transitions, and unmounted /mnt fixture mutations.
+    after fullscreen transitions, redundant `gui-wm-busy.exe` runs inside GUI
+    fixtures, and unmounted /mnt fixture mutations.
 """
 
 from __future__ import annotations
@@ -38,7 +41,14 @@ CONNECT_CALL_RE = re.compile(r"\b(?:connect|connect_wm|socketpair|accept)\s*\(")
 WM_LAUNCH_FUNC_RE = re.compile(
     r"^static\s+int\s+(wm_start_(?!shell\b)[a-z0-9_]+)\s*\(", re.MULTILINE
 )
+WM_KEYSYM_FUNC_RE = re.compile(r"\bwm_keysym\s*\([^;{]*\{")
+MAIN_ENTER_CASE_RE = re.compile(r"\bcase\s+0x0*1c\s*:")
+KP_ENTER_CASE_RE = re.compile(r"\bcase\s+0x0*11c\s*:")
 PTY_STDOUT_ECHO_RE = re.compile(r"\b(?:write|write_full)\s*\(\s*STDOUT_FILENO\b")
+STRUCT_DEF_RE = re.compile(r"\bstruct\s+([A-Za-z_]\w*)\s*\{")
+TIME64_FIELD_RE = re.compile(r"\bstruct\s+(timeval64|timespec64|itimerval64)\b")
+SYSCALL_DEF_RE = re.compile(r"\b(sys_[A-Za-z0-9_]+)\s*\(([^;{}]*)\)\s*\{")
+GUI_WM_BUSY_RE = re.compile(r"(?:/usr/bin/test/)?gui-wm-busy\.exe\b")
 MNT_MUTATION_RE = re.compile(
     r"(?:(?:^|[;&|()\s])(?:mkdir|touch|rm|rmdir|cp|mv|ln|truncate)\b[^\n]*/mnt(?:/|\b)"
     r"|(?:>>?|\bof=)\s*['\"]?/mnt(?:/|\b))"
@@ -270,6 +280,81 @@ def scan_app_file(
                     )
                 )
 
+    # 5. Compositor keysym translation must map extended Keypad Enter (0x11c)
+    #    alongside main Enter (0x1c).
+    if needs_wm or "wm_keysym" in stripped:
+        keysym_match = WM_KEYSYM_FUNC_RE.search(stripped)
+        if keysym_match:
+            brace_idx = stripped.rfind("{", keysym_match.start(), keysym_match.end())
+            body = iter_brace_blocks(stripped, brace_idx)
+            enter_match = MAIN_ENTER_CASE_RE.search(body)
+            if enter_match and not KP_ENTER_CASE_RE.search(body):
+                findings.append(
+                    (
+                        path,
+                        line_number_at(stripped, brace_idx + enter_match.start()),
+                        "wm_keysym() handles Set-1 Enter (0x1c) without "
+                        "extended Keypad Enter (0x11c)",
+                    )
+                )
+
+    return findings
+
+
+def scan_kernel_abi_file(
+    path: Path, repo_root: Path | None = None
+) -> list[tuple[Path, int, str]]:
+    """Flag 64-bit time structs embedded in 32-bit UAPI structs or syscalls."""
+    try:
+        raw_text = path.read_text()
+    except UnicodeDecodeError:
+        return []
+
+    if (
+        "timeval64" not in raw_text
+        and "timespec64" not in raw_text
+        and "itimerval64" not in raw_text
+    ):
+        return []
+
+    rel = normalize_relpath(path, repo_root)
+    stripped = strip_c_comments_preserving_lines(raw_text)
+    findings: list[tuple[Path, int, str]] = []
+
+    if path.suffix == ".h" and Path(rel).name != "time.h":
+        for match in STRUCT_DEF_RE.finditer(stripped):
+            struct_name = match.group(1)
+            if "64" in struct_name:
+                continue
+            brace_idx = stripped.rfind("{", match.start(), match.end())
+            body = iter_brace_blocks(stripped, brace_idx)
+            field_match = TIME64_FIELD_RE.search(body)
+            if field_match:
+                findings.append(
+                    (
+                        path,
+                        line_number_at(stripped, brace_idx + field_match.start()),
+                        f"32-bit struct {struct_name} embeds "
+                        f"struct {field_match.group(1)} (corrupts i386 userspace ABI)",
+                    )
+                )
+
+    for match in SYSCALL_DEF_RE.finditer(stripped):
+        syscall_name = match.group(1)
+        if "64" in syscall_name:
+            continue
+        params = match.group(2)
+        param_match = TIME64_FIELD_RE.search(params)
+        if param_match:
+            findings.append(
+                (
+                    path,
+                    line_number_at(stripped, match.start(2) + param_match.start()),
+                    f"non-time64 syscall {syscall_name}() takes "
+                    f"struct {param_match.group(1)} pointer (i386 ABI mismatch)",
+                )
+            )
+
     return findings
 
 
@@ -356,6 +441,16 @@ def scan_gui_test_file(path: Path, config: dict) -> list[tuple[Path, int, str]]:
         serial_script = "\n".join(
             line for line in value.splitlines() if not line.lstrip().startswith("#")
         )
+        if key == "SERIAL" and GUI_WM_BUSY_RE.search(serial_script):
+            findings.append(
+                (
+                    path,
+                    number,
+                    "GUI test invokes gui-wm-busy.exe; keep full compositor "
+                    "unit sweeps in tests/shell/gui-wm-busy.test to avoid "
+                    "redundant ~55s GUI fixture runtime",
+                )
+            )
         zero_translation = (
             GUI_ZERO_TO_PRINTABLE_RE.search(serial_script) if key == "SERIAL" else None
         )
@@ -510,6 +605,15 @@ def detect_domain(path: Path, repo_root: Path | None) -> str:
     if path.is_file():
         if path.suffix in {".cc", ".cpp", ".cxx", ".hh", ".hpp"}:
             return "app"
+        if path.suffix == ".h":
+            text = path.read_text(errors="ignore")
+            if (
+                "gui_surface_upload" in text
+                or "SO_SNDBUF" in text
+                or "wm_detach_client_stdio" in text
+            ):
+                return "app"
+            return "src"
         if path.suffix == ".c":
             text = path.read_text(errors="ignore")
             if (
@@ -529,11 +633,20 @@ def scan_target(
     findings: list[tuple[Path, int, str]] = []
 
     if domain == "src":
-        c_files = [target] if target.is_file() else sorted(target.rglob("*.c"))
+        if target.is_file():
+            c_files = [target] if target.suffix == ".c" else []
+            abi_files = [target] if target.suffix in {".c", ".h"} else []
+        else:
+            c_files = sorted(target.rglob("*.c"))
+            abi_files = sorted(
+                p for p in target.rglob("*") if p.is_file() and p.suffix in {".c", ".h"}
+            )
         for file_path in c_files:
             findings.extend(
                 check_kernel_locks.scan_file(file_path, config["kernel_rules"])
             )
+        for file_path in abi_files:
+            findings.extend(scan_kernel_abi_file(file_path, repo_root))
         return findings
 
     if domain == "app":
