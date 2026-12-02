@@ -5,11 +5,6 @@ export SHELL
 
 ROOT := $(shell pwd)
 
-RIME_SOURCE_ROOT ?= $(ROOT)/app/usr-cxx/rime-sources
-RIME_BUILD_ROOT ?= $(ROOT)/app/usr-cxx/rime-build
-BOOST_INCLUDE_DIR ?= $(ROOT)/app/usr-cxx/boost-1.83.0
-export RIME_SOURCE_ROOT RIME_BUILD_ROOT BOOST_INCLUDE_DIR
-
 .PHONY: all clean clean-all
 
 all: kernel app

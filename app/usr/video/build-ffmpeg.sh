@@ -24,7 +24,7 @@ pushd "$MEDIA_BUILD_DIR/ffmpeg"
     --enable-protocol=file --enable-demuxer=mov \
     --enable-decoder=aac,h264 --enable-parser=aac,h264 \
     --enable-filter=abuffer,abuffersink,aformat,aresample,anull \
-    --extra-cflags="-idirafter $(gcc -print-file-name=include) -msse2 -ffunction-sections -fdata-sections"
+    --extra-cflags="-idirafter $("$CC" -print-file-name=include) -msse2 -ffunction-sections -fdata-sections"
 
 make -j "${JOBS:-1}"
 make install

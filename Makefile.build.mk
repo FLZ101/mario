@@ -7,10 +7,6 @@ export SHELL
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 
-RIME_SOURCE_ROOT ?=
-RIME_BUILD_ROOT ?=
-export RIME_SOURCE_ROOT RIME_BUILD_ROOT
-
 .PHONY: all kernel musl app compiler-rt lwip analyze-kernel \
 	selftest-kmalloc selftest-page selftest-stack selftest-ubsan \
 	selftest-fb-write-generation selftest-fb-write-chunks \

@@ -10,6 +10,7 @@ BOOST_RULES := $(lastword $(MAKEFILE_LIST))
 .PHONY:: src-boost clean-src-boost
 src-boost: $(BOOST_HEADER)
 
+ifeq ($(wildcard $(BOOST_HEADER)),)
 $(BOOST_HEADER): $(BOOST_SRC_FILE) $(BOOST_RULES)
 	printf '%s  %s\n' '$(BOOST_SHA256)' "$<" | sha256sum -c -
 	$(RM) -r "$(BOOST_INCLUDE_DIR)"
@@ -17,6 +18,10 @@ $(BOOST_HEADER): $(BOOST_SRC_FILE) $(BOOST_RULES)
 	tar xf "$<" --strip-components=1 -C "$(BOOST_INCLUDE_DIR)"
 	test -f "$@"
 	touch "$@"
+else
+$(BOOST_HEADER): $(BOOST_RULES)
+	@grep -q '^#define BOOST_LIB_VERSION "1_83"$$' "$@"
+endif
 
 $(BOOST_SRC_FILE):
 	curl -fL --retry 3 '$(BOOST_SRC_URL)' -o "$@.tmp"

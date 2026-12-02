@@ -17,6 +17,7 @@ RIME_BUILD_SOURCE_GIT_FILES := \
 	$(addsuffix /.git/mario-pinned,$(RIME_BUILD_SOURCE_GIT_DIRS)) \
 	$(wildcard $(addsuffix /.git/HEAD,$(RIME_BUILD_SOURCE_GIT_DIRS)) \
 		$(addsuffix /.git/index,$(RIME_BUILD_SOURCE_GIT_DIRS)))
+RIME_SOURCE_MARKERS := $(addsuffix /.git/mario-pinned,$(RIME_BUILD_SOURCE_GIT_DIRS))
 RIME_SOURCE_RULES := build-rime.sh
 RIME_BUILD_RULES := build-rime.sh ime/rime-mapped-file-create.patch
 
@@ -38,7 +39,8 @@ $(eval $(call RIME_SOURCE_RULE,$(RIME_SOURCE_ROOT)/src/leveldb-1.23,https://gith
 $(eval $(call RIME_SOURCE_RULE,$(RIME_SOURCE_ROOT)/src/marisa-trie-0.2.6,https://github.com/s-yata/marisa-trie.git,e54f296bb52d16693931c8b963744931ef1e37f7))
 $(eval $(call RIME_SOURCE_RULE,$(RIME_SOURCE_ROOT)/src/OpenCC-ver.1.1.7,https://github.com/BYVoid/OpenCC.git,e5d6c5f1b78e28a5797e7ad3ede3513314e544b7))
 
-.PHONY:: build-rime clean-rime clean-src-rime
+.PHONY:: fetch-rime-sources build-rime clean-rime clean-src-rime
+fetch-rime-sources: $(RIME_SOURCE_MARKERS)
 build:: build-rime
 build-rime: $(RIME_OUTPUTS)
 

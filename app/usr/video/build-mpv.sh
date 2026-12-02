@@ -45,7 +45,7 @@ mario_png_lib = '$LIBPNG_INSTALL_DIR/lib/libpng16.a'
 mario_zlib_lib = '$ZLIB_INSTALL_DIR/lib/libz.a'
 
 [built-in options]
-c_args = ['-I$PCM_UAPI_DIR', '-I$MARIO_UI_DIR/include', '-I$MARIO_UI_DIR/../../include', '-idirafter', '$(gcc -print-file-name=include)', '-march=i686', '-msse2', '-ffunction-sections', '-fdata-sections']
+c_args = ['-I$PCM_UAPI_DIR', '-I$MARIO_UI_DIR/include', '-I$MARIO_UI_DIR/../../include', '-idirafter', '$("$CC" -print-file-name=include)', '-march=i686', '-msse2', '-ffunction-sections', '-fdata-sections']
 EOF
 
 options=(--cross-file mario.cross --wrap-mode=nofallback --auto-features=disabled

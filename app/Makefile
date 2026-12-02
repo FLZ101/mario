@@ -7,7 +7,7 @@ CXX_TESTS := $(patsubst %/main.cpp,%,$(wildcard test-cxx/*/main.cpp))
 
 SHELL := /bin/bash
 
-.PHONY: all example cxx gui usr rime check
+.PHONY: all example cxx gui usr rime rime-sources check
 .PHONY: clean clean-example clean-cxx clean-gui clean-usr
 
 ROOT := $(shell pwd)
@@ -42,7 +42,7 @@ clean-cxx:
 	$(MAKE) -C usr-cxx clean
 	@set -e; for test in $(CXX_TESTS); do $(MAKE) clean -C "$$test" -f "$(ROOT)/Makefile.cxx.in"; done
 
-gui:
+gui: rime-sources
 	$(MAKE) -C gui/libmario-ui
 
 clean-gui:
@@ -52,8 +52,11 @@ check:
 	@$(CC) --mario-verify
 	@$(LD) --mario-verify
 
-usr:
+usr: rime-sources
 	$(MAKE) -C usr
+
+rime-sources:
+	$(MAKE) -C usr-cxx fetch-rime-sources
 
 clean-usr:
 	$(MAKE) -C usr clean
