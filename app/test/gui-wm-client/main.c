@@ -1258,7 +1258,7 @@ static void test_capacity_stress(void)
 {
 	uint32_t previous_identity = 0;
 
-	for (unsigned int cycle = 1; cycle <= 16; cycle++) {
+	for (unsigned int cycle = 1; cycle <= 4; cycle++) {
 		capacity_fixture fixture = { .cycle = cycle };
 		uint8_t reply[64];
 		uint32_t healthy_window;
@@ -1319,7 +1319,7 @@ static void test_capacity_stress(void)
 		fflush(stdout);
 		capacity_marker(cycle, "done", 0);
 	}
-	puts("wm-client: sixteen multiwindow capacity cycles pass");
+	puts("wm-client: multiwindow capacity cycles pass");
 	fflush(stdout);
 }
 

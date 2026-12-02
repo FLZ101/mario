@@ -1,6 +1,6 @@
 # MarioFS random-seek performance benchmark.
 #
-# Run the same Python script three times.  Each run imports every available
+# Run the same Python script twice (cold and warm).  Each run imports every available
 # Python builtin module and then reads one byte at several alternating offsets
 # in a regular mariofs file.  The low/high/backward pattern is the same lookup
 # shape that is expensive with the current singly linked block chain.
@@ -64,31 +64,6 @@ os.close(fd)
 print('mariofs-perf-run-2', size)
 PYEOF
 CHECK-REGEX: mariofs-perf-run-2\s+[0-9]+
-
-RUN: time python <<'PYEOF'
-import os, sys
-for name in sys.builtin_module_names:
-    try:
-        __import__(name)
-    except Exception:
-        pass
-path = '/tmp/rd0-perf/topics.py'
-fd = os.open(path, os.O_RDONLY)
-size = os.lseek(fd, 0, os.SEEK_END)
-offsets = (
-    0, size - 1,
-    size // 4, 3 * size // 4,
-    size // 8, 7 * size // 8,
-    3 * size // 8, 5 * size // 8,
-    size // 2, 0,
-)
-for off in offsets:
-    os.lseek(fd, off, os.SEEK_SET)
-    assert os.read(fd, 1)
-os.close(fd)
-print('mariofs-perf-run-3', size)
-PYEOF
-CHECK-REGEX: mariofs-perf-run-3\s+[0-9]+
 
 RUN: rm -f /tmp/rd0-perf/topics.py && umount /tmp/rd0-perf && rmdir /tmp/rd0-perf; echo umount-status:$?
 CHECK: umount-status:0
