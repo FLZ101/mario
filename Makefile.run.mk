@@ -70,13 +70,7 @@ tmux-kill:
 test: image-builder-test net-test shell-test tty-test gui-test
 
 net-test:
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/boot.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/ethernet.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/python_net.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/https.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/tools.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/ssh.py --smp $(SMP)
-	PYTHONPATH=$(ROOT)/tests $(PYTHON) $(ROOT)/tests/net/monitors.py --smp $(SMP)
+	$(PYTHON) $(ROOT)/tests/lit_net_test.py --smp $(SMP) --jobs $(LIT_JOBS)
 
 image-builder-test:
 	$(PYTHON) $(ROOT)/tests/test_mkdisk.py

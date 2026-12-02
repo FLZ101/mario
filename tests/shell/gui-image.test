@@ -1,2 +1,0 @@
-RUN: /usr/bin/test/gui-image.exe
-CHECK: gui-image: BMP and PNG decode ok

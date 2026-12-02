@@ -1,9 +1,0 @@
-RUN: /usr/bin/test/gui-font.exe
-CHECK: gui-font: cache ok
-CHECK: gui-font: glyph ok
-CHECK: gui-font: terminal braille ok
-CHECK: gui-font: CJK and emoji fallback ok
-CHECK: gui-font: color and monochrome emoji preference ok
-CHECK: gui-font: OpenType standard ligatures ok
-CHECK: gui-font: synthetic bold ok
-CHECK: gui-font: UTF-8 sample render ok

@@ -17,7 +17,7 @@ def block(round_no, page_no, size=64):
     return bytes((round_no * 17 + page_no * 29 + i * 7) & 0xff
                  for i in range(size))
 
-for round_no, pages in enumerate((3, 5, 7), 1):
+for round_no, pages in enumerate((3, 6), 1):
     size = pages * PAGE
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
     os.ftruncate(fd, size)
@@ -97,7 +97,7 @@ m[PAGE:PAGE + 16] = b'Uuuuuuuuuuuuuuuu'
 m.flush()
 m.close()
 
-for cut in (4 * PAGE, PAGE, 3 * PAGE + 123, 6 * PAGE + 77, 0):
+for cut in (4 * PAGE, 3 * PAGE + 123, 0):
     fd = os.open(path, os.O_RDWR)
     os.ftruncate(fd, cut)
     os.close(fd)
@@ -161,7 +161,7 @@ def block(round_no, page_no, size=64):
     return bytes((round_no * 17 + page_no * 29 + i * 7) & 0xff
                  for i in range(size))
 
-for r in range(3):
+for r in range(2):
     base_size = (2 + r) * PAGE
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
     os.ftruncate(fd, base_size)

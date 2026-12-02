@@ -1,0 +1,55 @@
+TIMEOUT: 30
+
+RUN: /usr/bin/test/gui-event-loop.exe
+CHECK: gui-event-loop: wakeup ok
+CHECK: gui-event-loop: timer order ok
+CHECK: gui-event-loop: timer expiry ok
+CHECK: gui-event-loop: self removal ok
+
+RUN: /usr/bin/test/gui-font.exe
+CHECK: gui-font: cache ok
+CHECK: gui-font: glyph ok
+CHECK: gui-font: terminal braille ok
+CHECK: gui-font: CJK and emoji fallback ok
+CHECK: gui-font: color and monochrome emoji preference ok
+CHECK: gui-font: OpenType standard ligatures ok
+CHECK: gui-font: synthetic bold ok
+CHECK: gui-font: UTF-8 sample render ok
+
+RUN: /usr/bin/test/gui-image.exe
+CHECK: gui-image: BMP and PNG decode ok
+
+RUN: sha256sum /usr/share/mario-tests/gui/checker-64.bmp
+CHECK: d0c414a8c058c42b44a4918286ebcb8aca05194db344f07338d5e320df48d7f9  /usr/share/mario-tests/gui/checker-64.bmp
+RUN: sha256sum /usr/share/mario-tests/gui/alpha-128.png
+CHECK: 8db9fc5f353bc8f96337922e912d62fe1d1ed5580d5db9261985226b8b4a493c  /usr/share/mario-tests/gui/alpha-128.png
+RUN: sha256sum /usr/share/mario-tests/gui/large-1600x1200.png
+CHECK: ca467fd8fb71a0486be862f8ca2ffaebe574fca7c2671a5fd3c9851a0415ab71  /usr/share/mario-tests/gui/large-1600x1200.png
+RUN: sha256sum /usr/share/mario-tests/gui/wallpaper-blue-marble-1920x1200.png
+CHECK: 7d110aece67e4e175717c941e984cfdc5ee4e6f94a69b3a199a8fc84687497e7  /usr/share/mario-tests/gui/wallpaper-blue-marble-1920x1200.png
+
+RUN: /usr/bin/test/gui-input-normalize.exe
+CHECK: gui-input-normalize: key fifo ok
+CHECK: gui-input-normalize: mouse fifo ok
+CHECK: gui-input-normalize: absolute coordinates and relative fallback ok
+
+RUN: /usr/bin/test/gui-protocol.exe
+CHECK: gui-protocol: header ok
+CHECK: gui-protocol: hello ok
+CHECK: gui-protocol: roles ok
+CHECK: gui-protocol: input ok
+CHECK: gui-protocol: output ok
+CHECK: gui-protocol: negotiated patch wire layouts preserve v1.0 payloads
+CHECK: gui-protocol: bounded UTF-8 text commits ok
+
+RUN: /usr/bin/test/gui-surface.exe
+CHECK: gui-surface: ok
+CHECK: gui-surface: drawing ok
+CHECK: gui-surface: damage ok
+CHECK: gui-surface: flush ok
+CHECK: gui-surface: region flush ok
+CHECK: gui-surface: contiguous flush preserves layout and retry bounds
+
+RUN: /usr/bin/test/gui-text.exe
+CHECK: gui-text: decode ok
+CHECK: gui-text: layout ok

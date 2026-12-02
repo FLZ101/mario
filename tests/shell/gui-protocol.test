@@ -1,8 +1,0 @@
-RUN: /usr/bin/test/gui-protocol.exe
-CHECK: gui-protocol: header ok
-CHECK: gui-protocol: hello ok
-CHECK: gui-protocol: roles ok
-CHECK: gui-protocol: input ok
-CHECK: gui-protocol: output ok
-CHECK: gui-protocol: negotiated patch wire layouts preserve v1.0 payloads
-CHECK: gui-protocol: bounded UTF-8 text commits ok

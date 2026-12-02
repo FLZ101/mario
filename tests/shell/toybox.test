@@ -271,6 +271,74 @@ CHECK: bracket-ok
 RUN: chroot / /bin/toybox/pwd
 CHECK: /
 
+# count, id/groups, tty, pgrep, pkill, ps, and timeout checks.
+RUN: printf 'abc\n' | count
+CHECK: abc
+CHECK-REGEX: 4 bytes
+RUN: id -u; echo id-u-status:$?
+CHECK: 0
+CHECK: id-u-status:0
+RUN: id -g; echo id-g-status:$?
+CHECK: 0
+CHECK: id-g-status:0
+RUN: id -un; echo id-un-status:$?
+CHECK: root
+CHECK: id-un-status:0
+RUN: id -gn; echo id-gn-status:$?
+CHECK: root
+CHECK: id-gn-status:0
+RUN: id; echo id-status:$?
+CHECK: uid=0(root) gid=0(root) groups=0(root)
+CHECK: id-status:0
+RUN: groups; echo groups-status:$?
+CHECK: root
+CHECK: groups-status:0
+RUN: tty; echo tty-status:$?
+CHECK-REGEX: /dev/
+CHECK: tty-status:0
+RUN: pgrep -x oksh; echo pgrep-exact-status:$?
+CHECK: pgrep-exact-status:0
+CHECK-REGEX: [0-9]+
+RUN: pgrep -x oksh > /tmp/pgrep.pids; grep -w $$ /tmp/pgrep.pids; echo pgrep-shell-status:$?
+CHECK: pgrep-shell-status:0
+RUN: pgrep -l -x oksh; echo pgrep-long-status:$?
+CHECK: pgrep-long-status:0
+CHECK-REGEX: [0-9]+ oksh
+RUN: pgrep -f '^oksh$'; echo pgrep-full-status:$?
+CHECK: pgrep-full-status:0
+CHECK-REGEX: [0-9]+
+RUN: pgrep -x nosuchcomm; echo pgrep-missing-status:$?
+CHECK: pgrep-missing-status:1
+RUN: yes > /dev/null & echo yes-pid:$!
+CHECK-REGEX: yes-pid:[0-9]+
+RUN: pgrep -x yes > /tmp/pkill.pids; echo pgrep-before-status:$?
+CHECK: pgrep-before-status:0
+RUN: pkill -x yes; echo pkill-status:$?
+CHECK: pkill-status:0
+RUN: pgrep -x yes > /tmp/pkill.after; echo pgrep-after-status:$?
+CHECK: pgrep-after-status:1
+RUN: pkill -x nosuchcomm; echo pkill-missing-status:$?
+CHECK: pkill-missing-status:1
+RUN: rm -f /tmp/pgrep.pids /tmp/pkill.pids /tmp/pkill.after
+RUN: ps -A; echo ps-all-status:$?
+CHECK: ps-all-status:0
+CHECK: PID
+RUN: ps -p $$; echo ps-pid-status:$?
+CHECK: ps-pid-status:0
+CHECK-REGEX: [0-9]+
+RUN: ps -o pid,comm; echo ps-o-status:$?
+CHECK: ps-o-status:0
+CHECK: COMM
+RUN: timeout .1 echo hello; echo timeout-echo-status:$?
+CHECK: hello
+CHECK: timeout-echo-status:0
+RUN: timeout .1 sleep 5; echo timeout-sleep-status:$?
+CHECK: timeout-sleep-status:124
+RUN: timeout .1 false; echo timeout-false-status:$?
+CHECK: timeout-false-status:1
+RUN: timeout .1 /does/not/exist; echo timeout-missing-status:$?
+CHECK: timeout-missing-status:127
+
 # Unsupported toybox applets intentionally not tested:
 #   hexedit: interactive; covered in tests/tty/toybox.hexedit.test
 #   iotop: interactive and time out

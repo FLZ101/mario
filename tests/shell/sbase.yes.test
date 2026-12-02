@@ -1,4 +1,0 @@
-RUN: export PATH=/usr/bin/sbase:/bin
-
-RUN: yes | head -n 1
-CHECK: y

@@ -1,7 +1,0 @@
-RUN: /usr/bin/test/gui-surface.exe
-CHECK: gui-surface: ok
-CHECK: gui-surface: drawing ok
-CHECK: gui-surface: damage ok
-CHECK: gui-surface: flush ok
-CHECK: gui-surface: region flush ok
-CHECK: gui-surface: contiguous flush preserves layout and retry bounds

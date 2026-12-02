@@ -255,6 +255,8 @@ RUN: whoami
 CHECK: root
 RUN: printf 'a\nb\n' | xargs echo
 CHECK: a b
+RUN: yes | head -n 1
+CHECK: y
 
 # Unsupported sbase applets intentionally not tested:
 #   cron: daemon, not suitable for a non-interactive shell test

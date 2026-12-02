@@ -1,0 +1,21 @@
+TIMEOUT: 30
+
+RUN: MARIO_DESKTOP_CONFIG= /usr/bin/test/fltk-render.exe; printf 'fltk-render exit: %s\n' "$?"
+CHECK: fltk-render: clipping, ARGB, paths, font advances and color emoji ok
+CHECK: fltk-render exit: 0
+RUN: config=$(mktemp /tmp/fltk-desktop-font.XXXXXX) && { printf 'font_family=DejaVu Sans Mono Nerd\nfont_size=24\nfont_fallback=Sarasa Gothic SC\n' >"$config"; MARIO_DESKTOP_CONFIG="$config" /usr/bin/test/fltk-render.exe --desktop-config; status=$?; rm -f "$config"; printf 'configured FLTK exit: %s\n' "$status"; }
+CHECK: fltk-render: desktop font config applied
+CHECK: configured FLTK exit: 0
+
+RUN: /usr/bin/test/fltk-window.exe --fake; printf 'fltk-upload exit: %s\n' "$?"
+CHECK: fltk-upload: interrupted upload, fragmented replies and stale patch recovered
+CHECK: fltk-upload exit: 0
+
+RUN: /usr/bin/test/fltk-system-monitor-model.exe "$(grep -c '^processor' /proc/cpuinfo)"; printf 'system-monitor exit: %s\n' "$?"
+CHECK: system-monitor: deterministic counters, races and invalid data verified
+CHECK: online core rows and live guest telemetry verified
+CHECK: system-monitor exit: 0
+
+RUN: /usr/bin/test/fltk-system-monitor.exe signal-checks; printf 'monitor signals exit: %s\n' "$?"
+CHECK: monitor signals: process identity, protection and thread-group exit verified
+CHECK: monitor signals exit: 0

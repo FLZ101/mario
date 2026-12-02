@@ -1,0 +1,16 @@
+# Repeated pthread_create/join, detached, wide-pool, and nested-clone stress.
+
+REQUIRES-SMP: >=8
+TIMEOUT: 60
+
+RUN: /usr/bin/test/pthread_stress.exe create-join 6 8 5000
+CHECK: create-join-ok
+
+RUN: /usr/bin/test/pthread_stress.exe detached 12 4000
+CHECK: detached-ok
+
+RUN: /usr/bin/test/pthread_stress.exe many 48 1500
+CHECK: many-ok
+
+RUN: /usr/bin/test/pthread_stress.exe nested 6 4 3000
+CHECK: nested-ok

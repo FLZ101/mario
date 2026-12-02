@@ -1,0 +1,31 @@
+TIMEOUT: 20
+
+RUN: /usr/bin/test/cxx-algorithms.exe; printf 'cxx-algorithms exit: %s\n' "$?"
+CHECK: cxx-algorithms: containers and algorithms ok
+CHECK: cxx-algorithms exit: 0
+
+RUN: /usr/bin/test/cxx-concurrency.exe; printf 'cxx-concurrency exit: %s\n' "$?"
+CHECK: cxx-concurrency: atomics, futures, and synchronization ok
+CHECK: cxx-concurrency exit: 0
+
+RUN: /usr/bin/test/cxx-demo.exe; printf 'cxx-demo exit: %s\n' "$?"
+CHECK: cxx-demo: standard library ok
+CHECK: cxx-demo exit: 0
+
+# Regression test for same-TU and cross-TU C++ exception handling.
+RUN: /usr/bin/test/cxx-exceptions.exe; printf 'cxx-exceptions exit: %s\n' "$?"
+CHECK: cxx-exceptions: cross-tu throw caught
+CHECK: cxx-exceptions: exception handling ok
+CHECK: cxx-exceptions exit: 0
+
+RUN: /usr/bin/test/cxx-numerics.exe; printf 'cxx-numerics exit: %s\n' "$?"
+CHECK: cxx-numerics: numbers, chrono, and random ok
+CHECK: cxx-numerics exit: 0
+
+RUN: /usr/bin/test/cxx-strings.exe; printf 'cxx-strings exit: %s\n' "$?"
+CHECK: cxx-strings: string and character conversion ok
+CHECK: cxx-strings exit: 0
+
+RUN: /usr/bin/test/cxx-utilities.exe; printf 'cxx-utilities exit: %s\n' "$?"
+CHECK: cxx-utilities: pair, tuple, variants, and smart pointers ok
+CHECK: cxx-utilities exit: 0

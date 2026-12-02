@@ -3,7 +3,10 @@
 
 REQUIRES-SMP: >=8
 
-TIMEOUT: 60
+TIMEOUT: 90
 
 RUN: /usr/bin/test/pthread_stress.exe parallel 8 4000
+CHECK: parallel-ok
+
+RUN: /usr/bin/test/pthread_stress.exe parallel 32 4000
 CHECK: parallel-ok

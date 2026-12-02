@@ -141,7 +141,7 @@ test: venv disk-image-vbe_1024x768
 
 net-test: venv kernel
 	$(MAKE) disk-image-text
-	$(MAKE) -f Makefile.run.mk SMP=$(SMP) net-test
+	$(MAKE) -f Makefile.run.mk SMP=$(SMP) LIT_JOBS=$(LIT_JOBS) net-test
 
 test-all:
 	@set -e; for smp in $(TEST_SMPS); do \
