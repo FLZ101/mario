@@ -1,0 +1,31 @@
+--- a/config.h.in
++++ b/config.h.in
+@@ -150,6 +150,9 @@
+    characters, even if the OS supports them. */
+ #undef NO_MULTIBYTE_SUPPORT
+ 
++/* Define HANDLE_MULTIBYTE to enable multibyte-aware Readline editing. */
++#undef HANDLE_MULTIBYTE
++
+ /* Define DEBUGGER if you want to compile in some features used only by the 
+    bash debugger. */
+ #undef DEBUGGER
+--- a/configure.ac
++++ b/configure.ac
+@@ -339,3 +339,5 @@
+ if test $opt_multibyte = no; then
+ AC_DEFINE(NO_MULTIBYTE_SUPPORT)
++else
++AC_DEFINE(HANDLE_MULTIBYTE)
+ fi
+--- a/configure
++++ b/configure
+@@ -3796,6 +3796,8 @@
+ fi
+ if test $opt_multibyte = no; then
+ printf "%s\n" "#define NO_MULTIBYTE_SUPPORT 1" >>confdefs.h
++else
++printf "%s\n" "#define HANDLE_MULTIBYTE 1" >>confdefs.h
+ 
+ fi
+ if test $opt_debugger = yes; then

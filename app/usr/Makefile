@@ -17,6 +17,7 @@ unexport COMPILE_COMMANDS_JSON CXX
 all:: build
 
 include ncurses.mk
+include bash.mk
 include freetype.mk
 include oksh.mk
 include toybox.mk

@@ -1,0 +1,49 @@
+TTY-SEND: mkdir -p /tmp/bash-tty && printf 'BASH_TAB_COMPLETION_OK\n' >/tmp/bash-tty/complete_target_xyz.txt
+TTY-SEND: HISTFILE=/tmp/bash-tty/hist /usr/bin/bash --rcfile /etc/bashrc -i
+TTY-CHECK-REGEX: root@.*[$#]
+TTY-SEND: PS1='BASH_TTY> '; cd /tmp/bash-tty; export PS1; shopt -q checkwinsize && shopt -q histappend && echo BASH_SHOPT_OK
+TTY-CHECK: BASH_SHOPT_OK
+TTY-CHECK: BASH_TTY>
+
+TTY-SEND-RAW: echo discarded
+TTY-SEND-KEY: C-a
+TTY-SEND-KEY: C-e
+TTY-SEND-KEY: C-w
+TTY-SEND-RAW: BASH_READLINE_EDIT_OK
+TTY-SEND-KEY: Enter
+TTY-CHECK: BASH_READLINE_EDIT_OK
+
+TTY-SEND-RAW: cat complete_target_
+TTY-SEND-KEY: Tab
+TTY-SEND-KEY: Enter
+TTY-CHECK: BASH_TAB_COMPLETION_OK
+
+TTY-SEND-RAW: echo \u4f60\u597d\u4e16\u754c
+TTY-SEND-KEY: BSpace
+TTY-SEND-RAW: !
+TTY-SEND-KEY: Enter
+TTY-CHECK: 你好世!
+
+TTY-SEND: echo BASH_HISTORY_BASE
+TTY-CHECK: BASH_HISTORY_BASE
+TTY-SEND-KEY: Up
+TTY-SEND-KEY: C-e
+TTY-SEND-RAW:  && echo BASH_HISTORY_RECALLED
+TTY-SEND-KEY: Enter
+TTY-CHECK: BASH_HISTORY_RECALLED
+
+TTY-SEND: cat
+SLEEP: 0.2
+TTY-SEND-KEY: C-z
+TTY-CHECK: Stopped
+TTY-SEND: jobs
+TTY-CHECK-REGEX: \[1\].*Stopped.*cat
+TTY-SEND: fg
+TTY-CHECK-REGEX: (?m)^cat *$
+TTY-SEND-KEY: C-d
+TTY-CHECK: BASH_TTY>
+
+TTY-SEND: exit
+TTY-CHECK: MARIO_TTY_PROMPT>
+TTY-SEND: rm -rf /tmp/bash-tty && echo BASH_TTY_CLEANUP_OK
+TTY-CHECK: BASH_TTY_CLEANUP_OK

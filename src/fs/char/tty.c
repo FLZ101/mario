@@ -482,6 +482,48 @@ int get_n_read(struct tty_struct *tty)
 		return ring_buffer_avail(rb);
 }
 
+static int tty_sigttin_ignored_or_blocked(struct task_struct *task)
+{
+	unsigned long flags;
+	int res;
+
+	spin_lock_irqsave(&task->lock, flags);
+	res = task->sigaction[SIGTTIN - 1].sa_handler == SIG_IGN ||
+	      (task->blocked & (1UL << (SIGTTIN - 1))) != 0;
+	spin_unlock_irqrestore(&task->lock, flags);
+	return res;
+}
+
+static int tty_sigttou_ignored_or_blocked(struct task_struct *task)
+{
+	unsigned long flags;
+	int res;
+
+	spin_lock_irqsave(&task->lock, flags);
+	res = task->sigaction[SIGTTOU - 1].sa_handler == SIG_IGN ||
+	      (task->blocked & (1UL << (SIGTTOU - 1))) != 0;
+	spin_unlock_irqrestore(&task->lock, flags);
+	return res;
+}
+
+static int tty_check_change(struct tty_struct *tty)
+{
+	unsigned long flags;
+	int background;
+
+	if (current->tty != tty)
+		return 0;
+	spin_lock_irqsave(&tty->lock, flags);
+	background = current->pgrp != tty->pgrp;
+	spin_unlock_irqrestore(&tty->lock, flags);
+	if (!background || tty_sigttou_ignored_or_blocked(current))
+		return 0;
+	if (is_orphaned_pgrp(current->pgrp))
+		return -EIO;
+	kill_pg(current->pgrp, SIGTTOU, 1);
+	return -ERESTARTSYS;
+}
+
 int tty_read(struct inode *i, struct file *f, char *buf, int count)
 {
 	struct tty_struct *tty = (struct tty_struct *)f->private_data;
@@ -499,7 +541,15 @@ int tty_read(struct inode *i, struct file *f, char *buf, int count)
 		return 0;
 
 	if (current->tty == tty) {
-		if (current->pgrp != tty->pgrp) {
+		int background;
+
+		spin_lock_irqsave(&tty->lock, flags);
+		background = current->pgrp != tty->pgrp;
+		spin_unlock_irqrestore(&tty->lock, flags);
+		if (background) {
+			if (tty_sigttin_ignored_or_blocked(current) ||
+			    is_orphaned_pgrp(current->pgrp))
+				return -EIO;
 			kill_pg(current->pgrp, SIGTTIN, 1);
 			return -ERESTARTSYS;
 		}
@@ -570,7 +620,9 @@ static int tty_check(struct tty_struct *tty)
 	    current->pgrp != tty->pgrp)
 		stop = 1;
 	spin_unlock_irqrestore(&tty->lock, flags);
-	if (stop) {
+	if (stop && !tty_sigttou_ignored_or_blocked(current)) {
+		if (is_orphaned_pgrp(current->pgrp))
+			return -EIO;
 		kill_pg(current->pgrp, SIGTTOU, 1);
 		return -ERESTARTSYS;
 	}
@@ -682,10 +734,9 @@ int tty_ioctl_tty(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 		case TCSETSF: // Allow the output buffer to drain, discard pending input
 		case TCSETSW: // Allow the output buffer to drain
 		case TCSETS:
-			if (current->tty == tty && current->pgrp != tty->pgrp) {
-				kill_pg(current->pgrp, SIGTTOU, 1);
-				return -ERESTARTSYS;
-			}
+			err = tty_check_change(tty);
+			if (err)
+				return err;
 			return set_termios(tty, arg, opt);
 		case TIOCGWINSZ:
 		{
@@ -726,10 +777,9 @@ int tty_ioctl_tty(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 		case TIOCSTI:
 			if (current->tty != tty)
 				return -EPERM;
-			if (current->pgrp != tty->pgrp) {
-				kill_pg(current->pgrp, SIGTTOU, 1);
-				return -ERESTARTSYS;
-			}
+			err = tty_check_change(tty);
+			if (err)
+				return err;
 			err = verify_area(VERIFY_READ, (void *) arg, 1);
 			if (err)
 				return err;
@@ -768,6 +818,9 @@ int tty_ioctl_tty(struct tty_struct *tty, unsigned int cmd, unsigned long arg)
 			if (!current->tty ||
 			    current->tty != tty)
 				return -ENOTTY;
+			err = tty_check_change(tty);
+			if (err)
+				return err;
 			err = verify_area(VERIFY_READ, (void *)arg, sizeof(pgrp));
 			if (err)
 				return err;

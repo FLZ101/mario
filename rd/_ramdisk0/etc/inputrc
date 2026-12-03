@@ -1,0 +1,15 @@
+set input-meta on
+set output-meta on
+set convert-meta off
+set bell-style none
+set enable-bracketed-paste off
+
+"\e[H": beginning-of-line
+"\e[F": end-of-line
+"\eOH": beginning-of-line
+"\eOF": end-of-line
+"\e[1~": beginning-of-line
+"\e[4~": end-of-line
+"\e[3~": delete-char
+"\e[1;5C": forward-word
+"\e[1;5D": backward-word

@@ -1,6 +1,8 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <pwd.h>
+#include <stdlib.h>
 #include <sys/wait.h>
 #include <signal.h>
 #include <string.h>
@@ -29,8 +31,22 @@ int main(int argc, char *argv[], char *envp[])
 	 */
 	HandleErr(signal(SIGPIPE, SIG_DFL));
 
-	// RunL("/bin/example/kilo.exe", "/root/work/rd-make.c", NULL);
-	RunL("/bin/oksh", "-l", NULL);
+	struct passwd *pw = getpwuid(0);
+	if (pw == NULL)
+		pw = getpwnam("root");
+	const char *shell = pw && pw->pw_shell && pw->pw_shell[0] == '/' &&
+		access(pw->pw_shell, X_OK) == 0 ? pw->pw_shell : "/bin/oksh";
+	const char *user = pw && pw->pw_name && pw->pw_name[0] ? pw->pw_name : "root";
+	const char *home = pw && pw->pw_dir && pw->pw_dir[0] ? pw->pw_dir : "/root";
+	setenv("USER", user, 1);
+	setenv("LOGNAME", user, 1);
+	setenv("HOME", home, 1);
+	setenv("SHELL", shell, 1);
+	setenv("TERM", "xterm", 0);
+	setenv("TERMINFO", "/usr/share/terminfo", 0);
+	chdir("/");
+
+	RunL((char *)shell, "-l", NULL);
 
 	while (1)
 		pause();

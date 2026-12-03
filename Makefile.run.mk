@@ -15,7 +15,7 @@ GUI_TEST_CASES ?= $(ROOT)/tests/gui
 SMP ?= 1
 export SMP
 ifeq ($(origin QEMU_NET),undefined)
-run-gtk debug-gtk: QEMU_NET := nat
+run-gtk debug-gtk quick-run-gtk quick-debug-gtk: QEMU_NET := nat
 endif
 QEMU_NET ?= off
 export QEMU_NET
@@ -48,10 +48,10 @@ debug-gtk:
 	$(MAKE) QEMU_DISPLAY=gtk BOOT_DISK=hd1-gtk.img USR_DISK=hd3-gtk.img -C $(QEMU_DIR) debug
 
 quick-run-gtk:
-	$(MAKE) QEMU_DISPLAY=gtk -C $(QEMU_DIR) quick-run
+	$(MAKE) QEMU_DISPLAY=gtk RDX=../rd/rdx-gtk BOOT_DISK=hd1-gtk.img USR_DISK=hd3-gtk.img -C $(QEMU_DIR) quick-run
 
 quick-debug-gtk:
-	$(MAKE) QEMU_DISPLAY=gtk -C $(QEMU_DIR) quick-debug
+	$(MAKE) QEMU_DISPLAY=gtk RDX=../rd/rdx-gtk BOOT_DISK=hd1-gtk.img USR_DISK=hd3-gtk.img -C $(QEMU_DIR) quick-debug
 
 tmux-run:
 	$(MAKE) QEMU_DISPLAY=curses -C $(QEMU_DIR) tmux-run

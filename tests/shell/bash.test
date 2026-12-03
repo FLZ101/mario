@@ -1,0 +1,80 @@
+RUN: export PATH=/bin:/usr/bin:/bin/toybox:/usr/bin/sbase
+
+RUN: /usr/bin/test/jobctl.exe
+CHECK: jobctl: ok
+
+RUN: which bash
+CHECK: /usr/bin/bash
+
+RUN: /bin/sh -c 'echo sh-ok'
+CHECK: sh-ok
+
+RUN: /usr/bin/bash --version
+CHECK: GNU bash, version 5.2.37
+
+RUN: /usr/bin/bash -s <<'BASH_TEST_END'
+set -e
+tmpdir=/tmp/bash-test-$$
+mkdir -p "$tmpdir/sub"
+trap 'rm -rf "$tmpdir"' EXIT
+
+indexed=(zero one two three)
+declare -A colors=([red]=warm [blue]=cool)
+printf 'arrays=%s,%s\n' "${indexed[2]}" "${colors[blue]}"
+
+printf 'brace=%s\n' {1..4}
+printf 'arithmetic=%s\n' "$((6 * 7))"
+if [[ bash-5.2 =~ ^bash-([0-9]+)\.([0-9]+)$ ]]; then
+	printf 'regex=%s.%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+fi
+
+value=0123456789
+printf 'slice=%s\n' "${value:3:4}"
+show_local() {
+	local word=$1
+	printf 'local=%s\n' "$word"
+}
+show_local function-ok
+
+pushd "$tmpdir/sub" >/dev/null
+printf 'pushd=ok\n'
+popd >/dev/null
+printf 'popd=ok\n'
+
+printf 'pipe-ok\n' | grep -q pipe-ok
+pipeline_status=("${PIPESTATUS[@]}")
+printf 'pipestatus=%s,%s\n' "${pipeline_status[0]}" "${pipeline_status[1]}"
+
+printf 'append-one\n' >"$tmpdir/append.txt"
+printf 'append-two\n' >>"$tmpdir/append.txt"
+cat "$tmpdir/append.txt"
+
+cat <<EOF
+heredoc-ok
+EOF
+grep -o 'string-ok' <<< 'here-string-ok'
+
+cat >"$tmpdir/hello.sh" <<'SCRIPT_END'
+#!/usr/bin/bash
+printf 'shebang-ok\n'
+SCRIPT_END
+chmod +x "$tmpdir/hello.sh"
+"$tmpdir/hello.sh"
+BASH_TEST_END
+CHECK: arrays=two,cool
+CHECK: brace=1
+CHECK: brace=2
+CHECK: brace=3
+CHECK: brace=4
+CHECK: arithmetic=42
+CHECK: regex=5.2
+CHECK: slice=3456
+CHECK: local=function-ok
+CHECK: pushd=ok
+CHECK: popd=ok
+CHECK: pipestatus=0,0
+CHECK: append-one
+CHECK: append-two
+CHECK: heredoc-ok
+CHECK: string-ok
+CHECK: shebang-ok

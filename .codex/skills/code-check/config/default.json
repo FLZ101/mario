@@ -51,7 +51,7 @@
     }
   ],
   "app_exclude_dir_patterns": [
-    "^app/usr/(?:ncurses|oksh|toybox|sbase|ubase|vim|nano|less|readline|zlib|freetype|sqlite|Python|libevent|libpng|tmux|openssl|openssh|curl|wget|net-tools)-",
+    "^app/usr/(?:ncurses|bash|oksh|toybox|sbase|ubase|vim|nano|less|readline|zlib|freetype|sqlite|Python|libevent|libpng|tmux|openssl|openssh|curl|wget|net-tools)-",
     "^app/usr-cxx/(?:btop|fltk)-[0-9]",
     "^app/usr/cxx/(?:build|install|downloads|[a-zA-Z0-9_]+-[0-9])",
     "^app/usr/video/(?:build|install|FFmpeg|mpv)"

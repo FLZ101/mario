@@ -4,6 +4,7 @@ TTY-CHECK: [direct]
 TTY-SEND: printf 'tmux-direct: %s\n' ready
 TTY-CHECK: tmux-direct: ready
 TTY-SEND: tmux kill-server
+TTY-CHECK: [server exited]
 TTY-CHECK: MARIO_TTY_PROMPT>
 TTY-SEND: if tmux -L direct has-session -t direct; then printf 'tmux-direct: %s\n' leaked; else printf 'tmux-direct: %s\n' stopped; fi
 TTY-CHECK: tmux-direct: stopped

@@ -155,10 +155,10 @@ test-all:
 	run-gtk debug-gtk quick-run-gtk quick-debug-gtk \
 	tmux-run tmux-debug tmux-attach tmux-kill
 
-run debug quick-run quick-debug quick-run-gtk quick-debug-gtk \
+run debug quick-run quick-debug \
 	tmux-run tmux-debug tmux-attach tmux-kill: disk-image-text
 
-run-gtk debug-gtk: disk-image-gtk
+run-gtk debug-gtk quick-run-gtk quick-debug-gtk: disk-image-gtk
 
 run debug quick-run quick-debug \
 	run-gtk debug-gtk quick-run-gtk quick-debug-gtk \

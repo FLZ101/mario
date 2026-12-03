@@ -16,7 +16,7 @@ BOOT_MENU_FILE := grub4dos-0.4.6a/$(BOOT_MENU)
 
 all: image
 
-RDX := ../rd/rdx
+RDX ?= ../rd/rdx
 KERNEL_EXE := ../src/kernel/kernel.exe
 
 image: hd1.img hd2.img hd3.img

@@ -81,6 +81,7 @@ int kill_pg(int pgrp, int sig, int priv);
 int kill_sl(int session, int sig, int priv);
 int kill_proc(int pid, int sig, int priv);
 int signal_process(int pid, unsigned long start_ticks, int sig);
+int is_orphaned_pgrp(int pgrp);
 void do_group_exit(long code);
 
 struct sigcontext_struct {

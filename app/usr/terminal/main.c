@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <pwd.h>
 #include <pty.h>
 #include <signal.h>
 #include <stdint.h>
@@ -1380,6 +1381,11 @@ static int terminal_send_title(terminal_state *state)
 	return gui_surface_upload_control(&state->upload, GUI_PROTOCOL_WINDOW_SET_TITLE, message, message_bytes);
 }
 
+static int terminal_usable_shell(const char *path)
+{
+	return path != NULL && path[0] == '/' && access(path, X_OK) == 0;
+}
+
 static int terminal_spawn_pty(const char *command, const terminal_state *state,
 			      int *master, pid_t *child)
 {
@@ -1393,17 +1399,37 @@ static int terminal_spawn_pty(const char *command, const terminal_state *state,
 	if (pid < 0)
 		return -1;
 	if (pid == 0) {
+		struct passwd *pw = getpwuid(getuid());
+		const char *home = pw && pw->pw_dir && pw->pw_dir[0] ? pw->pw_dir : "/root";
+		const char *user = pw && pw->pw_name && pw->pw_name[0] ? pw->pw_name : "root";
+		const char *shell;
+		const char *base;
+
 		if ((state->fd > STDERR_FILENO && close(state->fd) < 0) ||
 		    signal(SIGHUP, SIG_DFL) == SIG_ERR || signal(SIGPIPE, SIG_DFL) == SIG_ERR)
 			_exit(127);
 		setenv("PATH", "/bin:/usr/bin:/bin/toybox", 1);
 		setenv("TERM", "xterm-256color", 1);
+		setenv("TERMINFO", "/usr/share/terminfo", 0);
 		setenv("LANG", "C.UTF-8", 0);
 		setenv("COLORTERM", "truecolor", 1);
-		if (command != NULL)
+		setenv("HOME", home, 0);
+		setenv("USER", user, 0);
+		setenv("LOGNAME", user, 0);
+		if (command != NULL) {
 			execl("/bin/oksh", "oksh", "-c", command, NULL);
-		else
-			execl("/bin/oksh", "oksh", NULL);
+			_exit(127);
+		}
+		shell = getenv("SHELL");
+		if (!terminal_usable_shell(shell))
+			shell = pw ? pw->pw_shell : NULL;
+		if (!terminal_usable_shell(shell))
+			shell = "/bin/oksh";
+		setenv("SHELL", shell, 1);
+		base = strrchr(shell, '/');
+		base = base ? base + 1 : shell;
+		execl(shell, base, NULL);
+		execl("/bin/oksh", "oksh", NULL);
 		_exit(127);
 	}
 	flags = fcntl(*master, F_GETFL);

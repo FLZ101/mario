@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,9 +17,41 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "qemu"))
 sys.path.insert(0, str(ROOT / "rd"))
 import mkdisk
+import copy_files
 
 
 class DiskImageTests(unittest.TestCase):
+    def test_standard_and_gtk_root_shells_are_configured(self):
+        standard_passwd = ROOT / "rd/_ramdisk0/etc/passwd"
+        gtk_passwd = ROOT / "rd/_ramdisk0-gtk/etc/passwd"
+
+        for passwd_path, expected_shell in (
+            (standard_passwd, "/bin/oksh"),
+            (gtk_passwd, "/usr/bin/bash"),
+        ):
+            with self.subTest(passwd=passwd_path):
+                root_entry = next(
+                    line.split(":")
+                    for line in passwd_path.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("root:")
+                )
+                self.assertEqual(root_entry[6], expected_shell)
+
+    def test_shells_lists_supported_login_shells(self):
+        shells = (
+            (ROOT / "rd/_ramdisk0/etc/shells").read_text(encoding="utf-8").splitlines()
+        )
+        self.assertEqual(shells, ["/bin/sh", "/bin/oksh", "/usr/bin/bash"])
+
+    def test_rootfs_copy_dependencies_include_bash_and_license(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            copy_files.copy_rootfs_files(None, print_deps=True)
+
+        dependencies = output.getvalue()
+        self.assertIn("app/usr/bash-5.2.37-install/bin/bash", dependencies)
+        self.assertIn("app/usr/bash-5.2.37/COPYING", dependencies)
+
     def test_gtk_boot_disk_uses_its_own_ramdisk_at_the_same_guest_path(self):
         script = Path(mkdisk.__file__).with_name("make-hd1.py")
         for variant, name, ramdisk in (

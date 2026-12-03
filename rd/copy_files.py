@@ -188,6 +188,7 @@ def copy_rootfs_files(
         "rd/_ramdisk0": ".",
         "app/system/*/*.exe": "sbin",
         "app/usr/oksh-7.8-install/bin/oksh": "bin/oksh",
+        "app/usr/bash-5.2.37-install/bin/bash": "usr/bin/bash",
         "app/usr/toybox-0.8.9-install/bin/*": "bin/toybox",
         "rd/tools/rd-make.c": "root/work/rd-make.c",
         "app/usr/sbase-install/bin/*": "usr/bin/sbase",
@@ -243,6 +244,10 @@ def copy_rootfs_files(
         "app/usr/ncurses-6.6-install/share/terminfo/x/xterm-256color": "usr/share/terminfo/x/xterm-256color",
         "app/usr/ncurses-6.6-install/share/terminfo/x/xterm-direct": "usr/share/terminfo/x/xterm-direct",
         "app/usr/ncurses-6.6-install/share/terminfo/s/screen": "usr/share/terminfo/s/screen",
+        "app/usr/ncurses-6.6-install/share/terminfo/s/screen-256color": "usr/share/terminfo/s/screen-256color",
+        "app/usr/ncurses-6.6-install/share/terminfo/t/tmux": "usr/share/terminfo/t/tmux",
+        "app/usr/ncurses-6.6-install/share/terminfo/t/tmux-256color": "usr/share/terminfo/t/tmux-256color",
+        "app/usr/ncurses-6.6-install/share/terminfo/t/tmux-direct": "usr/share/terminfo/t/tmux-direct",
         "app/usr/ncurses-6.6-install/bin/*": "usr/bin",
         "app/usr/ncurses/*.exe": "usr/bin/ncurses",
         "app/usr/ncurses/guide/*.exe": "usr/bin/ncurses/guide",
@@ -254,6 +259,7 @@ def copy_rootfs_files(
         "app/usr/less-692-install/bin/*": "usr/bin",
         "app/usr/curl-8.23.0-install/bin/curl": "usr/bin/curl",
         "app/usr/curl-8.23.0/COPYING": "usr/share/doc/curl/COPYING",
+        "app/usr/bash-5.2.37/COPYING": "usr/share/doc/bash/COPYING",
         "app/usr/wget-1.25.0-install/bin/wget": "usr/bin/wget",
         "app/usr/wget-1.25.0/COPYING": "usr/share/doc/wget/COPYING",
         "app/usr/net-tools-2.10-install/bin/*": "usr/bin",
@@ -293,6 +299,8 @@ def copy_rootfs_files(
     os.chmod(root / "tmp", 0o1777)
 
     copied = copy_files(root, files, src_root_dir=ROOT)
+
+    _force_symlink("oksh", root / "bin" / "sh")
 
     if (root / "sbin" / "switch_root.exe").exists():
         _force_symlink("switch_root.exe", root / "sbin" / "switch_root")

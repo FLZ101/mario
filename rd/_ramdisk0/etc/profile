@@ -1,10 +1,14 @@
 export PATH=/bin:/usr/bin:/bin/toybox
-export TERM=xterm
+if [ -z "${TERM:-}" ] || [ "${TERM}" = "dumb" ]; then
+    export TERM=xterm
+else
+    export TERM
+fi
 # export TERM=ansi
 # export TERM=vt100
 # export TERM=vt102
 # export TERM=linux
-export TERMINFO=/usr/share/terminfo
+export TERMINFO="${TERMINFO:-/usr/share/terminfo}"
 
 # set -o vi
 # set -o emacs
@@ -14,3 +18,7 @@ export PS1='\W \$ '
 export LANG="${LANG:-C.UTF-8}"
 
 export PYTHONDONTWRITEBYTECODE=1
+
+if [ -n "${BASH_VERSION:-}" ] && [ -r /etc/bashrc ]; then
+    . /etc/bashrc
+fi

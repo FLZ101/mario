@@ -36,8 +36,11 @@ int send_sig(unsigned long sig, struct task_struct *p, int priv)
 	if (p->state == TASK_ZOMBIE)
 		goto out;
 	if ((sig == SIGKILL) || (sig == SIGCONT)) {
-		if (p->state == TASK_STOPPED)
+		if (p->state == TASK_STOPPED) {
 			p->state = TASK_RUNNING;
+			if (p->counter < MAX_COUNTER)
+				p->counter = MAX_COUNTER;
+		}
 		p->exit_code = 0;
 		p->signal &= ~( (1<<(SIGSTOP-1)) | (1<<(SIGTSTP-1)) |
 				(1<<(SIGTTIN-1)) | (1<<(SIGTTOU-1)) );
@@ -78,8 +81,10 @@ static int __kill_pg(int pgrp, int sig, int priv)
 		if (p->pgrp == pgrp) {
 			if ((err = send_sig(sig, p, priv)) != 0)
 				res = err;
-			else
+			else {
+				wake_up_signalled_process(p);
 				cnt++;
+			}
 		}
 	}
 	return cnt ? 0 : res;
@@ -115,8 +120,10 @@ int kill_sl(int session, int sig, int priv)
 		if (p->session == session && p->leader) {
 			if ((err = send_sig(sig, p, priv)) != 0)
 				res = err;
-			else
+			else {
+				wake_up_signalled_process(p);
 				cnt++;
+			}
 		}
 	}
 	spin_unlock_irqrestore(&tasklist_lock, flags);
@@ -135,6 +142,8 @@ int kill_proc(int pid, int sig, int priv)
 	for_each_task(p) {
 		if (p->pid == pid) {
 			ret = send_sig(sig, p, priv);
+			if (!ret)
+				wake_up_signalled_process(p);
 			break;
 		}
 	}
@@ -165,6 +174,8 @@ int sys_kill(int pid, int sig)
 				cnt++;
 				if ((err = send_sig(sig, p, 0)) != -EPERM)
 					res = err;
+				if (!err)
+					wake_up_signalled_process(p);
 			}
 		}
 		spin_unlock_irqrestore(&tasklist_lock, flags);
@@ -518,10 +529,10 @@ repeat:
 
  		flag = 1;
  		if (p->state == TASK_STOPPED) {
- 			if (!p->exit_code)
+			if (!p->exit_code || !(option & WUNTRACED))
  				continue;
 			if (stat_addr) {
-				status = p->exit_code;
+				status = (p->exit_code << 8) | 0x7f;
 				write_status = 1;
 			}
  			p->exit_code = 0;

@@ -11,21 +11,22 @@ defaulting to `/bin/oksh`.
 
 ```text
 Standard image (hd3.img — make run / make test):
-  /bin/oksh         <- stage-1/initrc scripts, test harness, and /etc/passwd default
+  /bin/oksh         <- stage-2 initrc, test harness, and /etc/passwd default
+  /bin/sh           -> oksh (POSIX shell for libc system()/popen(), tmux, vim :!, sshd)
   /usr/bin/bash     <- packaged and runnable on demand + covered by shell/TTY tests
 
 GTK image (hd3-gtk.img — make run-gtk / make debug-gtk):
   /etc/passwd       -> root:x:0:0:root:/root:/usr/bin/bash
-  /etc/shells       -> /bin/oksh, /usr/bin/bash
-  getty             -> resolves pw_shell (/usr/bin/bash -l, fallback /bin/oksh)
+  /etc/shells       -> /bin/sh, /bin/oksh, /usr/bin/bash
+  getty             -> resolves pw_shell (/usr/bin/bash -l, fallback /bin/oksh -l)
   /usr/bin/terminal -> resolves $SHELL / pw_shell (/usr/bin/bash in GTK, /bin/oksh in standard)
-  sshd / tmux / vim -> already read pw_shell / $SHELL (/usr/bin/bash in GTK)
+  sshd / tmux / vim -> read pw_shell / $SHELL (/usr/bin/bash in GTK)
   init / initrc     -> stay on /bin/oksh for deterministic early-boot scripting
 ```
 
 ---
 
-## Scope and Design Decisions
+## Scope, Concrete Findings & Design Decisions
 
 1. **Upstream Version & Interactive Feature Set**:
    - Pin **GNU Bash 5.2.37** (`https://mirrors.kernel.org/gnu/bash/bash-5.2.37.tar.gz`,
@@ -36,12 +37,13 @@ GTK image (hd3-gtk.img — make run-gtk / make debug-gtk):
      command/filename/programmable completion, persistent command history
      (`~/.bash_history`), UTF-8 multibyte prompt/line width calculation
      (`C.UTF-8` + Sarasa Gothic SC / emoji in `terminal`), `SIGWINCH` terminal
-     reflow, directory stack (`pushd`/`popd`/`dirs`), aliases, arrays, brace
-     expansion, extended globs, `[[ ... ]]`, `$(( ... ))`, and `PROMPT_COMMAND`.
+     reflow, directory stack (`pushd`/`popd`/`dirs`), job control (`Ctrl-Z`,
+     `jobs`, `fg`, `bg`), aliases, arrays, brace expansion, extended globs,
+     `[[ ... ]]`, `$(( ... ))`, and `PROMPT_COMMAND`.
    - Disable features unsupported on Mario's static musl userland: `dlopen`
      loadable builtins (`--disable-loadable-builtins`), NLS message catalogs
-     (`--disable-nls`), `/dev/tcp` & `/dev/udp` net-redirections, and dynamic
-     linking.
+     (`--disable-nls`), `/dev/tcp` & `/dev/udp` net-redirections, `/dev/fd`
+     process substitution (`bash_cv_dev_fd=absent`), and dynamic linking.
 
 2. **Bundled Readline (Multibyte Enabled) vs Shared `app/usr/readline.mk`**:
    - `app/usr/build-readline.sh` currently builds `readline-8.3` with
@@ -49,89 +51,155 @@ GTK image (hd3-gtk.img — make run-gtk / make debug-gtk):
    - Build Bash against its **own bundled Readline** (`--without-installed-readline`,
      linked against `NCURSES_INSTALL_DIR`'s `libncurses.a`) with multibyte
      support enabled (`ac_cv_func_wcwidth=yes`, `bash_cv_wcwidth_broken=no`) so
-     interactive UTF-8/CJK Pinyin IME input in the GUI terminal tracks cursor
-     columns accurately without disturbing existing Python/SQLite builds.
+     interactive UTF-8/CJK Pinyin IME input in `terminal` tracks cursor columns
+     accurately without disturbing existing Python/SQLite builds.
 
-3. **Kernel vs Userspace Boundary for Job Control & Redirections**:
-   - Audit whether interactive Bash hits missing syscalls on Mario:
-     - `musl`'s `getpgrp()` already calls `SYS_getpgid(0)` (implemented in
-       `src/kernel/sys.c:74`), `dup2`/`fcntl(F_DUPFD*)`/`pipe2` are implemented,
-       and TTY `TIOCGPGRP`/`TIOCSPGRP`/`TIOCSCTTY` are implemented in
-       `src/fs/char/tty.c`.
-     - Check `sys_waitpid()` (`src/kernel/exit.c:486`): verify `WUNTRACED`
-       handling (`TASK_STOPPED` is currently reported unconditionally even when
-       `WUNTRACED` is omitted — fix `if (!(option & WUNTRACED)) continue;` if
-       needed so non-job-control waits do not reap stopped children
-       unexpectedly) and `SIGCONT` wakeup semantics if `--enable-job-control` is
-       enabled. If kernel job-control edge cases remain out of scope, configure
-       Bash cleanly or fix the minimal kernel `waitpid`/`SIGCONT` gap in a
-       dedicated milestone.
-     - Disable `/dev/fd` process substitution (`bash_cv_dev_fd=absent`):
-       `/proc/self/fd/<n>` currently resolves via `proc_follow_link` rather than
-       pipe re-open semantics, so `bash_cv_dev_fd=absent` avoids broken `<(...)`
-       assumptions.
+3. **Concrete Kernel Compatibility Fixes Required for Interactive Bash (M2)**:
+   Codebase inspection identified four specific kernel/VFS behaviors in `src/`
+   that affect interactive Bash, job control, and script execution:
+   - **Stop-status encoding in `sys_waitpid()` (`src/kernel/exit.c:520`)**:
+     - Currently `do_signal()` sets `current->exit_code = signr` (e.g. `20` for
+       `SIGTSTP`), and `sys_waitpid()` copies `status = p->exit_code` raw (`20`).
+       In musl (`include/sys/wait.h`), `20` decodes as `WIFSIGNALED(20) == true`
+       (`WTERMSIG == 20`, killed!) instead of `WIFSTOPPED` (`(signr << 8) | 0x7f`).
+     - Also, `sys_waitpid()` currently returns `TASK_STOPPED` children even when
+       `WUNTRACED` is **not** set in `option`!
+     - Fix in `src/kernel/exit.c:520`: gate stopped-child reporting on
+       `option & WUNTRACED`, and encode the reported status as
+       `(p->exit_code << 8) | 0x7f` so `WIFSTOPPED(status)` and `WSTOPSIG(status)`
+       match Linux/musl ABI.
+   - **Waking `TASK_STOPPED` tasks on `SIGCONT` / `SIGKILL` (`src/kernel/exit.c:20`)**:
+     - `send_sig()` sets `p->state = TASK_RUNNING` under `p->lock` when `sig` is
+       `SIGCONT` or `SIGKILL`, but never enqueues `p` onto a CPU runqueue! And
+       `kill_proc()` / `__kill_pg()` call `send_sig()` without calling
+       `wake_up_signalled_process(p)` (unlike `signal_process()`). Even if
+       called, `wake_task()` saw `p->state == TASK_RUNNING` and only repaired
+       `!task_on_runqueue(p)` when invoked.
+     - Fix: call `wake_up_signalled_process(p)` after `send_sig()` in
+       `kill_proc()`, `__kill_pg()`, `kill_sl()`, and `sys_kill(-1)` (note lock
+       nesting: `tasklist_lock -> scheduler_lock -> p->lock`, matching
+       `signal_process()` at `src/kernel/exit.c:195`), so `fg` / `bg` / `kill -CONT`
+       immediately re-enqueues stopped tasks on SMP and UP.
+   - **Non-ELF `#!` script `execve` errno (`src/fs/exec.c:175`)**:
+     - `prep_exec()` currently returns `-EINVAL` when `check_elf_header(&ehdr)`
+       rejects a non-ELF file. Both Bash (`shell_execve()`) and POSIX shells
+       only fall back to userland `#!` / shell-script interpretation when
+       `execve()` fails with **`ENOEXEC`** (returning `EINVAL` causes `./script.sh`
+       to fail with `Invalid argument`).
+     - Fix: return `-ENOEXEC` when `!CHECK_EHDR_MAGIC(ehdr.e_ident)` (or short
+       read smaller than `Elf32_Ehdr`), keeping `-EINVAL` for malformed ELF headers.
+   - **`/bin/sh` symlink in rootfs (`rd/copy_files.py`)**:
+     - Currently `/bin` only contains `/bin/oksh` and `/bin/toybox/` (there is
+       no `/bin/sh`!). Yet musl's `system()` and `popen()`, `tmux` (`run-shell`,
+       `if-shell`, `pipe-pane`), `vim` (`:!` fallback), `sshd` (`_PATH_BSHELL`),
+       and `#!/bin/sh` scripts all hardcode `/bin/sh`.
+     - Add `/bin/sh -> oksh` in `rd/copy_files.py` (which also carries into `rd0`
+       initrd because `/bin` is copied into `rd0`).
 
-4. **Packaging Path & `PATH` Precedence**:
+4. **Packaging Path, `PATH` Precedence & Code-Check Exclusions**:
    - Install the stripped static binary at `/usr/bin/bash` (and license at
      `/usr/share/doc/bash/COPYING`) in `rd/copy_files.py` so both `ramdisk0_rootfs`
      (`hd3.img`) and `ramdisk0_rootfs-gtk` (`hd3-gtk.img`) include `/usr/bin/bash`.
-   - `/etc/profile` sets `PATH=/bin:/usr/bin:/bin/toybox`, so `/usr/bin/bash`
-     naturally shadows the `/bin/toybox/bash -> toybox` symlink without removing
-     toybox's fallback applets on initrd-only boots.
-   - Keep `rd0` / `rd0-gtk` initrd staging unchanged (`rd/make-rd0.py` excludes
-     `/usr/*` from the 5 MiB MarioFS initrd, so `/usr/bin/bash` lives on the
-     640 MiB ext2 `/dev/hdc5` root partition where ~266 MiB is currently used).
+   - `/etc/profile` and `terminal` set `PATH=/bin:/usr/bin:/bin/toybox`, so
+     `/usr/bin/bash` naturally shadows `/bin/toybox/bash -> toybox` without
+     disturbing toybox's fallback applets on initrd-only boots.
+   - Add `bash` to `app_exclude_dir_patterns` in
+     `.codex/skills/code-check/config/default.json` (`^app/usr/(?:...|bash)-`)
+     so `check_code.py` does not scan extracted upstream GNU Bash sources.
 
-5. **User Shell Selection Scoped to the GTK Image**:
+5. **GTK Launch Targets & User Shell Scope**:
    - Keep `rd/_ramdisk0/etc/passwd` as `root:x:0:0:root:/root:/bin/oksh` so all
      existing shell, TTY, GUI, and SSH tests on `hd3.img` keep their exact boot
      prompt (`/ # `), process names (`pgrep -x oksh`, `btop`, `top`, `tmux`),
      and startup timing.
-   - Add `rd/_ramdisk0-gtk/etc/passwd` with `root:x:0:0:root:/root:/usr/bin/bash`
-     and `rd/_ramdisk0/etc/shells` listing `/bin/oksh` and `/usr/bin/bash`.
-   - Update interactive session launchers that currently hardcode `/bin/oksh` so
-     they honor the user's configured `pw_shell` from `/etc/passwd` (with
-     fallback to `/bin/oksh` if `pw_shell` is missing or not executable, e.g. on
-     `root=/dev/rd0` ramdisk-only boots where `/usr` is empty):
-     - `app/system/getty/main.c`: look up `getpwuid(0)` (or `root`), set
-       `HOME`/`USER`/`LOGNAME`/`SHELL` (keeping cwd `/` on standard `/bin/oksh`
-       boots or only changing cwd when launching interactive login shells if
-       desired — note `lit_shell_test.py` and `lit_tty_test.py` expect the
-       standard boot prompt `/ # ` at cwd `/`, so `getty` must preserve cwd `/`
-       or only `cd ~` in `~/.bash_profile` on GTK if desired), and exec
-       `pw_shell` with `-l` (falling back to `/bin/oksh -l`).
+   - Add `rd/_ramdisk0-gtk/etc/passwd` with `root:x:0:0:root:/root:/usr/bin/bash`.
+   - Fix `quick-run-gtk` / `quick-debug-gtk` consistency (`Makefile:158` and
+     `Makefile.run.mk:50`):
+     - Currently `run-gtk` and `debug-gtk` depend on `disk-image-gtk` and pass
+       `USR_DISK=hd3-gtk.img`, whereas `quick-run-gtk` and `quick-debug-gtk`
+       accidentally depend on `disk-image-text` and mount `USR_DISK=hd3.img`
+       (the non-GTK rootfs!).
+     - Point `quick-run-gtk` and `quick-debug-gtk` at `disk-image-gtk`,
+       `RDX=../rd/rdx-gtk`, and `USR_DISK=hd3-gtk.img` so every `*-gtk` launch
+       target boots the GTK rootfs with `/usr/bin/bash`.
+   - Session launcher updates (honoring `pw_shell` with `/bin/oksh` fallback):
+     - `app/system/getty/main.c`:
+       - Look up `getpwuid(0)` (fallback `getpwnam("root")`), validate
+         `pw->pw_shell` (`pw_shell[0] == '/' && access(pw_shell, X_OK) == 0`),
+         and fall back to `"/bin/oksh"` (e.g. on `root=/dev/rd0` ramdisk-only
+         boots where `/usr` is empty).
+       - Export `HOME`, `USER`, `LOGNAME`, and `SHELL` from `pw` before `RunL`.
+       - Keep `getty`'s cwd at `/` before `RunL((char *)shell, "-l", NULL)` so
+         standard `/bin/oksh -l` boots still print `/ # ` as expected by
+         `lit_shell_test.py` and `lit_tty_test.py`.
      - `app/usr/terminal/main.c` (`terminal_spawn_pty`):
-       - Interactive launch (`command == NULL`): resolve shell via `$SHELL` (if
-         executable) -> `getpwuid(getuid())->pw_shell` (if executable) ->
-         `/bin/oksh`, export `SHELL=<resolved>`, and `execl(resolved, ..., NULL)`.
-       - Programmatic `--command <cmd>` (`command != NULL`): **keep**
+       - Note `mario-wm` spawns `terminal` from `init`, which only has
+         `HOME=/root` in `envp_init` (no `SHELL`, `USER`, `LOGNAME`, or
+         `TERMINFO`).
+       - Export `TERMINFO=/usr/share/terminfo` (so non-login interactive Bash
+         and ncurses apps in `terminal` always find terminfo even without `-l`),
+         plus `HOME`, `USER`, and `LOGNAME` from `getpwuid(getuid())` when unset (`overwrite = 0`).
+       - For `--command <cmd>` (`command != NULL`): **keep**
          `execl("/bin/oksh", "oksh", "-c", command, NULL)` unchanged so
-         `mario-wm` launcher commands and `tests/gui/*.test` fixtures retain
-         exact `oksh -c` semantics.
-     - `sshd` (`app/usr/openssh-10.6p2/session.c`) and `tmux`
-       (`app/usr/tmux-3.8/tmux.c`) already read `pw->pw_shell` / `$SHELL` (with
-       `tmux`'s `checkshell()` verifying leading `/` and `access(X_OK)`), so GTK
-       SSH logins and `tmux` panes automatically launch `/usr/bin/bash`.
+         `mario-wm` launcher commands and `tests/gui/*.test` retain exact
+         `oksh -c` behavior.
+       - For interactive `terminal` (`command == NULL`): resolve shell via
+         `$SHELL` (if executable) -> `pw->pw_shell` (if executable) ->
+         `"/bin/oksh"`, `setenv("SHELL", shell, 1)`, and `execl(shell, base, NULL)`.
+     - `sshd` (`session.c:1532`) and `tmux` (`tmux.c:90`) already inspect
+       `pw->pw_shell` / `$SHELL` with `/bin/sh` fallback, so SSH logins and
+       `tmux` panes in GTK automatically start `/usr/bin/bash`.
      - `app/system/init/main.c` (`run_initrc`) and `/sbin/initrd.exe` stay on
-       `/bin/oksh` / C syscalls so early boot never depends on Bash.
+       `/bin/oksh` / C syscalls.
 
-6. **Interactive Shell Configuration Files**:
-   - Keep `/etc/profile` POSIX-compatible so both `oksh -l` and `bash --login`
-     can source it cleanly; guard Bash-specific interactive customization behind
-     `[ -n "${BASH_VERSION:-}" ]` or `/etc/bashrc` + `/root/.bashrc` /
-     `/root/.bash_profile` + `/etc/inputrc`.
-   - Ship sensible interactive defaults:
-     - `/etc/bashrc`: interactive guard (`case $- in *i*) ;; *) return ;; esac`),
-       `HISTSIZE=1000`, `HISTFILESIZE=2000`, `HISTCONTROL=ignoreboth`,
-       `shopt -s checkwinsize histappend`, colored `PS1` when `$TERM` supports
-       ANSI colors (`xterm*`, `screen*`, `linux`), and common aliases (`ll`,
-       `la`) without breaking non-interactive `bash -c`.
-     - `/root/.bash_profile`: sources `/etc/profile` and `~/.bashrc`.
-     - `/root/.bashrc`: sources `/etc/bashrc`.
-     - `/etc/inputrc`: UTF-8 clean input/output (`set input-meta on`,
-       `set output-meta on`, `set convert-meta off`, `set bell-style none`, plus
-       standard Home/End/Delete/PageUp/PageDown escape bindings matching
-       `terminal` and QEMU serial/curses consoles).
+6. **Interactive Shell Startup & Readline Configuration**:
+   - Startup chain across all interactive entrypoints in GTK:
+     - **Login shells** (`getty` `bash -l`, `sshd`, `tmux` default login shell):
+       read `/root/.bash_profile` -> sources `/etc/profile` -> sources
+       `/etc/bashrc` and `~/.bashrc`.
+     - **Non-login interactive shells** (`terminal`, typing `bash` inside a
+       shell, `:shell` in `vim`): read `/root/.bashrc` -> sources `/etc/bashrc`.
+     - **Non-interactive shells** (`bash -c ...`, `bash script.sh`): skip
+       rcfiles; `/etc/bashrc` also guards with `case $- in *i*) ;; *) return ;; esac`.
+   - **Login working directory**:
+     - Standard `oksh` boots stay in `/` (preserving `BOOT_PROMPT = "/ # "` for
+       all `lit_*_test.py` suites).
+     - On GTK login shells (`getty` / `sshd`), `/root/.bash_profile` can either
+       keep cwd or `cd "$HOME"` when starting at `/`? Check: `sshd` already
+       `chdir(pw->pw_dir)` (`/root`) on SSH login; `terminal` inherits `mario-wm`'s
+       cwd (`/`). Keeping cwd untouched in `.bash_profile` avoids surprising
+       `bash -l` invocations in subdirectories while `cd` with no args always
+       jumps to `/root`.
+   - **`/etc/inputrc`**:
+     - `set input-meta on`, `set output-meta on`, `set convert-meta off`,
+       `set bell-style none`, `set enable-bracketed-paste off` (avoids stray
+       `\e[?2004h` sequences confusing simple PTY/serial tools while keeping
+       paste clean in `terminal` and `tmux`), plus standard Home/End/Delete and
+       Ctrl-arrow bindings.
+
+---
+
+## Open Choices (With Recommended Defaults)
+
+Everything needed to implement is clear; the following defaults are assumed
+unless you prefer otherwise:
+
+1. **`/bin/sh` target**: Symlink `/bin/sh -> oksh` (fast, lightweight POSIX
+   shell in `/bin`, available even on initrd-only `root=/dev/rd0` boots) rather
+   than pointing `/bin/sh` at `/usr/bin/bash`.
+2. **GTK interactive `PS1` & working directory**:
+   - `/etc/bashrc` sets `PS1='\u@\h:\w\$ '` (with ANSI green/blue color on
+     `xterm*` / `screen*` / `linux`) for interactive Bash, while `/etc/profile`
+     retains `PS1='\W \$ '` for `oksh`.
+   - Do not force `cd ~` inside `.bash_profile` / `.bashrc` so `bash -l` or
+     subshells preserve the caller's working directory (`sshd` already starts
+     in `/root`; `mario-wm` starts in `/` or we can `chdir(home)` in
+     `terminal_spawn_pty` only if `cwd` is unset — keeping existing `terminal`
+     cwd `/` preserves GUI test expectations).
+3. **Job control**: Enable `--enable-job-control` in Bash together with the
+   small 20-line kernel fix in `src/kernel/exit.c` (`WUNTRACED` + `(sig << 8) | 0x7f`
+   stop status + `wake_up_signalled_process` on `SIGCONT`), so `Ctrl-Z`, `jobs`,
+   `fg`, and `bg` genuinely work in interactive Bash!
 
 ---
 
@@ -139,228 +207,133 @@ GTK image (hd3-gtk.img — make run-gtk / make debug-gtk):
 
 | Milestone | Scope | Verification Gate |
 | --- | --- | --- |
-| M1 — Cross-build GNU Bash | `app/usr/bash.mk`, `app/usr/build-bash.sh`, optional `app/usr/bash.patch`, `app/usr/Makefile`, `.gitignore` | `make app` produces static i386 ELF32 `app/usr/bash-5.2.37-install/bin/bash` with no `INTERP`/`NEEDED` |
-| M2 — Kernel/runtime compatibility check | Verify scripts (`#!` via Bash/libc or kernel `execve`), `waitpid`/`WUNTRACED`, signals, pipes, `SIGWINCH`, UTF-8 Readline | Focused shell/PTY smoke runs cleanly on `SMP=1` and `SMP=16` |
-| M3 — Rootfs packaging & interactive rc files | `rd/copy_files.py`, `rd/_ramdisk0/etc/{shells,bashrc,inputrc,profile}`, `rd/_ramdisk0/root/{.bash_profile,.bashrc}` | `/usr/bin/bash` present in `ramdisk0_rootfs` & `ramdisk0_rootfs-gtk`; `which bash` -> `/usr/bin/bash` |
-| M4 — GTK user shell & session launchers | `rd/_ramdisk0-gtk/etc/passwd`, `app/system/getty/main.c`, `app/usr/terminal/main.c` | GTK getty, `terminal`, `tmux`, and `sshd` start `/usr/bin/bash`; standard image stays on `/bin/oksh` |
-| M5 — Automated tests & regression sweep | `tests/shell/bash.test`, `tests/tty/bash-interactive.test`, GTK passwd/image check, `code-check`, full `make test` | New Bash shell + interactive Readline TTY tests pass; `make test` passes on `SMP=1` and `SMP=16` |
+| M1 — Kernel job-control & `#!` exec fixes | `src/kernel/exit.c` (`WUNTRACED`, `0x7f` stop status, `SIGCONT` wakeup), `src/fs/exec.c` (`-ENOEXEC` for non-ELF), unit test in `app/test/` | Kernel builds cleanly; `code-check` passes; `waitpid(WUNTRACED)`/`SIGSTOP`/`SIGCONT` and `#!` exec errno tests pass on `SMP=1` & `SMP=16` |
+| M2 — Cross-build GNU Bash 5.2.37 | `app/usr/bash.mk`, `app/usr/build-bash.sh`, optional `app/usr/bash.patch`, `app/usr/Makefile`, `app/usr/.gitignore`, `code-check` exclude | `make app` produces static i386 ELF32 `app/usr/bash-5.2.37-install/bin/bash` with no `INTERP`/`NEEDED` |
+| M3 — Rootfs packaging & interactive rc files | `rd/copy_files.py` (`/usr/bin/bash`, `/bin/sh -> oksh`, `COPYING`), `rd/_ramdisk0/etc/{shells,bashrc,inputrc,profile}`, `rd/_ramdisk0/root/{.bash_profile,.bashrc}` | `/usr/bin/bash` & `/bin/sh` staged in `ramdisk0_rootfs` and `ramdisk0_rootfs-gtk`; `which bash` -> `/usr/bin/bash` |
+| M4 — GTK user shell & session launchers | `rd/_ramdisk0-gtk/etc/passwd`, `app/system/getty/main.c`, `app/usr/terminal/main.c`, `Makefile` / `Makefile.run.mk` (`quick-run-gtk`) | GTK `getty`, `terminal`, `tmux`, and `sshd` launch `/usr/bin/bash`; standard image stays on `/bin/oksh` |
+| M5 — Automated tests & regression sweep | `tests/shell/bash.test`, `tests/tty/bash-interactive.test`, `tests/test_mkdisk.py`, `code-check`, full `make test` | Focused Bash shell + Readline TTY + GTK rootfs tests pass; full `make test` passes on `SMP=1` and `SMP=16` |
 
 ---
 
-## Detailed Plan
+## Detailed Milestone Breakdown
 
-### M1 — Cross-Build GNU Bash in `app/usr/`
+### M1 — Kernel Job-Control (`waitpid` / `SIGCONT`) & `#!` `ENOEXEC` Fixes
 
-1. Add `app/usr/bash.mk` and `app/usr/build-bash.sh` following `app/usr/AGENTS.md`
-   and the existing `wget.mk` / `build-openssh.sh` conventions:
-   - Archive: `bash-5.2.37.tar.gz` from `https://mirrors.kernel.org/gnu/bash/bash-5.2.37.tar.gz`
-     verified with SHA-256 `9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff`.
-   - Build dependency order in `app/usr/Makefile`: `build-bash` depends on
-     `build-ncurses` (`$(NCURSES_INSTALL_DIR)/lib/libncurses.a`).
-   - Add `/bash-*` to `app/usr/.gitignore`.
-2. Handle GNU Bash cross-compile quirks cleanly in `app/usr/build-bash.sh`:
-   - Build out-of-tree in `$source_dir/mario` (or clean source tree) so rebuilds
-     are hermetic.
-   - Pass explicit host compiler for Bash's build-time generators (`mksignames`,
-     `mkbuiltins`, `psize.aux`):
-     `CC_FOR_BUILD="gcc"` (host native compiler, not `mario-musl-cc`) and
-     `CFLAGS_FOR_BUILD="-O2"`.
-   - Pass target compiler and linker explicitly (`CC="$CC"`, `LD="$CC"`,
-     `AR=ar`, `RANLIB=ranlib`) and override `LD="$CC"` on the `make` command line
-     (same `MAKEFLAGS` pitfall documented in `app/usr/build-openssh.sh` so GNU
-     make does not inherit `LD=util/mario-musl-ld`).
-   - Pass cross-compile `bash_cv_*` cache variables so configure does not fall
-     back to pessimistic cross-compile defaults:
+1. `src/kernel/exit.c`:
+   - In `sys_waitpid()` (`TASK_STOPPED` branch):
+     - Require `(option & WUNTRACED)` before reporting a stopped child (`if (!p->exit_code || !(option & WUNTRACED)) continue;`).
+     - Format user status as `(p->exit_code << 8) | 0x7f` instead of raw `p->exit_code`.
+   - In `kill_proc()`, `__kill_pg()`, `kill_sl()`, and `sys_kill(-1)`:
+     - When `send_sig(...) == 0`, call `wake_up_signalled_process(p)` while
+       holding `tasklist_lock` (`tasklist_lock -> scheduler_lock -> p->lock` is
+       already the established order in `signal_process()` and `do_group_exit()`)
+       so tasks transitioned from `TASK_STOPPED` to `TASK_RUNNING` by `SIGCONT`
+       or `SIGKILL` are re-enqueued onto a CPU runqueue immediately.
+2. `src/fs/exec.c`:
+   - In `prep_exec()`: if reading `Elf32_Ehdr` fails or `!CHECK_EHDR_MAGIC(ehdr.e_ident)`,
+     return `-ENOEXEC` instead of `-EIO`/`-EINVAL` so Bash (`shell_execve`),
+     `oksh`, and `musl` `execvp` can execute `+x` shell scripts and `#!`
+     interpreters. Keep `-EINVAL` for invalid ELF class/machine/type/phdrs.
+3. Add a compact C regression test (or extend process/signal test) covering:
+   - `SIGSTOP` -> `waitpid(pid, &st, 0)` does not return early when `WNOHANG` is
+     set without `WUNTRACED`, while `waitpid(pid, &st, WUNTRACED)` returns
+     `WIFSTOPPED(st) && WSTOPSIG(st) == SIGSTOP`.
+   - `kill(pid, SIGCONT)` resumes the stopped child to completion.
+   - `execve()` on a `0755` `#!/usr/bin/bash` text file returns `-1` with
+     `errno == ENOEXEC`.
+
+### M2 — Cross-Build GNU Bash 5.2.37 in `app/usr/`
+
+1. Add `app/usr/bash.mk` and `app/usr/build-bash.sh` following `app/usr/AGENTS.md`:
+   - Download `https://mirrors.kernel.org/gnu/bash/bash-5.2.37.tar.gz` and check
+     SHA-256 `9599b22ecd1d5787ad7d3b7bf0c59f312b3396d1e281175dd1f8a4014da621ff`.
+   - Depend on `build-ncurses` (`NCURSES_INSTALL_DIR`).
+   - Add `/bash-*` to `app/usr/.gitignore` and `bash` to
+     `app_exclude_dir_patterns` in `.codex/skills/code-check/config/default.json`.
+2. In `app/usr/build-bash.sh`:
+   - Build out-of-tree in `$source_dir/mario`.
+   - Set host generator compiler `CC_FOR_BUILD=gcc`, `CFLAGS_FOR_BUILD="-O2"` so
+     `mksignames`, `mkbuiltins`, and `psize.aux` run natively on the build host.
+   - Pass `CC="$CC"`, `LD="$CC"`, `AR=ar`, `RANLIB=ranlib`, and `make LD="$CC"`
+     so inherited `MAKEFLAGS` (`LD=util/mario-musl-ld`) cannot override the
+     compiler driver during linking.
+   - Cross-compile cache overrides:
+     - `ac_cv_func_wcwidth=yes`
+     - `bash_cv_wcwidth_broken=no`
      - `bash_cv_getcwd_malloc=yes`
      - `bash_cv_func_sigsetjmp=present`
      - `bash_cv_printf_a_format=yes`
-     - `bash_cv_job_control_missing=present` (or `missing` if M2 disables job control)
+     - `bash_cv_job_control_missing=present`
      - `bash_cv_sys_named_pipes=present`
      - `bash_cv_dev_fd=absent`
-     - `bash_cv_wcwidth_broken=no`
-     - `ac_cv_func_wcwidth=yes`
-   - Configure flags:
-     ```sh
-     --build="$(sh "$source_dir/support/config.guess")" \
-     --host=i686-linux-musl \
-     --prefix=/usr \
-     --without-bash-malloc \
-     --without-installed-readline \
-     --enable-readline \
-     --enable-history \
-     --enable-bang-history \
-     --enable-progcomp \
-     --enable-alias \
-     --enable-arith-for-command \
-     --enable-array-variables \
-     --enable-brace-expansion \
-     --enable-casemod-attributes \
-     --enable-casemod-expansions \
-     --enable-command-timing \
-     --enable-cond-command \
-     --enable-cond-regexp \
-     --enable-directory-stack \
-     --enable-dparen-arithmetic \
-     --enable-extended-glob \
-     --enable-help-builtin \
-     --enable-multibyte \
-     --enable-prompt-string-decoding \
-     --disable-nls \
-     --disable-net-redirections \
-     --enable-static-link
-     ```
-   - Link against `-L${NCURSES_INSTALL_DIR}/lib` with
-     `CPPFLAGS="-I${NCURSES_INSTALL_DIR}/include -I${NCURSES_INSTALL_DIR}/include/ncursesw"`
-     and `LOCAL_LIBS="-lncurses"` / `TERMCAP_LIB="-lncurses"` so Readline uses
-     the terminfo database at `/usr/share/terminfo`.
-   - Install binary to `$BASH_INSTALL_DIR/bin/bash` (preserving debug info in
-     `app/usr/` like other recipes; `rd/copy_files.py` strips ELF binaries when
-     staging into rootfs).
-
-### M2 — Kernel & Runtime Compatibility Verification
-
-1. **Executable script (`#!` shebang) handling**:
-   - Note `src/fs/exec.c` (`check_elf_header`) currently returns `-EINVAL` (not
-     `-ENOEXEC`) for non-ELF files and does not parse `#!` in kernel space.
-   - Verify how Bash handles executing `#!` scripts when `execve()` returns
-     `EINVAL` vs `ENOEXEC`:
-     - Bash's `shell_execve()` in `execute_cmd.c` falls back to parsing `#!`
-       interpreters in userspace when `execve()` fails with `ENOEXEC`! Because
-       `src/fs/exec.c:176` returns `-EINVAL` when `check_elf_header(&ehdr)`
-       fails, `execve("./script.sh")` returns `EINVAL` instead of `ENOEXEC`,
-       which prevents both `musl` `execvp` and `bash` `shell_execve` from
-       running `#!` scripts directly.
-     - Check whether changing non-ELF magic rejection in `src/fs/exec.c` to
-       return `-ENOEXEC` (standard POSIX/Linux behavior when `ehdr` lacks
-       `\x7fELF`) is safe for existing tests (`tests/shell/*.test`), and cover
-       `#!` script execution in `tests/shell/bash.test`.
-2. **`waitpid` / job control & TTY signals**:
-   - Test foreground pipelines (`ls | head`, `yes | head -n 1`), `Ctrl-C`
-     (`SIGINT`), `SIGWINCH` resize in PTYs, and interactive subshells.
-   - Audit `sys_waitpid()` in `src/kernel/exit.c:525`: right now `TASK_STOPPED`
-     children are returned even when `(option & WUNTRACED) == 0`. Verify if
-     `--enable-job-control` (`Ctrl-Z` / `fg` / `bg` / `jobs`) works cleanly
-     once `WUNTRACED` and `SIGCONT` (`TASK_STOPPED -> TASK_RUNNING`) are
-     verified, or disable job control if deeper TTY session work would expand
-     scope unnecessarily. Document and test whichever behavior ships.
-3. **File descriptors & redirections**:
-   - Verify `>>` append redirection on ext2 and `/tmp`, heredocs (`<<EOF` and
-     `<<'EOF'`), here-strings (`<<<`), command substitution `$(...)`, and
-     redirection duplication (`2>&1`, `exec 3>...`). (Note Bash 5.1+ uses pipes
-     for small heredocs and `/tmp/sh-thd*` for larger ones; `/tmp` is `01777`
-     on `/dev/hdc5`.)
+     - `bash_cv_termcap_lib=libncurses`
+   - Configure with `--host=i686-linux-musl --prefix=/usr --enable-static-link`
+     `--without-bash-malloc --without-installed-readline --enable-readline`
+     `--enable-history --enable-bang-history --enable-progcomp --enable-multibyte`
+     `--enable-job-control --disable-nls --disable-loadable-builtins`
+     `--disable-net-redirections`.
+   - Link against `-L${NCURSES_INSTALL_DIR}/lib -lncurses`.
+   - Install binary to `$BASH_INSTALL_DIR/bin/bash`.
 
 ### M3 — Rootfs Packaging & Interactive Configuration Files
 
-1. Stage `/usr/bin/bash` and license in `rd/copy_files.py`:
-   - `"app/usr/bash-5.2.37-install/bin/bash": "usr/bin/bash"`
-   - `"app/usr/bash-5.2.37/COPYING": "usr/share/doc/bash/COPYING"`
-2. Add shell list and interactive startup files under `rd/_ramdisk0/`:
-   - `rd/_ramdisk0/etc/shells`:
-     ```text
-     /bin/oksh
-     /usr/bin/bash
-     ```
-   - `rd/_ramdisk0/etc/profile`:
-     - Keep completely compatible with `oksh` and `bash` (retaining
-       `PS1='\W \$ '` so `oksh -l` on standard images still prints `/ # ` at `/`
-       as expected by `lit_shell_test.py` and `lit_tty_test.py`).
-     - If `[ -n "${BASH_VERSION:-}" ] && [ -r /etc/bashrc ]`, source
-       `/etc/bashrc`.
-   - `rd/_ramdisk0/etc/bashrc`:
-     - Return early when non-interactive (`case $- in *i*) ;; *) return ;; esac`).
-     - Set `HISTFILE="${HOME:-/root}/.bash_history"`, `HISTSIZE=1000`,
-       `HISTFILESIZE=2000`, `HISTCONTROL=ignoreboth`.
-     - Enable `shopt -s checkwinsize histappend`.
-     - Set `PS1='\u@\h:\w\$ '` (or colorized variant on `xterm*`/`screen*`/`linux`).
-   - `rd/_ramdisk0/root/.bash_profile` and `rd/_ramdisk0/root/.bashrc`:
-     - `.bash_profile` sources `/etc/profile` (which chains `/etc/bashrc`) or
-       `~/.bashrc` so login shells (`getty`, `sshd`, `tmux` login panes) and
-       non-login interactive shells (`terminal`, subshells `bash`) get identical
-       interactive settings.
-   - `rd/_ramdisk0/etc/inputrc`:
-     - Configure Readline for clean 8-bit UTF-8 I/O (`input-meta on`,
-       `output-meta on`, `convert-meta off`, `bell-style none`), plus ANSI
-       cursor/navigation key sequences (`\e[A`/`\e[B`/`\e[C`/`\e[D`, Home/End,
-       Delete, Ctrl-Left/Right).
-3. Verify rootfs size budget:
-   - Stripped static `bash` + Readline + ncurses is ~1.2–1.8 MiB, easily fitting
-     within the 640 MiB `/dev/hdc5` ext2 partition (~266 MiB currently used) and
-     adding 0 bytes to the 5 MiB `rd0` / `rd0-gtk` initrd.
+1. `rd/copy_files.py`:
+   - Stage `"app/usr/bash-5.2.37-install/bin/bash": "usr/bin/bash"` and
+     `"app/usr/bash-5.2.37/COPYING": "usr/share/doc/bash/COPYING"`.
+   - Create symlink `_force_symlink("oksh", root / "bin" / "sh")` so `/bin/sh`
+     exists on both initrd (`rd0`) and ext2 rootfs (`hdc5`).
+2. Startup & Readline config files under `rd/_ramdisk0/`:
+   - `etc/shells`: `/bin/sh`, `/bin/oksh`, `/usr/bin/bash`.
+   - `etc/profile`: keep POSIX-clean for `oksh -l` (`PS1='\W \$ '`), and source
+     `/etc/bashrc` when `[ -n "${BASH_VERSION:-}" ] && [ -r /etc/bashrc ]`.
+   - `etc/bashrc`: interactive-only (`case $- in *i*) ;; *) return ;; esac`),
+     `TERMINFO=/usr/share/terminfo`, `HISTFILE`, `HISTSIZE=1000`,
+     `HISTFILESIZE=2000`, `HISTCONTROL=ignoreboth`, `shopt -s checkwinsize histappend`,
+     colorized `PS1` on `xterm*`/`screen*`/`linux`, `ll`/`la` aliases.
+   - `root/.bash_profile`: sources `/etc/profile` and `~/.bashrc`.
+   - `root/.bashrc`: sources `/etc/bashrc`.
+   - `etc/inputrc`: UTF-8 clean 8-bit Readline settings (`input-meta on`,
+     `output-meta on`, `convert-meta off`, `bell-style none`,
+     `enable-bracketed-paste off`) and Home/End/Delete/Ctrl-arrow keybindings.
 
-### M4 — Configure `/usr/bin/bash` as User Shell in GTK Image
+### M4 — GTK User Shell & Session Launchers
 
-1. **GTK overlay `/etc/passwd`**:
-   - Create `rd/_ramdisk0-gtk/etc/passwd`:
-     ```text
-     root:x:0:0:root:/root:/usr/bin/bash
-     ```
-   - Leave `rd/_ramdisk0/etc/passwd` untouched (`root:x:0:0:root:/root:/bin/oksh`).
-   - Because `rd/make-rd0.py:build_gtk_rd0()` overlays `rd/_ramdisk0-gtk` onto
-     `ramdisk0_rootfs-gtk` and hashes `rd/_ramdisk0-gtk` in `gtk_stamp_digest()`,
-     `make disk-image-gtk` automatically rebuilds `hd3-gtk.img` with the updated
-     `/etc/passwd`.
-2. **Update `app/system/getty/main.c` to honor `/etc/passwd`**:
-   - Query `struct passwd *pw = getpwuid(0);` (falling back to `getpwnam("root")`).
-   - Resolve `shell = (pw && pw->pw_shell && pw->pw_shell[0] == '/' && access(pw->pw_shell, X_OK) == 0) ? pw->pw_shell : "/bin/oksh"`.
-   - Export `USER`, `LOGNAME`, `HOME`, and `SHELL` from `pw` (defaulting to
-     `root`, `/root`, and `shell`).
-   - Keep working directory `/` on standard `/bin/oksh` boots so `PS1='\W \$ '`
-     continues to emit `/ # ` as expected by `tests/lit_shell_test.py` and
-     `tests/lit_tty_test.py` (`BOOT_PROMPT = "/ # "`).
-   - Invoke `RunL((char *)shell, "-l", NULL)` (preserving getty's fork/wait
-     loop and fallback to `/bin/oksh -l` if `pw_shell` is missing, e.g. on
-     `root=/dev/rd0` ramdisk-only boots).
-3. **Update `app/usr/terminal/main.c` (`terminal_spawn_pty`) for interactive shells**:
-   - When `command != NULL` (`terminal --command ...`): keep
-     `execl("/bin/oksh", "oksh", "-c", command, NULL)` unchanged so `mario-wm`
-     desktop/file-manager launches and GUI test scripts behave identically in
-     all images.
-   - When `command == NULL` (interactive GUI terminal):
-     - Resolve shell in order:
-       1. `getenv("SHELL")` if non-empty, starts with `/`, and `access(..., X_OK) == 0`
-       2. `getpwuid(getuid())->pw_shell` if non-empty, starts with `/`, and `access(..., X_OK) == 0`
-       3. `"/bin/oksh"` fallback
-     - Set `setenv("SHELL", shell, 1)` (and `HOME` / `USER` / `LOGNAME` if unset).
-     - `execl(shell, shell_basename, NULL)` (falling back to `/bin/oksh` on exec
-       failure).
-   - Result:
-     - In **standard image** (`hd3.img`, `tests/gui/*.test`): `pw_shell` is
-       `/bin/oksh`, so interactive `terminal` still spawns `oksh` — zero GUI
-       test breakage.
-     - In **GTK image** (`hd3-gtk.img`, `make run-gtk`): `pw_shell` is
-       `/usr/bin/bash`, so launching Terminal from the desktop menu, opening new
-       `tmux` windows/panes, logging in on VTs/serial via `getty`, and SSHing in
-       via `ssh -p <port> root@localhost` all start interactive `/usr/bin/bash`.
+1. `rd/_ramdisk0-gtk/etc/passwd`:
+   - Set `root:x:0:0:root:/root:/usr/bin/bash` (while `rd/_ramdisk0/etc/passwd`
+     remains `root:x:0:0:root:/root:/bin/oksh`).
+2. `app/system/getty/main.c`:
+   - Resolve `root` entry via `getpwuid(0)` / `getpwnam("root")`.
+   - Pick `pw->pw_shell` if absolute and `access(..., X_OK) == 0`, else `"/bin/oksh"`.
+   - Export `HOME`, `USER`, `LOGNAME`, and `SHELL`, keep cwd `/`, and call
+     `RunL((char *)shell, "-l", NULL)`.
+3. `app/usr/terminal/main.c` (`terminal_spawn_pty`):
+   - Set default `TERMINFO=/usr/share/terminfo` plus `HOME`, `USER`, `LOGNAME`
+     (with `overwrite = 0`).
+   - Keep `command != NULL` (`--command`) on `/bin/oksh -c`.
+   - For `command == NULL`, resolve `$SHELL` -> `pw->pw_shell` -> `"/bin/oksh"`
+     (requiring leading `/` and `X_OK`), export `SHELL`, and `execl` the
+     resolved shell.
+4. `Makefile` & `Makefile.run.mk` / `qemu/Makefile`:
+   - Wire `quick-run-gtk` and `quick-debug-gtk` to `disk-image-gtk`,
+     `RDX=../rd/rdx-gtk`, and `USR_DISK=hd3-gtk.img`.
 
-### M5 — Verification, Tests & Documentation
+### M5 — Automated Tests & Full Verification
 
-1. **Automated guest tests**:
-   - `tests/shell/bash.test`: non-interactive and scripted Bash verification on
-     the standard image invoking `/usr/bin/bash`:
-     - `BASH_VERSION` check and `which bash` resolving to `/usr/bin/bash`
-     - arrays (indexed & associative `declare -A`), brace expansion `{1..5}`,
-       `[[ ... =~ ... ]]`, `$(( ... ))`, parameter slicing `${var:1:3}`,
-       functions/`local`, `source`, heredocs, here-strings `<<<`, pipelines,
-       `>>` append, exit statuses/`PIPESTATUS`, and `#!` script execution (if
-       enabled in M2).
-   - `tests/tty/bash-interactive.test`: interactive Readline + PTY verification
-     under `lit_tty_test.py`:
-     - Launches `/usr/bin/bash --rcfile /etc/bashrc -i` in a PTY
-     - Exercises Readline line editing (`Ctrl-A`, `Ctrl-E`, `Ctrl-W`, history
-       Up-arrow recall), Tab filename/command completion, `SIGWINCH` / `COLUMNS`
-       update, UTF-8 multibyte input editing, and clean `exit`.
-   - Image-builder unit test (`tests/test_mkdisk.py` or `tests/test_make_rd0.py`):
-     - Assert `ramdisk0_rootfs/etc/passwd` keeps `/bin/oksh`,
-       `ramdisk0_rootfs-gtk/etc/passwd` sets `/usr/bin/bash`, and
-       `usr/bin/bash` exists and is executable in both staged root trees.
-   - GTK image verification:
-     - Build `make disk-image-gtk` and verify `getty`, `terminal`, `tmux`, and
-       `sshd` resolve `/usr/bin/bash`.
-2. **Code-check & full test gates**:
-   - Run `python3 .codex/skills/code-check/scripts/check_code.py src app tests`.
-   - Rebuild `make kernel app`, `make disk-image-vbe_1024x768`, `make disk-image-text`,
-     and `make disk-image-gtk`.
-   - Run targeted suites first (`bash.test`, `bash-interactive.test`,
-     `gui-terminal.test`, `tmux-1.test`), then `make test` across `SMP=1` and
-     `SMP=16`.
+1. `tests/shell/bash.test`:
+   - `which bash` -> `/usr/bin/bash`, `/bin/sh -c` sanity, `BASH_VERSION`,
+     arrays & associative arrays, brace/parameter/arithmetic expansion,
+     `[[ ... =~ ... ]]`, functions/`local`, heredocs & `<<<`, `>>` append,
+     pipelines/`PIPESTATUS`, `#!` script execution, and background/job-control
+     `SIGSTOP` + `fg`/`bg` script check.
+2. `tests/tty/bash-interactive.test`:
+   - Interactive PTY session running `/usr/bin/bash -i`: prompt rendering,
+     Readline cursor movement/word kill (`Ctrl-A`, `Ctrl-E`, `Ctrl-W`), history
+     Up-arrow recall, Tab completion on a unique `/tmp` path, UTF-8 multibyte
+     editing, `Ctrl-Z` + `fg` job resume on a real TTY, and `exit`.
+3. `tests/test_mkdisk.py` (or rootfs staging unit test):
+   - Verify `ramdisk0_rootfs/etc/passwd` has `/bin/oksh`,
+     `ramdisk0_rootfs-gtk/etc/passwd` has `/usr/bin/bash`, and both stage
+     executable `usr/bin/bash` and `bin/sh -> oksh`.
+4. Run `code-check`, build standard + text + GTK disk images, verify GTK boot
+   spawns `/usr/bin/bash` on serial/SSH/terminal, and run `make test` on
+   `SMP=1` and `SMP=16`.

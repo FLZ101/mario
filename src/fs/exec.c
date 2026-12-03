@@ -164,14 +164,18 @@ static inline int exec_read(struct file *file, void *buf, unsigned int count)
 int prep_exec(struct file *file, struct exec *exe)
 {
 	int error = 0;
+	int nread;
 	__u32 n;
 	struct Elf32_Ehdr ehdr;
 	struct Elf32_Phdr *phdr_tbl;
 
 	// elf header
 	file->f_pos = 0;
-	if (exec_read(file, &ehdr, sizeof(ehdr)))
-		return -EIO;
+	nread = file->f_op->read(file->f_inode, file, (char *)&ehdr, sizeof(ehdr));
+	if (nread < 0)
+		return nread;
+	if (nread < (int)sizeof(ehdr) || !CHECK_EHDR_MAGIC(ehdr.e_ident))
+		return -ENOEXEC;
 	if (check_elf_header(&ehdr))
 		return -EINVAL;
 	exe->entry = ehdr.e_entry;
