@@ -30,16 +30,16 @@ LIT_JOBS ?= 4
 .DEFAULT_GOAL := run
 
 run:
-	$(MAKE) -C $(QEMU_DIR) run
+	$(MAKE) BOOT_DISK=hd1-text.img -C $(QEMU_DIR) run
 
 debug:
-	$(MAKE) -C $(QEMU_DIR) debug
+	$(MAKE) BOOT_DISK=hd1-text.img -C $(QEMU_DIR) debug
 
 quick-run:
-	$(MAKE) -C $(QEMU_DIR) quick-run
+	$(MAKE) BOOT_DISK=hd1-text.img -C $(QEMU_DIR) quick-run
 
 quick-debug:
-	$(MAKE) -C $(QEMU_DIR) quick-debug
+	$(MAKE) BOOT_DISK=hd1-text.img -C $(QEMU_DIR) quick-debug
 
 run-gtk:
 	$(MAKE) QEMU_DISPLAY=gtk BOOT_DISK=hd1-gtk.img USR_DISK=hd3-gtk.img -C $(QEMU_DIR) run
@@ -54,10 +54,10 @@ quick-debug-gtk:
 	$(MAKE) QEMU_DISPLAY=gtk RDX=../rd/rdx-gtk BOOT_DISK=hd1-gtk.img USR_DISK=hd3-gtk.img -C $(QEMU_DIR) quick-debug
 
 tmux-run:
-	$(MAKE) QEMU_DISPLAY=curses -C $(QEMU_DIR) tmux-run
+	$(MAKE) QEMU_DISPLAY=curses BOOT_DISK=hd1-text.img -C $(QEMU_DIR) tmux-run
 
 tmux-debug:
-	$(MAKE) QEMU_DISPLAY=curses -C $(QEMU_DIR) tmux-debug
+	$(MAKE) QEMU_DISPLAY=curses BOOT_DISK=hd1-text.img -C $(QEMU_DIR) tmux-debug
 
 tmux-attach:
 	$(MAKE) -C $(QEMU_DIR) tmux-attach
@@ -75,6 +75,7 @@ net-test:
 image-builder-test:
 	$(PYTHON) $(ROOT)/tests/test_mkdisk.py
 	$(PYTHON) $(ROOT)/tests/test_pexpect_utils.py
+	$(PYTHON) $(ROOT)/tests/test_guest_agent.py
 	$(PYTHON) $(ROOT)/tests/test_gui_drawing_benchmark.py
 
 shell-test:
@@ -88,4 +89,7 @@ gui-test: gui-parser-test
 
 gui-parser-test:
 	$(PYTHON) $(ROOT)/tests/test_lit_gui_parser.py
+	$(PYTHON) $(ROOT)/tests/test_lit_gui_boot.py
+	$(PYTHON) $(ROOT)/tests/test_lit_gui_mouse.py
+	$(PYTHON) $(ROOT)/tests/test_gui_stress.py
 	$(PYTHON) $(ROOT)/tests/test_lit_skip.py

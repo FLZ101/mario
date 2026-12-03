@@ -187,6 +187,7 @@ def copy_rootfs_files(
     files = {
         "rd/_ramdisk0": ".",
         "app/system/*/*.exe": "sbin",
+        "app/system/test-agent/test-agent.exe": "sbin/test-agent.exe",
         "app/usr/oksh-7.8-install/bin/oksh": "bin/oksh",
         "app/usr/bash-5.2.37-install/bin/bash": "usr/bin/bash",
         "app/usr/toybox-0.8.9-install/bin/*": "bin/toybox",

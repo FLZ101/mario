@@ -8,12 +8,12 @@ cleanup_wait_gone() {
     attempt=0
     while kill -0 "$1" 2>/dev/null; do
         attempt=$((attempt + 1))
-        if test "$attempt" -ge 10; then
+        if test "$attempt" -ge 100; then
             echo "gui-cleanup: stuck pid $1"
             cat /proc/$1/stat
             return 1
         fi
-        sleep 1
+        sleep 0.1
     done
 }
 cleanup_start() {
@@ -22,19 +22,19 @@ cleanup_start() {
     attempt=0
     while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do
         attempt=$((attempt + 1))
-        if test "$attempt" -ge 10; then
+        if test "$attempt" -ge 100; then
             sed 's/MARIO_GUI_PROMPT/APP_PROMPT/g' /tmp/mario-wm.log
             return 1
         fi
-        sleep 1
+        sleep 0.1
     done
 }
 cleanup_child_ready() {
     attempt=0
     while test ! -f /tmp/gui-cleanup.child; do
         attempt=$((attempt + 1))
-        test "$attempt" -lt 10 || break
-        sleep 1
+        test "$attempt" -lt 100 || break
+        sleep 0.1
     done
     test -f /tmp/gui-cleanup.child || { sed 's/MARIO_GUI_PROMPT/APP_PROMPT/g' /tmp/mario-wm.log; return 1; }
     child_pid=$(cat /tmp/gui-cleanup.child)
@@ -54,7 +54,7 @@ cleanup_replace_shell() {
     while :; do
         new_shell=$(pgrep mario-desktop)
         test -n "$new_shell" && test "$new_shell" != "$old_shell" && break
-        sleep 1
+        sleep 0.1
     done
 }
 FUNCTIONS
@@ -113,7 +113,7 @@ SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
 SERIAL: cleanup_child_ready && cleanup_replace_shell && cleanup_child_ready && printf 'gui-cleanup: %s\n' 'live client survived replacement'
 SERIAL-CHECK: gui-cleanup: live client survived replacement
 GUI-SEND-KEY: f1
-SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
+SERIAL: while test -e /tmp/mario-wm.ready; do sleep 0.1; done
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8

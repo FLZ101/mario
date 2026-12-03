@@ -27,7 +27,7 @@ GUI-SEND-KEY: j
 GUI-CHECK-RECT: 136 96 24 16 239 68 68
 GUI-CHECK-RECT: 144 112 16 16 17 24 39
 GUI-TYPE: :q
-SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/vim-scroll.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/vim-scroll.log; do sleep 0.1; done
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$terminal_pid"
 EXIT:

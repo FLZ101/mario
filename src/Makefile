@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 
 RM	:=rm -f
+BUILD_DIR ?= .
 OPTIMIZE ?= -O0
 AUTO_VAR_INIT ?= 1
 KMALLOC_DEBUG ?= 1
@@ -22,7 +23,14 @@ STRIP	:=strip
 NM	:=nm
 OBJDUMP	:=objdump
 
+ifeq ($(BUILD_DIR),.)
+OBJ_PREFIX :=
 INCLUDE	:=-I include
+else
+OBJ_PREFIX := $(BUILD_DIR)/
+INCLUDE	:=-I $(BUILD_DIR)/include -I include
+endif
+
 CFLAGS	:=-c -D__KERNEL__ $(INCLUDE) \
 	-std=gnu11 -Wall -Werror \
 	-mgeneral-regs-only \
@@ -91,23 +99,29 @@ ifneq ($(MESSAGE),)
   $(error Not a linker for mario)
 endif
 
-OBJS	:=$(addsuffix .o,$(basename $(wildcard */*.[Sc])))
-OBJS	+=$(addsuffix .o,$(basename $(wildcard */*/*.[Sc])))
+REL_OBJS :=$(addsuffix .o,$(basename $(wildcard */*.[Sc])))
+REL_OBJS +=$(addsuffix .o,$(basename $(wildcard */*/*.[Sc])))
 # make kernel/start.o the first object file
-OBJS	:=$(filter-out start.o,$(OBJS))
-OBJS	:=kernel/start.o $(OBJS)
-OBJS	+=kernel/smp_trampoline.o
+REL_OBJS :=$(filter-out start.o kernel/start.o,$(REL_OBJS))
+REL_OBJS :=kernel/start.o $(REL_OBJS)
+REL_OBJS +=kernel/smp_trampoline.o
 
+OBJS	:=$(addprefix $(OBJ_PREFIX),$(REL_OBJS))
 DEPS	:=$(patsubst %.o,%.d,$(OBJS))
 LWIP_LIB := ../lwip/build/liblwip.a
 
-all: boot/boot.bin kernel/kernel.exe
+BUILD_INFO_H := $(OBJ_PREFIX)include/build_info.h
+BOOT_BIN := $(OBJ_PREFIX)boot/boot.bin
+BOOT_LST := $(OBJ_PREFIX)boot/boot.lst
+KERNEL_EXE := $(OBJ_PREFIX)kernel/kernel.exe
 
-net/%.o: CFLAGS += -I net/include -I ../lwip/src/include
+all: $(BOOT_BIN) $(KERNEL_EXE)
 
-$(OBJS): | include/build_info.h
+$(OBJ_PREFIX)net/%.o: CFLAGS += -I net/include -I ../lwip/src/include
 
-include/build_info.h: FORCE
+$(OBJS): | $(BUILD_INFO_H)
+
+$(BUILD_INFO_H): FORCE
 	@mkdir -p $(dir $@)
 	@printf '#ifndef _BUILD_INFO_H\n#define _BUILD_INFO_H\n\n#define MARIO_BUILD_COMMIT "-g%s"\n\n#endif\n' '$(GIT_COMMIT)' > $@.tmp
 	@if [ -f $@ ] && [ "$$(< $@)" = "$$(< $@.tmp)" ]; then \
@@ -119,26 +133,31 @@ include/build_info.h: FORCE
 clean:
 	$(RM) $(OBJS)
 	$(RM) $(DEPS)
-	$(RM) include/build_info.h
-	$(RM) boot/boot.bin boot/boot.lst kernel/kernel.exe
+	$(RM) $(BUILD_INFO_H)
+	$(RM) $(BOOT_BIN) $(BOOT_LST) $(KERNEL_EXE)
 
 -include $(DEPS)
 
-%.bin: %.asm
-	@$(NASM) -f bin -l $*.lst -o $@ $<
+$(OBJ_PREFIX)%.bin: %.asm
+	@mkdir -p $(dir $@)
+	@$(NASM) -f bin -l $(OBJ_PREFIX)$*.lst -o $@ $<
 	@echo $@
 
-kernel/kernel.exe: $(OBJS) $(LWIP_LIB)
+$(KERNEL_EXE): $(OBJS) $(LWIP_LIB)
+	@mkdir -p $(dir $@)
 	$(LD) $(LDFLAGS) -o $@ $^
 
-%.o: %.S
+$(OBJ_PREFIX)%.o: %.S
+	@mkdir -p $(dir $@)
 	@$(CC) $(CFLAGS) -D__ASSEMBLY__ -o $@ $<
 	@echo $@
 
-%.o: %.asm
+$(OBJ_PREFIX)%.o: %.asm
+	@mkdir -p $(dir $@)
 	@$(NASM) -f elf32 -o $@ $<
 	@echo $@
 
-%.o: %.c
+$(OBJ_PREFIX)%.o: %.c
+	@mkdir -p $(dir $@)
 	@$(CC) $(CFLAGS) -o $@ $<
 	@echo $@

@@ -111,19 +111,19 @@ clean-build clean-kernel clean-app clean-src:
 disk-image disk-image-gtk disk-image-vbe_1024x768 disk-image-vbe_1920x1080 disk-image-text: venv
 
 disk-image:
-	make -f Makefile.image.mk BOOT_MENU=menu.lst
+	make -f Makefile.image.mk image
 
 disk-image-gtk:
 	make -f Makefile.image.mk image-gtk
 
 disk-image-vbe_1024x768:
-	make -f Makefile.image.mk BOOT_MENU=menu.lst.vbe_1024x768
+	make -f Makefile.image.mk image-vbe
 
 disk-image-vbe_1920x1080:
-	make -f Makefile.image.mk BOOT_MENU=menu.lst.vbe_1920x1080
+	make -f Makefile.image.mk image-vbe-1080p
 
 disk-image-text:
-	make -f Makefile.image.mk BOOT_MENU=menu.lst.text
+	make -f Makefile.image.mk image-text
 
 clean-disk-image:
 	make -f Makefile.image.mk clean
@@ -136,7 +136,7 @@ SMP ?= 1
 LIT_JOBS ?= 4
 TEST_SMPS ?= 1 16
 
-test: venv disk-image-vbe_1024x768
+test: venv disk-image-vbe_1024x768 disk-image-text
 	make -f Makefile.run.mk SMP=$(SMP) LIT_JOBS=$(LIT_JOBS) $@
 
 net-test: venv kernel

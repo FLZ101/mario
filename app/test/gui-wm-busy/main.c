@@ -6,9 +6,11 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/mount.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <gui/appearance.h>
 #include <gui/font.h>
+#include <mario/fb.h>
 #include <mario/input.h>
 #include <gui/surface.h>
 #include <gui/surface_upload.h>
@@ -21,6 +23,8 @@ static int use_test_clock;
 static uint64_t test_clock_ms;
 static int busy_input;
 static unsigned int input_reads;
+static int use_test_console_state;
+static uint32_t test_console_state;
 
 static int test_clock_gettime(clockid_t clock, struct timespec *now)
 {
@@ -161,6 +165,16 @@ static gui_flush_result test_surface_flush_rect_fd(const gui_surface *surface,
 	return scanout_result;
 }
 
+static int test_fb_ioctl(int descriptor, unsigned long request, void *argument)
+{
+	if (use_test_console_state && descriptor == 123 &&
+	    request == FBIOGET_CONSOLE_STATE) {
+		*(uint32_t *)argument = test_console_state;
+		return 0;
+	}
+	return ioctl(descriptor, request, argument);
+}
+
 #define main wm_program_main
 #define gui_surface_create test_surface_create
 #define calloc test_record_create
@@ -169,7 +183,9 @@ static gui_flush_result test_surface_flush_rect_fd(const gui_surface *surface,
 #define gui_surface_flush_rect_fd test_surface_flush_rect_fd
 #define clock_gettime test_clock_gettime
 #define read test_input_read
+#define ioctl test_fb_ioctl
 #include "../../gui/desktop/mario-wm/main.c"
+#undef ioctl
 #undef read
 #undef clock_gettime
 #undef gui_surface_flush_rect_fd
@@ -1561,6 +1577,13 @@ static void test_menu_patch_upload(void)
 			offset += count;
 		}
 		assert(read_message(descriptors[0], &header, payload, sizeof(desktop_frame)) == 0);
+		assert(header.type == GUI_PROTOCOL_SHELL_TASKBAR_STATE);
+		assert(header.length == GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_shell_taskbar_state));
+		assert(get64(payload) == 0 && get32(payload + 8) == 0 &&
+			get32(payload + 12) == 1 && get32(payload + 16) == 0 &&
+			get32(payload + 20) == 0);
+		assert(read_message(descriptors[0], &header, payload, sizeof(desktop_frame)) == 0);
 		assert(header.type == GUI_PROTOCOL_SHELL_SURFACE_COMMIT && get64(payload + 12) == serial);
 		assert(get32(payload + 28) == menu_width && get32(payload + 32) == menu_height);
 	}
@@ -2048,6 +2071,7 @@ static void test_title_double_click(void)
 	};
 	wm_window *target;
 
+	assert(WM_TITLE_DOUBLE_CLICK_MS == 750U);
 	use_test_clock = 1;
 	target = init_title_click_test(&server);
 	emit_pointer(&server, 80, 88, 1);
@@ -3600,6 +3624,561 @@ static void test_window_opacity(void)
 	puts("gui-wm-busy: opacity blends clipped layers, preserves underlay damage and validates ownership");
 }
 
+static void set_nonblocking_fd(int fd)
+{
+	int flags = fcntl(fd, F_GETFL);
+
+	assert(flags >= 0);
+	assert(fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0);
+}
+
+static void write_test_bytes(int fd, const void *buffer, size_t count)
+{
+	const uint8_t *cursor = buffer;
+
+	while (count > 0) {
+		ssize_t written = write(fd, cursor, count);
+
+		if (written < 0 && errno == EINTR)
+			continue;
+		assert(written > 0);
+		cursor += (size_t)written;
+		count -= (size_t)written;
+	}
+}
+
+static void test_pollpri_vt_switch_drains_gui_input(void)
+{
+	static wm_server server;
+	int gui_pipe[2];
+	int mouse_pipe[2];
+	int client_sockets[2];
+	wm_client *peer;
+	wm_window *target;
+	struct mario_gui_key_event keys[2] = {
+		{ .scancode = 0x15b, .pressed = 1, .ticks = 10 },
+		{ .scancode = 0x11, .pressed = 1, .ticks = 11 },
+	};
+	struct pollfd *pollfds;
+	wm_client **poll_clients;
+	uint8_t received[256];
+	ssize_t count;
+	size_t offset = 0;
+	int saw_close_request = 0;
+	int saw_input_reset = 0;
+
+	assert(pipe(gui_pipe) == 0);
+	assert(pipe(mouse_pipe) == 0);
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, client_sockets) == 0);
+	set_nonblocking_fd(gui_pipe[0]);
+	set_nonblocking_fd(mouse_pipe[0]);
+	set_nonblocking_fd(client_sockets[0]);
+	set_nonblocking_fd(client_sockets[1]);
+
+	init_server(&server, 320, 240);
+	server.state.framebuffer = 123;
+	server.state.scanout_stride = 320 * 4;
+	server.state.gui = gui_pipe[0];
+	server.state.mouse = mouse_pipe[0];
+	server.state.listener = -1;
+	server.state.graphics = 1;
+	server.state.composite = gui_surface_create(320, 240);
+	assert(server.state.composite != NULL);
+	scanout_result = GUI_FLUSH_COMPLETE;
+
+	peer = wm_add_client(&server, client_sockets[0],
+		GUI_PROTOCOL_ENDPOINT_ORDINARY);
+	assert(peer != NULL);
+	peer->hello = 1;
+	create_record(peer, 1, 64, 48);
+	target = peer->windows;
+	assert(target != NULL && server.input_owner == target);
+	assert(client_flush(peer) == 0);
+	while (recv(client_sockets[1], received, sizeof(received), 0) > 0)
+		;
+
+	/*
+	 * Simulate 1 -> 0 VT transition where Super+W was queued into /dev/gui
+	 * while graphics was active, right before /dev/fb0 raised POLLPRI.
+	 */
+	write_test_bytes(gui_pipe[1], keys, sizeof(keys));
+	use_test_console_state = 1;
+	test_console_state = FB_CONSOLE_TEXT;
+
+	pollfds = server.poll_storage;
+	poll_clients = (wm_client **)(pollfds + server.poll_capacity + 4);
+	pollfds[0] = (struct pollfd) {
+		.fd = server.state.gui, .events = POLLIN, .revents = POLLIN };
+	pollfds[1] = (struct pollfd) {
+		.fd = server.state.framebuffer, .events = POLLPRI, .revents = POLLPRI };
+	pollfds[2] = (struct pollfd) { .fd = -1 };
+	pollfds[3] = (struct pollfd) { .fd = server.state.mouse, .events = POLLIN };
+	poll_clients[0] = peer;
+	pollfds[4] = (struct pollfd) { .fd = peer->fd, .events = POLLIN };
+
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 5) == 0);
+	assert(server.state.graphics == 0);
+
+	count = recv(client_sockets[1], received, sizeof(received), 0);
+	assert(count > 0);
+	while (offset < (size_t)count) {
+		gui_protocol_header header;
+
+		assert(gui_protocol_decode_header(received + offset,
+			(size_t)count - offset, &header) == 0);
+		if (header.type == GUI_PROTOCOL_WINDOW_CLOSE_REQUEST) {
+			assert(get_u32(received + offset + GUI_PROTOCOL_HEADER_SIZE) ==
+				target->window_id);
+			saw_close_request = 1;
+		} else if (header.type == GUI_PROTOCOL_INPUT_RESET) {
+			saw_input_reset = 1;
+		}
+		offset += header.length;
+	}
+	assert(saw_close_request && saw_input_reset);
+
+	/*
+	 * Now test 0 -> 1 transition: POLLPRI must activate graphics BEFORE
+	 * draining /dev/gui so subsequent key presses are delivered!
+	 */
+	write_test_bytes(gui_pipe[1], keys, sizeof(keys));
+	test_console_state = FB_CONSOLE_GRAPHICS;
+	pollfds[0].revents = POLLIN;
+	pollfds[1].revents = POLLPRI;
+	pollfds[3].revents = 0;
+	pollfds[4].revents = 0;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 5) == 0);
+	assert(server.state.graphics == 1);
+	count = recv(client_sockets[1], received, sizeof(received), 0);
+	assert(count > 0);
+	saw_close_request = 0;
+	offset = 0;
+	while (offset < (size_t)count) {
+		gui_protocol_header header;
+
+		assert(gui_protocol_decode_header(received + offset,
+			(size_t)count - offset, &header) == 0);
+		if (header.type == GUI_PROTOCOL_WINDOW_CLOSE_REQUEST)
+			saw_close_request = 1;
+		offset += header.length;
+	}
+	assert(saw_close_request);
+
+	use_test_console_state = 0;
+	close(client_sockets[1]);
+	close(gui_pipe[1]);
+	close(mouse_pipe[1]);
+	close(gui_pipe[0]);
+	close(mouse_pipe[0]);
+	cleanup_server(&server);
+}
+
+static void test_pollhup_drains_buffered_shell_commit(void)
+{
+	static wm_server server;
+	int gui_pipe[2];
+	int mouse_pipe[2];
+	int shell_sockets[2];
+	wm_client *shell;
+	struct pollfd *pollfds;
+	wm_client **poll_clients;
+	uint8_t stream[4096];
+	size_t total = 0;
+	uint8_t frame[256];
+	gui_protocol_shell_taskbar_state taskbar = {
+		.list_seq = 0,
+		.page = 0,
+		.pages = 1,
+		.slot_count = 0,
+		.window_count = 0,
+	};
+	const uint32_t width = 16;
+	const uint32_t height = 16;
+	const uint32_t pixels = width * height;
+
+	assert(pipe(gui_pipe) == 0);
+	assert(pipe(mouse_pipe) == 0);
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, shell_sockets) == 0);
+	set_nonblocking_fd(gui_pipe[0]);
+	set_nonblocking_fd(mouse_pipe[0]);
+	set_nonblocking_fd(shell_sockets[0]);
+
+	init_server(&server, width, height);
+	server.state.framebuffer = 123;
+	server.state.scanout_stride = width * 4;
+	server.state.gui = gui_pipe[0];
+	server.state.mouse = mouse_pipe[0];
+	server.state.listener = -1;
+	server.state.graphics = 1;
+	server.state.composite = gui_surface_create(width, height);
+	assert(server.state.composite != NULL);
+	scanout_result = GUI_FLUSH_COMPLETE;
+	stop_requested = 0;
+	/* Prevent wm_disconnect_client from forking /usr/bin/mario-desktop in unit mode. */
+	server.shell_replacement_started = 1;
+
+	shell = wm_add_client(&server, shell_sockets[0],
+		GUI_PROTOCOL_ENDPOINT_SHELL);
+	assert(shell != NULL);
+
+	/* Queue >8 complete messages: HELLO, DESKTOP_CREATE, 7x WORK_AREA, BEGIN, DATA, TASKBAR_STATE, SHELL_SURFACE_COMMIT. */
+	assert(gui_protocol_encode_hello(frame, sizeof(frame),
+		&(gui_protocol_hello) { GUI_PROTOCOL_VERSION_MAJOR,
+			GUI_PROTOCOL_VERSION_MINOR }) == 0);
+	memcpy(stream + total, frame,
+		GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_hello));
+	total += GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_hello);
+
+	assert(gui_protocol_encode_header(frame, sizeof(frame),
+		GUI_PROTOCOL_DESKTOP_CREATE,
+		sizeof(gui_protocol_wire_desktop_create)) == 0);
+	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, 1);
+	memcpy(stream + total, frame,
+		GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_desktop_create));
+	total += GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_desktop_create);
+
+	for (unsigned int index = 0; index < 7; index++) {
+		assert(gui_protocol_encode_header(frame, sizeof(frame),
+			GUI_PROTOCOL_SHELL_WORK_AREA,
+			sizeof(gui_protocol_wire_shell_work_area)) == 0);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, 0);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 4, 0);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 8, width);
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 12, height - 4);
+		memcpy(stream + total, frame,
+			GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_shell_work_area));
+		total += GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_shell_work_area);
+	}
+
+	assert(gui_protocol_encode_header(frame, sizeof(frame),
+		GUI_PROTOCOL_SURFACE_BEGIN,
+		sizeof(gui_protocol_wire_surface_begin)) == 0);
+	memset(frame + GUI_PROTOCOL_HEADER_SIZE, 0,
+		sizeof(gui_protocol_wire_surface_begin));
+	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, 1);
+	put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 4, 1);
+	put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 12, 1);
+	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 28, width);
+	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE + 32, height);
+	memcpy(stream + total, frame,
+		GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_begin));
+	total += GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_begin);
+
+	{
+		size_t data_payload = sizeof(gui_protocol_wire_surface_data) +
+			pixels * sizeof(uint32_t);
+
+		assert(total + GUI_PROTOCOL_HEADER_SIZE + data_payload < sizeof(stream));
+		assert(gui_protocol_encode_header(stream + total,
+			sizeof(stream) - total,
+			GUI_PROTOCOL_SURFACE_DATA, data_payload) == 0);
+		put_u32(stream + total + GUI_PROTOCOL_HEADER_SIZE, 1);
+		put_u64(stream + total + GUI_PROTOCOL_HEADER_SIZE + 4, 1);
+		put_u64(stream + total + GUI_PROTOCOL_HEADER_SIZE + 12, 1);
+		put_u32(stream + total + GUI_PROTOCOL_HEADER_SIZE + 20, 0);
+		put_u32(stream + total + GUI_PROTOCOL_HEADER_SIZE + 24, pixels);
+		for (uint32_t pixel = 0; pixel < pixels; pixel++)
+			put_u32(stream + total + GUI_PROTOCOL_HEADER_SIZE +
+				sizeof(gui_protocol_wire_surface_data) + pixel * 4,
+				0x00113355U);
+		total += GUI_PROTOCOL_HEADER_SIZE + data_payload;
+	}
+
+	assert(gui_protocol_encode_shell_taskbar_state(frame, sizeof(frame),
+		&taskbar) == 0);
+	memcpy(stream + total, frame,
+		GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state));
+	total += GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state);
+
+	assert(gui_protocol_encode_header(frame, sizeof(frame),
+		GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
+		sizeof(gui_protocol_wire_shell_surface_commit)) == 0);
+	memset(frame + GUI_PROTOCOL_HEADER_SIZE, 0,
+		sizeof(gui_protocol_wire_shell_surface_commit));
+	put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, 1);
+	put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 4, 1);
+	put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 12, 1);
+	memcpy(stream + total, frame,
+		GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_surface_commit));
+	total += GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_surface_commit);
+
+	/* Write all 13 messages at once and immediately close the peer (POLLIN | POLLHUP). */
+	write_test_bytes(shell_sockets[1], stream, total);
+	close(shell_sockets[1]);
+
+	pollfds = server.poll_storage;
+	poll_clients = (wm_client **)(pollfds + server.poll_capacity + 4);
+	pollfds[0] = (struct pollfd) { .fd = server.state.gui, .events = POLLIN };
+	pollfds[1] = (struct pollfd) { .fd = server.state.framebuffer, .events = POLLPRI };
+	pollfds[2] = (struct pollfd) { .fd = -1 };
+	pollfds[3] = (struct pollfd) { .fd = server.state.mouse, .events = POLLIN };
+	poll_clients[0] = shell;
+	pollfds[4] = (struct pollfd) {
+		.fd = shell->fd, .events = POLLIN, .revents = POLLIN | POLLHUP };
+
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 5) == 0);
+	/* Because SHELL_SURFACE_COMMIT was drained before disconnect, composite has the shell pixel! */
+	assert(server.client_count == 0);
+	assert(server.state.composite->pixels[0] == 0x00113355U);
+	assert(server.work_area_valid && server.work_height == height - 4);
+	assert(server.taskbar_pages == 1);
+	stop_requested = 0;
+
+	close(gui_pipe[1]);
+	close(mouse_pipe[1]);
+	close(gui_pipe[0]);
+	close(mouse_pipe[0]);
+	cleanup_server(&server);
+}
+
+static void test_wm_sync_waits_for_shell_and_compose(void)
+{
+	static wm_server server;
+	desktop_state desktop = { .width = 1024, .height = 768 };
+	int gui_pipe[2];
+	int mouse_pipe[2];
+	int shell_sockets[2];
+	int app_sockets[2];
+	int sync_sockets[2];
+	wm_client *shell_peer;
+	wm_client *app_peer;
+	wm_client *sync_peer;
+	wm_window *shell_window;
+	wm_window *app_window;
+	struct pollfd *pollfds;
+	wm_client **poll_clients;
+	uint8_t frame[256];
+	uint8_t received[2048];
+	gui_protocol_sync_reply sync_reply = { 0 };
+	ssize_t count;
+
+	assert(pipe(gui_pipe) == 0);
+	assert(pipe(mouse_pipe) == 0);
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, shell_sockets) == 0);
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, app_sockets) == 0);
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sync_sockets) == 0);
+	set_nonblocking_fd(gui_pipe[0]);
+	set_nonblocking_fd(mouse_pipe[0]);
+	set_nonblocking_fd(shell_sockets[0]);
+	set_nonblocking_fd(shell_sockets[1]);
+	set_nonblocking_fd(app_sockets[0]);
+	set_nonblocking_fd(app_sockets[1]);
+	set_nonblocking_fd(sync_sockets[0]);
+	set_nonblocking_fd(sync_sockets[1]);
+
+	use_test_clock = 1;
+	test_clock_ms = 5000;
+	init_server(&server, 64, 48);
+	server.state.framebuffer = 123;
+	server.state.scanout_stride = 64 * 4;
+	server.state.gui = gui_pipe[0];
+	server.state.mouse = mouse_pipe[0];
+	server.state.listener = -1;
+	server.state.graphics = 1;
+	server.shell_pid = 9999;
+	server.state.composite = gui_surface_create(64, 48);
+	assert(server.state.composite != NULL);
+	scanout_result = GUI_FLUSH_COMPLETE;
+
+	/* Create ordinary window first so shell snapshot has 1 window to converge on. */
+	app_peer = wm_add_client(&server, app_sockets[0],
+		GUI_PROTOCOL_ENDPOINT_ORDINARY);
+	assert(app_peer != NULL);
+	app_peer->hello = 1;
+	create_record(app_peer, 1, 32, 24);
+	app_window = app_peer->windows;
+	assert(app_window != NULL);
+	fullscreen_stage(app_window, 0x00aa2244U);
+	commit_staged(app_window);
+	assert(client_flush(app_peer) == 0);
+	while (recv(app_sockets[1], received, sizeof(received), 0) > 0)
+		;
+
+	/* Add active shell client and start snapshot (sent_list_seq becomes > 0, acked_list_seq == 0). */
+	shell_peer = wm_add_client(&server, shell_sockets[0],
+		GUI_PROTOCOL_ENDPOINT_SHELL);
+	assert(shell_peer != NULL);
+	shell_peer->hello = 1;
+	{
+		uint8_t create_desktop[sizeof(gui_protocol_wire_desktop_create)];
+
+		put_u32(create_desktop, 1);
+		client_create_window(shell_peer, create_desktop,
+			sizeof(create_desktop), 1);
+	}
+	shell_window = shell_peer->windows;
+	assert(shell_window != NULL);
+	desktop.window_id = shell_window->window_id;
+	desktop.configure_serial = shell_window->configure_serial;
+
+	/* Connect sync client, perform HELLO + SYNC_REQUEST. */
+	sync_peer = wm_add_client(&server, sync_sockets[0],
+		GUI_PROTOCOL_ENDPOINT_ORDINARY);
+	assert(sync_peer != NULL);
+	assert(gui_protocol_encode_hello(frame, sizeof(frame),
+		&(gui_protocol_hello) { GUI_PROTOCOL_VERSION_MAJOR,
+			GUI_PROTOCOL_VERSION_MINOR }) == 0);
+	write_test_bytes(sync_sockets[1], frame,
+		GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_hello));
+	assert(gui_protocol_encode_sync_request(frame, sizeof(frame)) == 0);
+	write_test_bytes(sync_sockets[1], frame, GUI_PROTOCOL_HEADER_SIZE);
+
+	pollfds = server.poll_storage;
+	poll_clients = (wm_client **)(pollfds + server.poll_capacity + 4);
+	pollfds[0] = (struct pollfd) { .fd = server.state.gui, .events = POLLIN };
+	pollfds[1] = (struct pollfd) { .fd = server.state.framebuffer, .events = POLLPRI };
+	pollfds[2] = (struct pollfd) { .fd = -1 };
+	pollfds[3] = (struct pollfd) { .fd = server.state.mouse, .events = POLLIN };
+	poll_clients[0] = sync_peer;
+	pollfds[4] = (struct pollfd) {
+		.fd = sync_peer->fd, .events = POLLIN, .revents = POLLIN };
+	poll_clients[1] = shell_peer;
+	pollfds[5] = (struct pollfd) { .fd = shell_peer->fd, .events = POLLIN };
+	poll_clients[2] = app_peer;
+	pollfds[6] = (struct pollfd) { .fd = app_peer->fd, .events = POLLIN };
+
+	/* Step 1: shell has not committed or acked snapshot yet -> only HELLO_REPLY arrives, no SYNC_REPLY! */
+	scanout_result = GUI_FLUSH_BUSY;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 7) == 0);
+	assert(sync_peer->sync_pending == 1);
+	assert(!wm_is_quiescent(&server));
+	count = recv(sync_sockets[1], received, sizeof(received), 0);
+	assert(count == (ssize_t)(GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_hello)));
+	assert(recv(sync_sockets[1], received, sizeof(received), 0) < 0 &&
+		(errno == EAGAIN || errno == EWOULDBLOCK));
+
+	/* Feed shell stream into desktop model so desktop.list_seq matches shell_peer->sent_list_seq. */
+	count = recv(shell_sockets[1], received, sizeof(received), 0);
+	assert(count > 0);
+	for (size_t offset = 0; offset < (size_t)count;) {
+		gui_protocol_header header;
+
+		assert(gui_protocol_decode_header(received + offset,
+			(size_t)count - offset, &header) == 0);
+		if (header.type == GUI_PROTOCOL_WINDOW_LIST_SNAPSHOT ||
+		    header.type == GUI_PROTOCOL_WINDOW_LIST_ADD ||
+		    header.type == GUI_PROTOCOL_WINDOW_LIST_CHANGE ||
+		    header.type == GUI_PROTOCOL_WINDOW_LIST_REMOVE) {
+			assert(desktop_handle_window_list(&desktop, header.type,
+				received + offset + GUI_PROTOCOL_HEADER_SIZE,
+				header.length - GUI_PROTOCOL_HEADER_SIZE) == 0);
+		}
+		offset += header.length;
+	}
+	assert(shell_peer->sent_list_seq == 1 && desktop.list_seq == 1);
+	assert(desktop_prepare_taskbar(&desktop) == 0);
+	desktop_commit_taskbar(&desktop);
+
+	/* Shell stages surface and sends SHELL_TASKBAR_STATE + SHELL_SURFACE_COMMIT, while scanout is still BUSY. */
+	{
+		gui_protocol_shell_taskbar_state taskbar = {
+			.list_seq = desktop.list_seq,
+			.page = (uint32_t)desktop.displayed_taskbar.page,
+			.pages = (uint32_t)desktop.displayed_taskbar.pages,
+			.slot_count = (uint32_t)desktop.displayed_taskbar.count,
+			.window_count = (uint32_t)desktop.window_count,
+		};
+		size_t pixels = 64 * 48;
+
+		stage(shell_window, shell_window->configure_serial, 1);
+		shell_window->staging_pixels = pixels;
+		gui_fill_rect(shell_window->staging,
+			(gui_rect) { 0, 0, 64, 48 }, 0x00203040U);
+		assert(gui_protocol_encode_shell_taskbar_state(frame, sizeof(frame),
+			&taskbar) == 0);
+		write_test_bytes(shell_sockets[1], frame,
+			GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_shell_taskbar_state));
+		assert(gui_protocol_encode_header(frame, sizeof(frame),
+			GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
+			sizeof(gui_protocol_wire_shell_surface_commit)) == 0);
+		memset(frame + GUI_PROTOCOL_HEADER_SIZE, 0,
+			sizeof(gui_protocol_wire_shell_surface_commit));
+		put_u32(frame + GUI_PROTOCOL_HEADER_SIZE, shell_window->window_id);
+		put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 4,
+			shell_window->configure_serial);
+		put_u64(frame + GUI_PROTOCOL_HEADER_SIZE + 12, 1);
+		write_test_bytes(shell_sockets[1], frame,
+			GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_shell_surface_commit));
+	}
+
+	/* Step 2: shell commit & taskbar ack arrive, but scanout is BUSY -> SYNC_REPLY still waits! */
+	pollfds[4].revents = 0;
+	pollfds[5].revents = POLLIN;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 7) == 0);
+	assert(server.shell_ready == 1);
+	assert(shell_peer->acked_list_seq == shell_peer->sent_list_seq);
+	assert(server.state.scanout_busy == 1);
+	assert(sync_peer->sync_pending == 1);
+	assert(recv(sync_sockets[1], received, sizeof(received), 0) < 0 &&
+		(errno == EAGAIN || errno == EWOULDBLOCK));
+
+	/* Step 3: scanout becomes unbusy and compose finishes -> SYNC_REPLY is delivered! */
+	scanout_result = GUI_FLUSH_COMPLETE;
+	server.state.scanout_busy = 0;
+	pollfds[5].revents = 0;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 7) == 0);
+	assert(sync_peer->sync_pending == 0);
+	assert(wm_is_quiescent(&server));
+	count = recv(sync_sockets[1], received, sizeof(received), 0);
+	assert(count == (ssize_t)(GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply)));
+	assert(gui_protocol_decode_sync_reply(received, (size_t)count,
+		&sync_reply) == 0);
+	assert(sync_reply.frame_number == server.state.frame_number &&
+		sync_reply.frame_number > 0);
+	assert(sync_reply.window_count == 1);
+	assert(sync_reply.focused_window_id == app_window->window_id);
+	assert(sync_reply.flags == (GUI_PROTOCOL_SYNC_FLAG_GRAPHICS |
+		GUI_PROTOCOL_SYNC_FLAG_SHELL_READY));
+	assert(sync_reply.taskbar_page == 0 && sync_reply.taskbar_pages == 1 &&
+		sync_reply.taskbar_slot_count == 1);
+
+	/* Step 4: verify bounded timeout flag when a mapped window holds transition_pending past deadline. */
+	app_window->transition_pending = 1;
+	assert(gui_protocol_encode_sync_request(frame, sizeof(frame)) == 0);
+	write_test_bytes(sync_sockets[1], frame, GUI_PROTOCOL_HEADER_SIZE);
+	pollfds[4].revents = POLLIN;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 7) == 0);
+	assert(sync_peer->sync_pending == 1);
+	test_clock_ms += WM_SYNC_TIMEOUT_MS;
+	pollfds[4].revents = 0;
+	assert(wm_step_poll_events(&server, pollfds, poll_clients, 7) == 0);
+	assert(sync_peer->sync_pending == 0);
+	count = recv(sync_sockets[1], received, sizeof(received), 0);
+	assert(count == (ssize_t)(GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply)));
+	assert(gui_protocol_decode_sync_reply(received, (size_t)count,
+		&sync_reply) == 0);
+	assert((sync_reply.flags & GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT) != 0);
+	app_window->transition_pending = 0;
+
+	while (desktop.windows != NULL) {
+		desktop_window *next = desktop.windows->next;
+
+		free(desktop.windows);
+		desktop.windows = next;
+	}
+	free(desktop.taskbar_storage);
+	use_test_clock = 0;
+	close(shell_sockets[1]);
+	close(app_sockets[1]);
+	close(sync_sockets[1]);
+	close(gui_pipe[1]);
+	close(mouse_pipe[1]);
+	close(gui_pipe[0]);
+	close(mouse_pipe[0]);
+	cleanup_server(&server);
+}
+
 int main(void)
 {
 	struct sigaction ignore_pipe = { .sa_handler = SIG_IGN };
@@ -3635,6 +4214,10 @@ int main(void)
 	test_atomic_patches();
 	test_upload_window();
 	test_live_upload_progress();
+	test_pollpri_vt_switch_drains_gui_input();
+	test_pollhup_drains_buffered_shell_commit();
+	test_wm_sync_waits_for_shell_and_compose();
+	puts("gui-wm-busy: vt switch input drain, hangup commit drain and wm_sync barrier pass");
 	puts("gui-wm-busy: valid commits survive suspended scanout");
 	puts("gui-wm-busy: reservations, shell headroom and transition rollback pass");
 	puts("gui-wm-busy: real terminal survives pressure and allocation/flush rollback");

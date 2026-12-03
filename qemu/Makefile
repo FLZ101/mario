@@ -5,13 +5,10 @@ PYTHON ?= python3
 # Number of QEMU CPUs.  Defaults to one until SMP bring-up lands so the
 # existing single-CPU kernel path remains the default for all targets.
 SMP ?= 1
-# grub4dos menu file installed as /menu.lst.  Prebuilt menus live in
-# qemu/grub4dos-0.4.6a.
-BOOT_MENU ?= menu.lst
 KERNEL_CMDLINE ?= root=/dev/hdc5
-BOOT_MENU_FILE := grub4dos-0.4.6a/$(BOOT_MENU)
 
-.PHONY: all clean image image-gtk run debug quick-run quick-debug \
+.PHONY: all clean image image-vbe image-vbe-1080p image-text image-gtk \
+	run debug quick-run quick-debug \
 	tmux-run tmux-debug tmux-attach tmux-kill
 
 all: image
@@ -19,21 +16,25 @@ all: image
 RDX ?= ../rd/rdx
 KERNEL_EXE := ../src/kernel/kernel.exe
 
-image: hd1.img hd2.img hd3.img
+image: hd1-vbe.img hd1-text.img hd2.img hd3.img
+image-vbe: hd1-vbe.img hd2.img hd3.img
+image-vbe-1080p: hd1-vbe-1080p.img hd2.img hd3.img
+image-text: hd1-text.img hd2.img hd3.img
 image-gtk: hd1-gtk.img hd2.img hd3-gtk.img
 
-HD1_BOOT_STAMP := tmp/.hd1-boot-$(BOOT_MENU)
-
-$(HD1_BOOT_STAMP): $(BOOT_MENU_FILE)
-	@mkdir -p tmp
-	@rm -f tmp/.hd1-boot-*
-	@touch $@
-
-HD1_ENV := MARIO_HD1_GTK=0 MARIO_BOOT_MENU='$(BOOT_MENU_FILE)'
+HD1_VBE_ENV := MARIO_HD1_GTK=0 MARIO_HD1_NAME=hd1-vbe MARIO_BOOT_MENU=grub4dos-0.4.6a/menu.lst.vbe_1024x768
+HD1_VBE_1080P_ENV := MARIO_HD1_GTK=0 MARIO_HD1_NAME=hd1-vbe-1080p MARIO_BOOT_MENU=grub4dos-0.4.6a/menu.lst.vbe_1920x1080
+HD1_TEXT_ENV := MARIO_HD1_GTK=0 MARIO_HD1_NAME=hd1-text MARIO_BOOT_MENU=grub4dos-0.4.6a/menu.lst.text
 HD1_GTK_ENV := MARIO_HD1_GTK=1 MARIO_BOOT_MENU=grub4dos-0.4.6a/menu.lst
 
-hd1.img: make-hd1.py mkdisk.py $(HD1_BOOT_STAMP) $(shell $(HD1_ENV) $(PYTHON) make-hd1.py --deps)
-	$(HD1_ENV) $(PYTHON) make-hd1.py
+hd1-vbe.img: make-hd1.py mkdisk.py $(shell $(HD1_VBE_ENV) $(PYTHON) make-hd1.py --deps)
+	$(HD1_VBE_ENV) $(PYTHON) make-hd1.py
+
+hd1-vbe-1080p.img: make-hd1.py mkdisk.py $(shell $(HD1_VBE_1080P_ENV) $(PYTHON) make-hd1.py --deps)
+	$(HD1_VBE_1080P_ENV) $(PYTHON) make-hd1.py
+
+hd1-text.img: make-hd1.py mkdisk.py $(shell $(HD1_TEXT_ENV) $(PYTHON) make-hd1.py --deps)
+	$(HD1_TEXT_ENV) $(PYTHON) make-hd1.py
 
 hd1-gtk.img: make-hd1.py mkdisk.py $(shell $(HD1_GTK_ENV) $(PYTHON) make-hd1.py --deps)
 	$(HD1_GTK_ENV) $(PYTHON) make-hd1.py
@@ -50,7 +51,7 @@ hd3-gtk.img: make-hd3.py mkdisk.py $(filter-out ../rd/ramdisk0_rootfs%,$(HD3_DEP
 	MARIO_HD3_GTK=1 $(PYTHON) make-hd3.py
 
 clean:
-	rm -rf tmp/ hd1.img hd1-gtk.img hd2.img hd3.img hd3-gtk.img
+	rm -rf tmp/ hd1.img hd1-vbe.img hd1-vbe-1080p.img hd1-text.img hd1-gtk.img hd2.img hd3.img hd3-gtk.img
 
 #	-display gtk
 #
@@ -77,7 +78,7 @@ else
 QEMU_VMPORT := on
 endif
 
-BOOT_DISK ?= hd1.img
+BOOT_DISK ?= hd1-text.img
 USR_DISK ?= hd3.img
 QEMU_AUDIO ?= $(if $(PULSE_SERVER),pa)
 QEMU_NET ?= off

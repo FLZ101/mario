@@ -1,29 +1,36 @@
 TTY-SEND: printf 'set -g status-right ""\n' > /tmp/tmux-tty.conf
 TTY-SEND: LANG=C.UTF-8 tmux -L tty -f /tmp/tmux-tty.conf new-session -s tty /bin/oksh
-SLEEP: 2
 TTY-CHECK: [tty]
+TTY-CHECK: MARIO_TTY_PROMPT>
 TTY-SEND: echo PANE_ONE
 TTY-CHECK: PANE_ONE
+TTY-CHECK-REGEX: PANE_ONE\s*\nMARIO_TTY_PROMPT>
 TTY-SEND-KEY: C-b
 TTY-SEND-RAW: %
-SLEEP: 1
+TTY-CHECK: │/ #
 TTY-SEND: echo PANE_TWO
 TTY-CHECK: PANE_TWO
+TTY-CHECK-REGEX: PANE_TWO\s*\n.*│/ #
 TTY-SEND-KEY: C-b
 TTY-SEND-RAW: "
-SLEEP: 1
+TTY-CHECK: ├
+TTY-CHECK-REGEX: ├[^\n]*\n[^\n]*│/ #
 TTY-SEND: echo PANE_THREE
 TTY-CHECK: PANE_THREE
+TTY-CHECK-REGEX: PANE_THREE\s*\n[^\n]*│/ #
 TTY-SEND-KEY: C-b
 TTY-SEND-RAW: c
-SLEEP: 1
+TTY-CHECK: 0:oksh- 1:oksh*
+TTY-CHECK: / #
 TTY-SEND: echo WINDOW_TWO
+TTY-CHECK: WINDOW_TWO
 TTY-SEND-KEY: C-b
 TTY-SEND-RAW: p
-SLEEP: 1
+TTY-CHECK: 0:oksh* 1:oksh-
 TTY-CHECK: PANE_ONE
 TTY-CHECK: PANE_TWO
 TTY-CHECK: PANE_THREE
+SLEEP: 0.1
 TTY-CHECK-NOT: server exited unexpectedly
 # The separators and relative pane layout are part of the assertion.
 TTY-CHECK-PANEL: tmux-1.txt
@@ -31,7 +38,7 @@ TTY-SEND: tmux resize-pane -x 20 -y 5 && tmux display-message -p '#{pane_height}
 TTY-CHECK: 5 20
 TTY-CHECK: TMUX-RESIZE-OK
 TTY-SEND: tmux kill-server
-SLEEP: 1
+TTY-CHECK: [server exited]
 TTY-CHECK: MARIO_TTY_PROMPT>
 TTY-SEND: if tmux -L tty has-session -t tty; then echo TMUX-SERVER-LEFT-RUNNING; else echo TMUX-CLEAN-EXIT; fi
 TTY-CHECK: TMUX-CLEAN-EXIT

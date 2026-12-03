@@ -78,6 +78,7 @@ import os
 import re
 import socket
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -87,7 +88,14 @@ from pathlib import Path
 import pexpect
 from PIL import Image, ImageChops
 
+from guest_agent import (
+    GuestAgentClient,
+    GuestAgentError,
+    GuestAgentRemoteError,
+    GuestAgentTimeoutError,
+)
 from lit_kernel import (
+    HD1_VBE_IMAGE,
     kernel_artifacts,
     rebuild_kernel_batch,
     validate_rebuild_kernel,
@@ -97,17 +105,25 @@ from pexpect_utils import make_pexpect_raw, send_line, send_text
 
 ROOT = Path(__file__).resolve().parent.parent
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
-HD_IMAGES = [ROOT / "qemu" / f"hd{index}.img" for index in range(1, 4)]
+DEFAULT_HD_IMAGES = (
+    HD1_VBE_IMAGE,
+    ROOT / "qemu" / "hd2.img",
+    ROOT / "qemu" / "hd3.img",
+)
+HD_IMAGES = list(DEFAULT_HD_IMAGES)
 PROMPT = "MARIO_GUI_PROMPT> "
 BOOT_PROMPT = "/ # "
 PROMPT_PATTERN = re.compile(r"(?m)^\r*MARIO_GUI_PROMPT> ")
 DEFAULT_TIMEOUT = 60.0
-BOOT_MENU_DELAY = 3.0
+BOOT_MENU_DELAY = 0.0
 BOOT_TIMEOUT = 30.0
 BOOT_DIAGNOSTIC_TIMEOUT = 5.0
-KEY_DELAY = 0.05
+KEY_DELAY = 0.01
+CLICK_DELAY = 0.05
 SCREEN_SETTLE_DELAY = 1.0
+NO_WM_SETTLE_DELAY = 0.02
 VISUAL_CHECK_TIMEOUT = 5.0
+AGENT_SEND_CHUNK_SIZE = 32
 FRAME_COUNTER_PATH = "/tmp/mario-wm.frame"
 FRAME_PRESENT_BEGIN = "__MARIO_GUI_FRAME_BEGIN__"
 FRAME_PRESENT_END = "__MARIO_GUI_FRAME_END__"
@@ -129,6 +145,56 @@ FRAME_SNAPSHOT_INPUT_ACTIONS = {
     *IMAGE_POINTER_ACTIONS.values(),
 }
 UNSYNCED_INPUT_ACTIONS = set(FRAME_SNAPSHOT_INPUT_ACTIONS)
+
+_DEFAULT_DESKTOP_CONF = """# Restart the GUI session after changing these settings.
+ime_enabled=true
+ime_toggle=ctrl+space
+font_family=DejaVu Sans
+font_size=10
+font_fallback=Sarasa Gothic SC
+color_emoji=true
+color_scheme=default
+wallpaper=/usr/share/mario/wallpaper.png
+"""
+
+_DEFAULT_TERMINAL_CONF = """# Restart the terminal after changing these settings.
+font_family=DejaVu Sans Mono Nerd
+font_size=14
+color_emoji=true
+font_ligatures=true
+line_wrap=true
+font_fallback=Sarasa Gothic SC
+font_fallback=Noto Color Emoji
+padding=0
+color_scheme=default
+opacity=100
+"""
+
+_USR_MUTATION_PATTERN = re.compile(
+    r"(?:^|[;|&])[ \t]*(?:cp|mv|rm|mkdir|ln|touch|chmod)\b[^;\n|&]*[ \t]+/usr/|"
+    r"(?:>>?)[ \t]*/usr/",
+    re.MULTILINE,
+)
+
+
+def _retry_agent_rpc(
+    fn: Callable[[float], object],
+    timeout: float,
+    *,
+    step_cap: float = 5.0,
+) -> object:
+    """Retry an idempotent guest-agent RPC if a single UART request drops."""
+
+    deadline = time.monotonic() + max(0.5, timeout)
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return fn(0.5)
+        try:
+            return fn(min(remaining, step_cap))
+        except GuestAgentTimeoutError:
+            if time.monotonic() >= deadline:
+                raise
 
 
 class GuiTestError(RuntimeError):
@@ -582,10 +648,18 @@ def expect_prompt(child: pexpect.spawn, timeout: float, description: str) -> str
 
 
 def qemu_command(
-    qemu: str, qmp_path: str, smp: int, *, absolute_mouse: bool = False
+    qemu: str,
+    qmp_path: str,
+    smp: int,
+    *,
+    absolute_mouse: bool = False,
+    agent_path: str | None = None,
+    hd1_path: Path | None = None,
 ) -> list[str]:
     command = [
         qemu,
+        "-cpu",
+        "max",
         "-m",
         "256M",
         "-smp",
@@ -600,6 +674,15 @@ def qemu_command(
         "none",
         "-serial",
         "stdio",
+    ]
+    if agent_path is not None:
+        command += [
+            "-chardev",
+            f"socket,id=gui-agent,path={agent_path},server=on,wait=off",
+            "-serial",
+            "chardev:gui-agent",
+        ]
+    command += [
         "-qmp",
         f"unix:{qmp_path},server=on,wait=off",
         "-no-reboot",
@@ -608,10 +691,13 @@ def qemu_command(
         "none",
         "-snapshot",
     ]
-    for index, image in enumerate(HD_IMAGES, 1):
+    images = list(HD_IMAGES)
+    if hd1_path is not None and images:
+        images[0] = hd1_path
+    for index, image in enumerate(images, 1):
         command += ["-drive", f"id=gui-hd{index},file={image},format=raw,if=none"]
     command += ["-device", "ahci,id=gui-ahci"]
-    for index in range(1, 4):
+    for index in range(1, len(images) + 1):
         command += ["-device", f"ide-hd,drive=gui-hd{index},bus=gui-ahci.{index - 1}"]
     return command
 
@@ -921,11 +1007,42 @@ def wait_for_screen_rect(
 
 
 def send_key(qmp: Qmp, key: str) -> None:
-    qmp.command("send-key", {"keys": [{"type": "qcode", "data": key}]})
+    qmp.command(
+        "input-send-event",
+        {
+            "events": [
+                {
+                    "type": "key",
+                    "data": {"down": down, "key": {"type": "qcode", "data": key}},
+                }
+                for down in (True, False)
+            ]
+        },
+    )
 
 
 def send_keys(qmp: Qmp, keys: tuple[str, ...]) -> None:
-    qmp.command("send-key", {"keys": [{"type": "qcode", "data": key} for key in keys]})
+    qmp.command(
+        "input-send-event",
+        {
+            "events": [
+                *[
+                    {
+                        "type": "key",
+                        "data": {"down": True, "key": {"type": "qcode", "data": key}},
+                    }
+                    for key in keys
+                ],
+                *[
+                    {
+                        "type": "key",
+                        "data": {"down": False, "key": {"type": "qcode", "data": key}},
+                    }
+                    for key in reversed(keys)
+                ],
+            ]
+        },
+    )
 
 
 def type_text(qmp: Qmp, text: str) -> None:
@@ -934,17 +1051,13 @@ def type_text(qmp: Qmp, text: str) -> None:
 
     for character in text:
         if "a" <= character <= "z" or "0" <= character <= "9":
-            keys = [{"type": "qcode", "data": character}]
+            send_key(qmp, character)
         elif character in plain:
-            keys = [{"type": "qcode", "data": plain[character]}]
+            send_key(qmp, plain[character])
         elif character in shifted:
-            keys = [
-                {"type": "qcode", "data": "shift"},
-                {"type": "qcode", "data": shifted[character]},
-            ]
+            send_keys(qmp, ("shift", shifted[character]))
         else:
             raise GuiTestError(f"unsupported GUI-TYPE character: {character!r}")
-        qmp.command("send-key", {"keys": keys})
         time.sleep(KEY_DELAY)
     send_key(qmp, "ret")
 
@@ -1004,12 +1117,12 @@ def send_mouse_wheel(qmp: Qmp, direction: str) -> None:
 
 def send_click(qmp: Qmp, x: int, y: int, button: str = "left") -> None:
     send_mouse_position(qmp, x, y)
-    time.sleep(KEY_DELAY)
+    time.sleep(CLICK_DELAY)
     send_mouse_button(qmp, button, True)
-    time.sleep(KEY_DELAY)
+    time.sleep(CLICK_DELAY)
     send_mouse_button(qmp, button, False)
     if button == "left":
-        time.sleep(KEY_DELAY)
+        time.sleep(CLICK_DELAY)
         send_mouse_position(qmp, 0, 0)
 
 
@@ -1095,6 +1208,35 @@ def read_guest_frame_counter(child: pexpect.spawn, timeout: float) -> int | None
     return parse_frame_probe(output)
 
 
+def read_agent_frame_counter(agent: GuestAgentClient, timeout: float) -> int | None:
+    """Read the WM frame file directly via test-agent without shell echo."""
+
+    deadline = time.monotonic() + timeout
+    raw: bytes | None = None
+    while True:
+        remaining = max(0.5, deadline - time.monotonic())
+        try:
+            raw = agent.read_file(
+                FRAME_COUNTER_PATH,
+                max_bytes=64,
+                timeout=min(remaining, 2.0),
+            )
+            break
+        except GuestAgentRemoteError as exc:
+            if exc.errno == 2:
+                return None
+            raise GuiTestError(f"GUI-WAIT-FRAME frame probe failed: {exc}") from exc
+        except GuestAgentTimeoutError as exc:
+            if time.monotonic() >= deadline:
+                raise GuiTestError(f"GUI-WAIT-FRAME frame probe failed: {exc}") from exc
+        except GuestAgentError as exc:
+            raise GuiTestError(f"GUI-WAIT-FRAME frame probe failed: {exc}") from exc
+    text = raw.decode("ascii", errors="replace").strip()
+    if not text:
+        return None
+    return parse_frame_counter(text)
+
+
 def wait_for_frame_advance(
     read_counter: Callable[[], int | None],
     baseline: int,
@@ -1102,6 +1244,7 @@ def wait_for_frame_advance(
     *,
     now: Callable[[], float] = time.monotonic,
     pause: Callable[[float], None] = time.sleep,
+    interval: float = 0.05,
 ) -> int:
     """Wait for a completed composite newer than the pre-input snapshot."""
 
@@ -1111,7 +1254,7 @@ def wait_for_frame_advance(
         last_counter = read_counter()
         if last_counter is not None and last_counter > baseline:
             return last_counter
-        pause(0.05)
+        pause(interval)
     last_value = "missing" if last_counter is None else str(last_counter)
     raise GuiTestError(
         f"GUI-WAIT-FRAME timed out after {timeout:.1f}s: expected a value "
@@ -1120,8 +1263,25 @@ def wait_for_frame_advance(
 
 
 def send_mouse_click(
-    qmp: Qmp, child: pexpect.spawn, button: str, timeout: float
+    qmp: Qmp,
+    child: pexpect.spawn,
+    button: str,
+    timeout: float,
+    *,
+    agent: GuestAgentClient | None = None,
 ) -> int:
+    if agent is not None:
+        counter = read_agent_frame_counter(agent, timeout)
+        baseline = 0 if counter is None else counter
+        send_mouse_button(qmp, button, True)
+        baseline = wait_for_frame_advance(
+            lambda: read_agent_frame_counter(agent, timeout),
+            baseline,
+            timeout,
+            interval=0.01,
+        )
+        send_mouse_button(qmp, button, False)
+        return baseline
     baseline = snapshot_guest_frame_counter(child, timeout)
     send_mouse_button(qmp, button, True)
     baseline = wait_for_frame_advance(
@@ -1175,37 +1335,821 @@ while test -e /tmp/mario-wm.started; do sleep 0.1; done
     )
 
 
+def stop_init_window_manager_agent(agent: GuestAgentClient, timeout: float) -> str:
+    """Release init's dormant graphics seat over test-agent."""
+
+    result = agent.exec(
+        """while ! test -e /tmp/mario-wm.started; do sleep 0.05; done
+pid=$(pgrep mario-wm)
+if test -n "$pid"; then
+    kill -TERM $pid 2>/dev/null || true
+fi
+while test -e /tmp/mario-wm.started; do sleep 0.05; done
+""",
+        timeout=timeout,
+    )
+    return result.output
+
+
+class _AgentStatefulShell:
+    """Per-fixture non-TTY `/bin/oksh` daemon preserving variables and jobs."""
+
+    _DIR = "/tmp/.mario-gui-sh"
+
+    def __init__(self, agent: GuestAgentClient) -> None:
+        self.agent = agent
+        self._seq = 0
+        self._started = False
+
+    def _ensure_started(self, timeout: float) -> None:
+        if self._started:
+            return
+        script = f"""rm -rf {self._DIR}
+mkdir -p {self._DIR}
+(
+    export PATH=/bin:/usr/bin:/bin/toybox:/usr/bin/sbase:/usr/bin/ubase
+    export HOME=/root
+    export USER=root
+    export LOGNAME=root
+    export SHELL=/bin/oksh
+    export TERM=xterm
+    export TERMINFO=/usr/share/terminfo
+    export LANG=C.UTF-8
+    export PYTHONDONTWRITEBYTECODE=1
+    cd / 2>/dev/null || true
+    exec </dev/null >/dev/null 2>&1
+    _mario_seq=1
+    _mario_cur=""
+    trap 'if test -n "$_mario_cur"; then exec >/dev/null 2>&1; printf "1\\n" >"{self._DIR}/done.$_mario_cur"; fi' EXIT
+    while :; do
+        _mario_req="{self._DIR}/req.$_mario_seq"
+        if test ! -f "$_mario_req"; then
+            sleep 0.01
+            continue
+        fi
+        IFS= read -r _mario_tok <"$_mario_req" || {{ sleep 0.01; continue; }}
+        rm -f "$_mario_req"
+        test "$_mario_tok" = "QUIT" && exit 0
+        _mario_cur="$_mario_seq"
+        _mario_cmd="{self._DIR}/cmd.$_mario_seq"
+        _mario_out="{self._DIR}/out.$_mario_seq"
+        _mario_done="{self._DIR}/done.$_mario_seq"
+        set +e
+        exec >>"$_mario_out" 2>&1
+        if test "$_mario_tok" = "sub"; then
+            /bin/oksh "$_mario_cmd"
+        else
+            . "$_mario_cmd"
+        fi
+        _mario_rc=$?
+        set +e
+        exec >/dev/null 2>&1
+        rm -f "$_mario_cmd"
+        _mario_cur=""
+        printf '1\n' >"$_mario_done"
+        _mario_seq=$((_mario_seq + 1))
+    done
+) </dev/null >/dev/null 2>&1 &
+printf '%s\\n' "$!" >{self._DIR}/pid
+"""
+        res = self.agent.exec(script, timeout=min(timeout, 15.0))
+        if res.exit_code != 0:
+            raise GuiTestError(
+                f"failed to start guest shell session (exit {res.exit_code}): "
+                f"{res.output!r}"
+            )
+        self._started = True
+
+    def run(
+        self,
+        command: str,
+        timeout: float,
+        description: str,
+        *,
+        subshell: bool = False,
+    ) -> str:
+        self._ensure_started(timeout)
+        self._seq += 1
+        seq = self._seq
+        mode = "sub" if subshell else "src"
+        body = command if command.endswith("\n") else command + "\n"
+        try:
+            _retry_agent_rpc(
+                lambda step: self.agent.write_file(
+                    f"{self._DIR}/cmd.{seq}", body, mode=0o600, timeout=step
+                ),
+                min(timeout, 15.0),
+                step_cap=3.0,
+            )
+            _retry_agent_rpc(
+                lambda step: self.agent.write_file(
+                    f"{self._DIR}/req.{seq}",
+                    f"{mode}\n",
+                    mode=0o600,
+                    timeout=step,
+                ),
+                min(timeout, 15.0),
+                step_cap=3.0,
+            )
+            _retry_agent_rpc(
+                lambda step: self.agent.wait_file(
+                    f"{self._DIR}/done.{seq}",
+                    timeout=step,
+                    mode="nonempty",
+                ),
+                timeout,
+                step_cap=5.0,
+            )
+            out = _retry_agent_rpc(
+                lambda step: self.agent.read_file(
+                    f"{self._DIR}/out.{seq}", timeout=step
+                ),
+                min(timeout, 15.0),
+                step_cap=3.0,
+            )
+            assert isinstance(out, bytes)
+            return out.decode("utf-8", errors="replace")
+        except GuestAgentTimeoutError as exc:
+            partial = ""
+            try:
+                raw = self.agent.read_file(f"{self._DIR}/out.{seq}", timeout=2.0)
+                partial = raw.decode("utf-8", errors="replace")[-500:]
+            except Exception:
+                pass
+            raise GuiTestError(
+                f"{description} timed out after {timeout:.1f}s; "
+                f"last output: {partial!r}"
+            ) from exc
+        except GuestAgentError as exc:
+            raise GuiTestError(f"{description} failed: {exc}") from exc
+
+    def close(self) -> None:
+        if not self._started:
+            return
+        self._started = False
+        try:
+            self.agent.write_file(
+                f"{self._DIR}/req.{self._seq + 1}",
+                "QUIT\n",
+                mode=0o600,
+                timeout=1.0,
+            )
+        except Exception:
+            pass
+
+
+def settle_screen_before_check(
+    agent: GuestAgentClient | None, timeout: float, *, force: bool = False
+) -> None:
+    """Synchronize the compositor before capturing visual assertions."""
+
+    if agent is None:
+        time.sleep(SCREEN_SETTLE_DELAY)
+        return
+    try:
+        state = agent.wm_sync(timeout=min(timeout, 2.0))
+    except GuestAgentTimeoutError:
+        return
+    except GuestAgentError:
+        state = None
+    if state is None:
+        time.sleep(SCREEN_SETTLE_DELAY if force else NO_WM_SETTLE_DELAY)
+
+
+def fixture_uses_absolute_mouse(test: GuiTest) -> bool:
+    return any(action in ABSOLUTE_MOUSE_ACTIONS for action, _ in test.actions)
+
+
+def fixture_can_use_warm_pool(test: GuiTest) -> bool:
+    """Return True when a fixture can safely run on a reusable warm GUI VM."""
+
+    if test.rebuild_kernel is not None or test.expect_halt is not None:
+        return False
+    for action, value in test.actions:
+        if action not in ("serial", "serial-script"):
+            continue
+        script = str(value)
+        if _USR_MUTATION_PATTERN.search(script):
+            return False
+        if test.keep_init_wm and "kill -KILL" in script and "wm" in script:
+            return False
+    return True
+
+
+def _execute_fixture_actions(
+    test: GuiTest,
+    qmp: Qmp,
+    child: pexpect.spawn,
+    agent: GuestAgentClient | None,
+    shell_session: _AgentStatefulShell | None,
+    initial_serial: str,
+) -> tuple[list[str], bool, str]:
+    failures: list[str] = []
+    timeout = DEFAULT_TIMEOUT
+    frame_baseline: int | None = None
+    visual_failure = False
+    last_serial = initial_serial
+
+    def snapshot_frame(limit: float) -> int:
+        if agent is not None:
+            counter = read_agent_frame_counter(agent, limit)
+            return 0 if counter is None else counter
+        return snapshot_guest_frame_counter(child, limit)
+
+    # Only snapshot /tmp/mario-wm.frame before input actions whose baseline
+    # can actually be consumed by a later GUI-WAIT-FRAME.
+    snapshot_indices = frame_snapshot_indices(test.actions)
+    pending_unsynced_input = False
+    for action_index, (action, value) in enumerate(test.actions, 1):
+        if action in {"visual-test", "timeout"}:
+            if action == "timeout":
+                timeout = value
+            continue
+        visual_timeout = min(timeout, VISUAL_CHECK_TIMEOUT)
+        need_snapshot = action_index in snapshot_indices
+        if action == "serial":
+            if shell_session is not None:
+                last_serial = shell_session.run(value, timeout, f"SERIAL {value!r}")
+            else:
+                send_line(child, value)
+                last_serial = expect_prompt(child, timeout, f"SERIAL {value!r}")
+            pending_unsynced_input = False
+        elif action == "serial-script":
+            if shell_session is not None:
+                last_serial = shell_session.run(
+                    value, timeout, "SERIAL heredoc", subshell=True
+                )
+            else:
+                last_serial = run_serial_script(child, value, timeout, "SERIAL heredoc")
+            pending_unsynced_input = False
+        elif action == "serial-check":
+            if value not in last_serial:
+                failures.append(
+                    f"SERIAL-CHECK: {value!r}; last output: {last_serial!r}"
+                )
+            pending_unsynced_input = False
+        elif action == "serial-wait-file":
+            if agent is not None:
+                try:
+                    _retry_agent_rpc(
+                        lambda step: agent.wait_file(
+                            value, timeout=step, mode="exists"
+                        ),
+                        timeout,
+                        step_cap=5.0,
+                    )
+                except GuestAgentTimeoutError as exc:
+                    raise GuiTestError(
+                        f"SERIAL-WAIT-FILE timed out after {timeout:.1f}s: {value}"
+                    ) from exc
+                except GuestAgentError as exc:
+                    raise GuiTestError(
+                        f"SERIAL-WAIT-FILE failed for {value}: {exc}"
+                    ) from exc
+                next_action = (
+                    test.actions[action_index][0]
+                    if action_index < len(test.actions)
+                    else None
+                )
+                if next_action in FRAME_SNAPSHOT_INPUT_ACTIONS:
+                    try:
+                        agent.wm_sync(timeout=min(timeout, 0.25))
+                    except GuestAgentError:
+                        pass
+                last_serial = ""
+            else:
+                last_serial = wait_for_guest_file(child, value, timeout)
+            pending_unsynced_input = False
+        elif action == "send-key":
+            if pending_unsynced_input and agent is not None:
+                settle_screen_before_check(agent, min(timeout, 0.5))
+                pending_unsynced_input = False
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_key(qmp, value)
+            if agent is not None:
+                time.sleep(CLICK_DELAY)
+            pending_unsynced_input = True
+        elif action == "send-keys":
+            if pending_unsynced_input and agent is not None:
+                settle_screen_before_check(agent, min(timeout, 0.5))
+                pending_unsynced_input = False
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_keys(qmp, value)
+            if agent is not None:
+                time.sleep(CLICK_DELAY)
+            pending_unsynced_input = True
+        elif action == "type":
+            if pending_unsynced_input and agent is not None:
+                settle_screen_before_check(agent, min(timeout, 0.5))
+                pending_unsynced_input = False
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            type_text(qmp, value)
+            if agent is not None:
+                time.sleep(CLICK_DELAY)
+            pending_unsynced_input = True
+        elif action == "mouse-move":
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_mouse_move(qmp, *value)
+            pending_unsynced_input = True
+        elif action == "mouse-position":
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_mouse_position(qmp, *value)
+            pending_unsynced_input = True
+        elif action == "mouse-button":
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_mouse_button(qmp, *value)
+            if agent is not None:
+                time.sleep(CLICK_DELAY)
+            pending_unsynced_input = True
+        elif action == "mouse-click":
+            frame_baseline = send_mouse_click(qmp, child, value, timeout, agent=agent)
+            pending_unsynced_input = False
+        elif action == "mouse-wheel":
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            send_mouse_wheel(qmp, value)
+            pending_unsynced_input = True
+        elif action in IMAGE_POINTER_ACTIONS.values():
+            if pending_unsynced_input and agent is not None:
+                settle_screen_before_check(agent, visual_timeout)
+                pending_unsynced_input = False
+            try:
+                position = wait_for_pointer_target(
+                    qmp, value, visual_timeout, f"GUI-{action.upper()}"
+                )
+            except GuiTestError as exc:
+                visual_failure = True
+                failures.append(f"action {action_index}: {exc}")
+                break
+            if need_snapshot:
+                frame_baseline = snapshot_frame(timeout)
+            if action == "point":
+                send_mouse_position(qmp, *position)
+                if agent is not None:
+                    time.sleep(CLICK_DELAY)
+            else:
+                button = "right" if action == "right-click" else "left"
+                send_click(qmp, *position, button=button)
+            pending_unsynced_input = True
+        elif action == "wait-frame":
+            if frame_baseline is None:
+                raise GuiTestError(
+                    "GUI-WAIT-FRAME requires a preceding GUI input action"
+                )
+            try:
+                if agent is not None:
+                    frame_baseline = wait_for_frame_advance(
+                        lambda: read_agent_frame_counter(agent, timeout),
+                        frame_baseline,
+                        timeout,
+                        interval=0.01,
+                    )
+                else:
+                    frame_baseline = wait_for_frame_advance(
+                        lambda: read_guest_frame_counter(child, timeout),
+                        frame_baseline,
+                        timeout,
+                    )
+            except GuiTestError as exc:
+                raise GuiTestError(
+                    f"action {action_index} GUI-WAIT-FRAME: {exc}"
+                ) from exc
+            if agent is not None:
+                try:
+                    agent.wm_sync(timeout=min(timeout, 1.0))
+                except GuestAgentError:
+                    pass
+            pending_unsynced_input = False
+        elif action == "screen":
+            if pending_unsynced_input:
+                settle_screen_before_check(agent, visual_timeout)
+                pending_unsynced_input = False
+            if not wait_for_screen(qmp, value, visual_timeout):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-SCREEN timed out after {visual_timeout:.1f}s: {value}"
+                )
+        elif action == "rect":
+            if pending_unsynced_input:
+                settle_screen_before_check(agent, visual_timeout)
+                pending_unsynced_input = False
+            if not wait_for_solid_rect(qmp, value, visual_timeout):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-RECT timed out after {visual_timeout:.1f}s: {value}"
+                )
+        elif action == "rects":
+            if pending_unsynced_input:
+                settle_screen_before_check(agent, visual_timeout)
+                pending_unsynced_input = False
+            if not wait_for_solid_rects(qmp, value, visual_timeout):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-RECTS timed out after {visual_timeout:.1f}s: {value}"
+                )
+        elif action == "screen-rect":
+            if pending_unsynced_input:
+                settle_screen_before_check(agent, visual_timeout)
+                pending_unsynced_input = False
+            if not wait_for_screen_rect(qmp, value, visual_timeout):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-SCREEN-RECT timed out after {visual_timeout:.1f}s: "
+                    f"{value}"
+                )
+        elif action == "different":
+            settle_screen_before_check(agent, visual_timeout, force=True)
+            pending_unsynced_input = False
+            if not wait_for_screen_match(qmp, value, visual_timeout, False):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-DIFFERENT timed out after {visual_timeout:.1f}s: "
+                    f"{value}"
+                )
+        elif action == "match":
+            settle_screen_before_check(agent, visual_timeout, force=True)
+            pending_unsynced_input = False
+            if not wait_for_screen_match(qmp, value, visual_timeout, True):
+                visual_failure = True
+                failures.append(
+                    f"GUI-CHECK-MATCH timed out after {visual_timeout:.1f}s: {value}"
+                )
+    return failures, visual_failure, last_serial
+
+
+class _WarmGuiSession:
+    """Reusable QEMU + QMP + test-agent session for compatible GUI fixtures."""
+
+    def __init__(
+        self,
+        qemu: str,
+        smp: int,
+        absolute_mouse: bool,
+        session_id: str,
+        hd1_path: Path | None = None,
+    ) -> None:
+        self.qemu = qemu
+        self.smp = smp
+        self.absolute_mouse = absolute_mouse
+        self.hd1_path = hd1_path
+        self.qmp_path = f"/tmp/mario-gui-pool-qmp-{os.getpid()}-{session_id}.sock"
+        self.agent_path = f"/tmp/mario-gui-pool-agent-{os.getpid()}-{session_id}.sock"
+        self.child: pexpect.spawn | None = None
+        self.qmp: Qmp | None = None
+        self.agent: GuestAgentClient | None = None
+        self.healthy = False
+        self._booted_once = False
+        self._init_wm_alive = True
+
+    def _drain_serial_tail(self) -> str:
+        if self.child is None:
+            return ""
+        chunks: list[str] = []
+        if isinstance(getattr(self.child, "before", None), str):
+            chunks.append(self.child.before)
+        while True:
+            try:
+                chunk = self.child.read_nonblocking(size=4096, timeout=0)
+            except (pexpect.exceptions.TIMEOUT, pexpect.exceptions.EOF, OSError):
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+        return "".join(chunks)[-4000:]
+
+    def start(self, test: GuiTest, index: int) -> None:
+        Path(self.qmp_path).unlink(missing_ok=True)
+        Path(self.agent_path).unlink(missing_ok=True)
+        command = qemu_command(
+            self.qemu,
+            self.qmp_path,
+            self.smp,
+            absolute_mouse=self.absolute_mouse,
+            agent_path=self.agent_path,
+            hd1_path=self.hd1_path,
+        )
+        child = pexpect.spawn(
+            command[0],
+            command[1:],
+            encoding="latin-1",
+            timeout=DEFAULT_TIMEOUT,
+        )
+        make_pexpect_raw(child)
+        qmp = Qmp(self.qmp_path)
+        agent = GuestAgentClient(self.agent_path, send_chunk_size=AGENT_SEND_CHUNK_SIZE)
+        self.child = child
+        self.qmp = qmp
+        self.agent = agent
+        try:
+            time.sleep(BOOT_MENU_DELAY)
+            agent.connect(timeout=BOOT_TIMEOUT)
+            qmp.connect(timeout=BOOT_TIMEOUT)
+            self.healthy = True
+            self._booted_once = True
+            self._init_wm_alive = True
+        except Exception as exc:
+            serial_tail = self._drain_serial_tail()
+            diagnostics = retain_boot_failure_diagnostics(test, qmp, serial_tail, index)
+            self.close()
+            raise GuiTestError(
+                f"boot agent timed out before fixture actions; "
+                f"last serial output: {serial_tail[-500:]!r}; "
+                f"boot diagnostics retained: {diagnostics}"
+            ) from exc
+
+    def _release_pressed_buttons(self) -> None:
+        if self.qmp is None or not self.qmp.mouse_buttons:
+            return
+        for button, mask in (("left", 1), ("middle", 2), ("right", 4)):
+            if self.qmp.mouse_buttons & mask:
+                try:
+                    send_mouse_button(self.qmp, button, False)
+                except Exception:
+                    self.qmp.mouse_buttons = 0
+                    break
+
+    def prepare_for_fixture(self, test: GuiTest) -> None:
+        assert self.qmp is not None and self.agent is not None
+        self._release_pressed_buttons()
+        if self._booted_once:
+            self._booted_once = False
+            if not test.keep_init_wm:
+                stop_init_window_manager_agent(self.agent, DEFAULT_TIMEOUT)
+                self._init_wm_alive = False
+            return
+
+        # Clean leftover processes, mounts, and /tmp scratch from previous test.
+        # Stopping any running WM ensures fresh window cascade (next_placement),
+        # frame_number == 1, and cursor origin (16, 16) when keep_init_wm=True.
+        stop_init_window_manager_agent_if_present = """if test -e /tmp/mario-wm.started || pgrep mario-wm >/dev/null 2>&1; then
+    for pid in $(pgrep mario-wm); do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    attempt=0
+    while test -e /tmp/mario-wm.started && test "$attempt" -lt 60; do
+        attempt=$((attempt + 1))
+        sleep 0.05
+    done
+fi
+"""
+        _retry_agent_rpc(
+            lambda step: self.agent.exec(
+                stop_init_window_manager_agent_if_present, timeout=step
+            ),
+            15.0,
+            step_cap=5.0,
+        )
+        _retry_agent_rpc(
+            lambda step: self.agent.reset(keep_wm=False, timeout=step),
+            15.0,
+            step_cap=5.0,
+        )
+        self._init_wm_alive = False
+
+        # Restore default user configs and return foreground to text VT1.
+        _retry_agent_rpc(
+            lambda step: self.agent.exec("mkdir -p /root/.config/mario", timeout=step),
+            10.0,
+            step_cap=3.0,
+        )
+        _retry_agent_rpc(
+            lambda step: self.agent.write_file(
+                "/root/.config/mario/desktop.conf",
+                _DEFAULT_DESKTOP_CONF,
+                mode=0o644,
+                timeout=step,
+            ),
+            10.0,
+            step_cap=3.0,
+        )
+        _retry_agent_rpc(
+            lambda step: self.agent.write_file(
+                "/root/.config/mario/terminal.conf",
+                _DEFAULT_TERMINAL_CONF,
+                mode=0o644,
+                timeout=step,
+            ),
+            10.0,
+            step_cap=3.0,
+        )
+        send_key(self.qmp, "f1")
+        time.sleep(0.02)
+
+        if test.keep_init_wm:
+            # Start a fresh dormant mario-wm session identical to boot baseline.
+            res = _retry_agent_rpc(
+                lambda step: self.agent.exec(
+                    "(/usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 </dev/null &)",
+                    timeout=step,
+                ),
+                10.0,
+                step_cap=4.0,
+            )
+            if res.exit_code != 0:
+                raise GuiTestError(
+                    f"failed to start fresh mario-wm in warm session: {res.output!r}"
+                )
+            _retry_agent_rpc(
+                lambda step: self.agent.wait_file(
+                    "/tmp/mario-wm.started", timeout=step
+                ),
+                15.0,
+                step_cap=5.0,
+            )
+
+    def run_fixture(self, test: GuiTest, index: int) -> list[str]:
+        if not self.healthy or self.child is None or not self.child.isalive():
+            self.close()
+            self.start(test, index)
+        try:
+            self.prepare_for_fixture(test)
+        except Exception:
+            self.close()
+            self.start(test, index)
+            self.prepare_for_fixture(test)
+
+        assert self.qmp is not None
+        assert self.child is not None
+        assert self.agent is not None
+        shell_session = _AgentStatefulShell(self.agent)
+        visual_failure = False
+        last_serial = ""
+        failures: list[str] = []
+        try:
+            failures, visual_failure, last_serial = _execute_fixture_actions(
+                test,
+                self.qmp,
+                self.child,
+                self.agent,
+                shell_session,
+                "",
+            )
+        except Exception:
+            self.healthy = False
+            raise
+        finally:
+            shell_session.close()
+            if visual_failure:
+                serial_tail = last_serial + self._drain_serial_tail()
+                diagnostics = retain_visual_failure_diagnostics(
+                    test, self.qmp, serial_tail, index
+                )
+                failures.append(f"GUI diagnostics retained: {diagnostics}")
+            if failures:
+                self.healthy = False
+                self.close()
+        return failures
+
+    def close(self) -> None:
+        self.healthy = False
+        if self.agent is not None:
+            try:
+                self.agent.close()
+            except Exception:
+                pass
+            self.agent = None
+        if self.child is not None:
+            try:
+                self.child.close(force=True)
+            except Exception:
+                pass
+            self.child = None
+        if self.qmp is not None:
+            try:
+                self.qmp.close()
+            except Exception:
+                pass
+            self.qmp = None
+        Path(self.qmp_path).unlink(missing_ok=True)
+        Path(self.agent_path).unlink(missing_ok=True)
+
+
+class _GuiWorkerPool:
+    """Thread-local warm GUI VM sessions keyed by pointer mode."""
+
+    def __init__(self, qemu: str, smp: int, hd1_path: Path | None = None) -> None:
+        self.qemu = qemu
+        self.smp = smp
+        self.hd1_path = hd1_path
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._all_sessions: list[_WarmGuiSession] = []
+        self._counter = 0
+
+    def get_session(self, absolute_mouse: bool) -> _WarmGuiSession:
+        sessions: dict[bool, _WarmGuiSession] | None = getattr(
+            self._local, "sessions", None
+        )
+        if sessions is None:
+            sessions = {}
+            self._local.sessions = sessions
+        session = sessions.get(absolute_mouse)
+        if session is None:
+            with self._lock:
+                self._counter += 1
+                mode = "abs" if absolute_mouse else "rel"
+                session_id = f"w{self._counter}-{mode}"
+            session = _WarmGuiSession(
+                self.qemu,
+                self.smp,
+                absolute_mouse,
+                session_id,
+                hd1_path=self.hd1_path,
+            )
+            sessions[absolute_mouse] = session
+            with self._lock:
+                self._all_sessions.append(session)
+        return session
+
+    def close_all(self) -> None:
+        with self._lock:
+            sessions = list(self._all_sessions)
+            self._all_sessions.clear()
+        for session in sessions:
+            session.close()
+
+
 def run_test(
     test: GuiTest,
     qemu: str,
     index: int,
     smp: int,
     elapsed_out: list[float] | None = None,
+    *,
+    pool: _GuiWorkerPool | None = None,
 ) -> list[str]:
-    with kernel_artifacts(test.rebuild_kernel, "disk-image-vbe_1024x768"):
+    if test.rebuild_kernel is not None:
+        (ROOT / "qemu" / "tmp" / "tmp").mkdir(parents=True, exist_ok=True)
+    with kernel_artifacts(test.rebuild_kernel, "disk-image-vbe_1024x768") as artifacts:
+        hd1_override: Path | None = None
+        if artifacts is not None:
+            _kernel_path, artifact_hd1 = artifacts
+            if test.rebuild_kernel is not None or list(HD_IMAGES) == list(
+                DEFAULT_HD_IMAGES
+            ):
+                hd1_override = artifact_hd1
         # Time only the QEMU run inside kernel_artifacts() so lock waits and
         # REBUILD-KERNEL build/restore steps are excluded from [elapsed].
         started = time.monotonic()
         try:
+            if pool is not None and fixture_can_use_warm_pool(test):
+                session = pool.get_session(fixture_uses_absolute_mouse(test))
+                return session.run_fixture(test, index)
+            if hd1_override is not None:
+                return _run_test_locked(
+                    test,
+                    qemu,
+                    index,
+                    smp,
+                    hd1_path=hd1_override,
+                    use_agent=test.expect_halt is None,
+                )
+            if test.expect_halt is None:
+                return _run_test_locked(test, qemu, index, smp, use_agent=True)
             return _run_test_locked(test, qemu, index, smp)
         finally:
             if elapsed_out is not None:
                 elapsed_out.append(time.monotonic() - started)
 
 
-def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str]:
+def _run_test_locked(
+    test: GuiTest,
+    qemu: str,
+    index: int,
+    smp: int,
+    *,
+    hd1_path: Path | None = None,
+    use_agent: bool = False,
+) -> list[str]:
     qmp_path = f"/tmp/mario-gui-qmp-{os.getpid()}-{index}.sock"
+    agent_path = (
+        f"/tmp/mario-gui-agent-{os.getpid()}-{index}.sock"
+        if use_agent and test.expect_halt is None
+        else None
+    )
     try:
         os.unlink(qmp_path)
     except FileNotFoundError:
         pass
+    if agent_path is not None:
+        Path(agent_path).unlink(missing_ok=True)
+    extra_kwargs: dict[str, object] = {}
+    if agent_path is not None:
+        extra_kwargs["agent_path"] = agent_path
+    if hd1_path is not None:
+        extra_kwargs["hd1_path"] = hd1_path
     command = qemu_command(
         qemu,
         qmp_path,
         smp,
-        absolute_mouse=any(
-            action in ABSOLUTE_MOUSE_ACTIONS for action, _ in test.actions
-        ),
+        absolute_mouse=fixture_uses_absolute_mouse(test),
+        **extra_kwargs,
     )
     child = pexpect.spawn(
         command[0],
@@ -1215,11 +2159,16 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
     )
     make_pexpect_raw(child)
     qmp = Qmp(qmp_path)
+    agent = (
+        GuestAgentClient(agent_path, send_chunk_size=AGENT_SEND_CHUNK_SIZE)
+        if agent_path is not None
+        else None
+    )
+    shell_session: _AgentStatefulShell | None = None
     failures: list[str] = []
-    timeout = DEFAULT_TIMEOUT
-    frame_baseline: int | None = None
     visual_failure = False
     boot_ready = False
+    last_serial = ""
     try:
         time.sleep(BOOT_MENU_DELAY)
         if test.expect_halt is not None:
@@ -1231,6 +2180,30 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
             child.expect("halted", timeout=10)
             output.append(child.before + child.after)
             last_serial = "".join(output)
+        elif agent is not None:
+            try:
+                agent.connect(timeout=BOOT_TIMEOUT)
+                qmp.connect(timeout=BOOT_TIMEOUT)
+            except Exception as exc:
+                serial_tail = getattr(child, "before", "") or ""
+                try:
+                    serial_tail += child.read_nonblocking(size=4096, timeout=0)
+                except Exception:
+                    pass
+                diagnostics = retain_boot_failure_diagnostics(
+                    test, qmp, serial_tail, index
+                )
+                raise GuiTestError(
+                    f"boot agent timed out after {BOOT_TIMEOUT:.1f}s before fixture "
+                    f"actions; last serial output: {serial_tail[-500:]!r}; "
+                    f"boot diagnostics retained: {diagnostics}"
+                ) from exc
+            boot_ready = True
+            if test.keep_init_wm:
+                last_serial = ""
+            else:
+                last_serial = stop_init_window_manager_agent(agent, DEFAULT_TIMEOUT)
+            shell_session = _AgentStatefulShell(agent)
         else:
             try:
                 child.expect(BOOT_PROMPT, timeout=BOOT_TIMEOUT)
@@ -1251,175 +2224,32 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
                 last_serial = ""
             else:
                 last_serial = stop_init_window_manager(child, DEFAULT_TIMEOUT)
-        # Only snapshot /tmp/mario-wm.frame before input actions whose baseline
-        # can actually be consumed by a later GUI-WAIT-FRAME.
-        snapshot_indices = frame_snapshot_indices(test.actions)
-        pending_unsynced_input = False
-        for action_index, (action, value) in enumerate(test.actions, 1):
-            if action in {"visual-test", "timeout"}:
-                if action == "timeout":
-                    timeout = value
-                continue
-            visual_timeout = min(timeout, VISUAL_CHECK_TIMEOUT)
-            need_snapshot = action_index in snapshot_indices
-            if action == "serial":
-                send_line(child, value)
-                last_serial = expect_prompt(child, timeout, f"SERIAL {value!r}")
-                pending_unsynced_input = False
-            elif action == "serial-script":
-                last_serial = run_serial_script(child, value, timeout, "SERIAL heredoc")
-                pending_unsynced_input = False
-            elif action == "serial-check":
-                if value not in last_serial:
-                    failures.append(
-                        f"SERIAL-CHECK: {value!r}; last output: {last_serial!r}"
-                    )
-                pending_unsynced_input = False
-            elif action == "serial-wait-file":
-                last_serial = wait_for_guest_file(child, value, timeout)
-                pending_unsynced_input = False
-            elif action == "send-key":
-                # Snapshot before input so the wait cannot accept an older frame.
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_key(qmp, value)
-                pending_unsynced_input = True
-            elif action == "send-keys":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_keys(qmp, value)
-                pending_unsynced_input = True
-            elif action == "type":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                type_text(qmp, value)
-                pending_unsynced_input = True
-            elif action == "mouse-move":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_mouse_move(qmp, *value)
-                pending_unsynced_input = True
-            elif action == "mouse-position":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_mouse_position(qmp, *value)
-                pending_unsynced_input = True
-            elif action == "mouse-button":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_mouse_button(qmp, *value)
-                pending_unsynced_input = True
-            elif action == "mouse-click":
-                frame_baseline = send_mouse_click(qmp, child, value, timeout)
-                pending_unsynced_input = False
-            elif action == "mouse-wheel":
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                send_mouse_wheel(qmp, value)
-                pending_unsynced_input = True
-            elif action in IMAGE_POINTER_ACTIONS.values():
-                try:
-                    position = wait_for_pointer_target(
-                        qmp, value, visual_timeout, f"GUI-{action.upper()}"
-                    )
-                except GuiTestError as exc:
-                    visual_failure = True
-                    failures.append(f"action {action_index}: {exc}")
-                    break
-                if need_snapshot:
-                    frame_baseline = snapshot_guest_frame_counter(child, timeout)
-                if action == "point":
-                    send_mouse_position(qmp, *position)
-                else:
-                    button = "right" if action == "right-click" else "left"
-                    send_click(qmp, *position, button=button)
-                pending_unsynced_input = True
-            elif action == "wait-frame":
-                if frame_baseline is None:
-                    raise GuiTestError(
-                        "GUI-WAIT-FRAME requires a preceding GUI input action"
-                    )
-                try:
-                    frame_baseline = wait_for_frame_advance(
-                        lambda: read_guest_frame_counter(child, timeout),
-                        frame_baseline,
-                        timeout,
-                    )
-                except GuiTestError as exc:
-                    raise GuiTestError(
-                        f"action {action_index} GUI-WAIT-FRAME: {exc}"
-                    ) from exc
-                pending_unsynced_input = False
-            elif action == "screen":
-                if pending_unsynced_input:
-                    time.sleep(SCREEN_SETTLE_DELAY)
-                    pending_unsynced_input = False
-                if not wait_for_screen(qmp, value, visual_timeout):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-SCREEN timed out after {visual_timeout:.1f}s: {value}"
-                    )
-            elif action == "rect":
-                if pending_unsynced_input:
-                    time.sleep(SCREEN_SETTLE_DELAY)
-                    pending_unsynced_input = False
-                if not wait_for_solid_rect(qmp, value, visual_timeout):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-RECT timed out after {visual_timeout:.1f}s: {value}"
-                    )
-            elif action == "rects":
-                if pending_unsynced_input:
-                    time.sleep(SCREEN_SETTLE_DELAY)
-                    pending_unsynced_input = False
-                if not wait_for_solid_rects(qmp, value, visual_timeout):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-RECTS timed out after {visual_timeout:.1f}s: {value}"
-                    )
-            elif action == "screen-rect":
-                if pending_unsynced_input:
-                    time.sleep(SCREEN_SETTLE_DELAY)
-                    pending_unsynced_input = False
-                if not wait_for_screen_rect(qmp, value, visual_timeout):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-SCREEN-RECT timed out after {visual_timeout:.1f}s: "
-                        f"{value}"
-                    )
-            elif action == "different":
-                time.sleep(SCREEN_SETTLE_DELAY)
-                pending_unsynced_input = False
-                if not wait_for_screen_match(qmp, value, visual_timeout, False):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-DIFFERENT timed out after {visual_timeout:.1f}s: "
-                        f"{value}"
-                    )
-            elif action == "match":
-                time.sleep(SCREEN_SETTLE_DELAY)
-                pending_unsynced_input = False
-                if not wait_for_screen_match(qmp, value, visual_timeout, True):
-                    visual_failure = True
-                    failures.append(
-                        f"GUI-CHECK-MATCH timed out after {visual_timeout:.1f}s: {value}"
-                    )
+        failures, visual_failure, last_serial = _execute_fixture_actions(
+            test, qmp, child, agent, shell_session, last_serial
+        )
     finally:
+        if shell_session is not None:
+            shell_session.close()
         try:
             if visual_failure:
+                child_tail = getattr(child, "before", "") or ""
                 diagnostics = retain_visual_failure_diagnostics(
-                    test, qmp, last_serial + child.before, index
+                    test, qmp, last_serial + child_tail, index
                 )
                 failures.append(f"GUI diagnostics retained: {diagnostics}")
-            if boot_ready:
+            if boot_ready and agent is None:
                 send_line(child, "halt")
         finally:
+            if agent is not None:
+                agent.close()
             child.close(force=True)
             qmp.close()
             try:
                 os.unlink(qmp_path)
             except FileNotFoundError:
                 pass
+            if agent_path is not None:
+                Path(agent_path).unlink(missing_ok=True)
     return failures
 
 
@@ -1441,10 +2271,15 @@ def main() -> None:
     parser.add_argument("paths", nargs="+", help="GUI test files or directories")
     parser.add_argument("--test", help="run a single named test")
     parser.add_argument("--smp", type=int, default=1)
-    parser.add_argument("--jobs", type=int, default=1)
+    parser.add_argument("-j", "--jobs", type=int, default=1)
     parser.add_argument("--qemu", default=QEMU)
     parser.add_argument(
         "--run-skipped", action="store_true", help="run fixtures with an explicit SKIP"
+    )
+    parser.add_argument(
+        "--no-pool",
+        action="store_true",
+        help="boot an isolated QEMU instance for every fixture",
     )
     args = parser.parse_args()
     if args.smp < 1 or args.jobs < 1:
@@ -1467,6 +2302,14 @@ def main() -> None:
     if runnable and missing:
         parser.error("missing disk images: " + ", ".join(str(path) for path in missing))
     failed = False
+    worker_pool: _GuiWorkerPool | None = None
+    if not args.no_pool:
+        pool_hd1 = (
+            HD_IMAGES[0]
+            if HD_IMAGES and list(HD_IMAGES) != list(DEFAULT_HD_IMAGES)
+            else HD1_VBE_IMAGE
+        )
+        worker_pool = _GuiWorkerPool(args.qemu, args.smp, hd1_path=pool_hd1)
 
     def execute(item: tuple[int, GuiTest]):
         index, test = item
@@ -1475,7 +2318,10 @@ def main() -> None:
         elapsed_box: list[float] = []
         started = time.monotonic()
         try:
-            failures = run_test(test, args.qemu, index, args.smp, elapsed_box)
+            run_kwargs = {"pool": worker_pool} if worker_pool is not None else {}
+            failures = run_test(
+                test, args.qemu, index, args.smp, elapsed_box, **run_kwargs
+            )
             elapsed = elapsed_box[0] if elapsed_box else time.monotonic() - started
             return test, elapsed, failures, None
         except Exception as exc:
@@ -1508,15 +2354,27 @@ def main() -> None:
     ordinary = [item for item in indexed if item[1].rebuild_kernel is None]
     rebuilds = [item for item in indexed if item[1].rebuild_kernel is not None]
 
-    if ordinary:
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            for result in (
-                future.result()
-                for future in as_completed(
-                    [pool.submit(execute, item) for item in ordinary]
+    try:
+        if ordinary:
+            # Group by pointer mode so worker sessions switch VMs less often.
+            ordinary.sort(
+                key=lambda item: (
+                    not fixture_can_use_warm_pool(item[1]),
+                    fixture_uses_absolute_mouse(item[1]),
+                    item[0],
                 )
-            ):
-                report_result(*result)
+            )
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                for result in (
+                    future.result()
+                    for future in as_completed(
+                        [pool.submit(execute, item) for item in ordinary]
+                    )
+                ):
+                    report_result(*result)
+    finally:
+        if worker_pool is not None:
+            worker_pool.close_all()
 
     if rebuilds:
         with rebuild_kernel_batch("disk-image-vbe_1024x768"):

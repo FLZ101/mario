@@ -55,17 +55,91 @@ class DiskImageTests(unittest.TestCase):
     def test_gtk_boot_disk_uses_its_own_ramdisk_at_the_same_guest_path(self):
         script = Path(mkdisk.__file__).with_name("make-hd1.py")
         for variant, name, ramdisk in (
-            ("0", "hd1", "rdx"),
+            ("0", "hd1-vbe", "rdx"),
             ("1", "hd1-gtk", "rdx-gtk"),
         ):
             with self.subTest(variant=variant), patch.dict(
-                os.environ, {"MARIO_HD1_GTK": variant}
+                os.environ, {"MARIO_HD1_GTK": variant}, clear=False
             ):
+                os.environ.pop("MARIO_HD1_NAME", None)
+                os.environ.pop("MARIO_BOOT_MENU", None)
+                os.environ.pop("MARIO_KERNEL_EXE", None)
                 disk = runpy.run_path(str(script))["disk"]
                 self.assertEqual(disk.name, name)
                 self.assertIn(
                     (Path("../rd") / ramdisk, "/rdx"), disk.partitions[-1].content
                 )
+
+    def test_hd1_variants_and_out_of_tree_kernel_staging(self):
+        script = Path(mkdisk.__file__).with_name("make-hd1.py")
+        cases = (
+            (
+                {
+                    "MARIO_HD1_GTK": "0",
+                    "MARIO_BOOT_MENU": "grub4dos-0.4.6a/menu.lst.vbe_1024x768",
+                },
+                "hd1-vbe",
+                Path("../src/kernel/kernel.exe"),
+                Path("../src/boot/boot.bin"),
+            ),
+            (
+                {
+                    "MARIO_HD1_GTK": "0",
+                    "MARIO_BOOT_MENU": "grub4dos-0.4.6a/menu.lst.vbe_1920x1080",
+                },
+                "hd1-vbe-1080p",
+                Path("../src/kernel/kernel.exe"),
+                Path("../src/boot/boot.bin"),
+            ),
+            (
+                {
+                    "MARIO_HD1_GTK": "0",
+                    "MARIO_BOOT_MENU": "grub4dos-0.4.6a/menu.lst.text",
+                },
+                "hd1-text",
+                Path("../src/kernel/kernel.exe"),
+                Path("../src/boot/boot.bin"),
+            ),
+            (
+                {
+                    "MARIO_HD1_GTK": "0",
+                    "MARIO_HD1_NAME": "tmp/hd1-selftest-fb-write-chunks",
+                    "MARIO_BOOT_MENU": "grub4dos-0.4.6a/menu.lst.vbe_1024x768",
+                    "MARIO_KERNEL_EXE": (
+                        "../build/selftest-fb-write-chunks/kernel/kernel.exe"
+                    ),
+                },
+                "tmp/hd1-selftest-fb-write-chunks",
+                Path("../build/selftest-fb-write-chunks/kernel/kernel.exe"),
+                Path("../build/selftest-fb-write-chunks/boot/boot.bin"),
+            ),
+            (
+                {
+                    "MARIO_HD1_GTK": "1",
+                    "MARIO_HD1_NAME": "ignored-when-gtk",
+                    "MARIO_BOOT_MENU": "grub4dos-0.4.6a/menu.lst.text",
+                },
+                "hd1-gtk",
+                Path("../src/kernel/kernel.exe"),
+                Path("../src/boot/boot.bin"),
+            ),
+        )
+        for env_overrides, expected_name, expected_kernel, expected_boot in cases:
+            with self.subTest(expected_name=expected_name), patch.dict(
+                os.environ, {}, clear=False
+            ):
+                for key in (
+                    "MARIO_HD1_GTK",
+                    "MARIO_HD1_NAME",
+                    "MARIO_BOOT_MENU",
+                    "MARIO_KERNEL_EXE",
+                ):
+                    os.environ.pop(key, None)
+                os.environ.update(env_overrides)
+                disk = runpy.run_path(str(script))["disk"]
+                self.assertEqual(disk.name, expected_name)
+                self.assertIn((expected_kernel, "/"), disk.partitions[-1].content)
+                self.assertIn((expected_boot, "/"), disk.partitions[-1].content)
 
     def test_gtk_usr_disk_uses_its_own_staging_tree(self):
         script = Path(mkdisk.__file__).with_name("make-hd3.py")

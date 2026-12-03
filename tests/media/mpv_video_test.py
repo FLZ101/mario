@@ -20,7 +20,8 @@ from lit_gui_test import (
     send_mouse_button,
     send_mouse_position,
 )
-from lit_shell_test import BOOT_PROMPT, HD1_IMAGE, QEMU, ROOT
+from lit_kernel import HD1_VBE_IMAGE
+from lit_shell_test import BOOT_PROMPT, QEMU, ROOT
 from pexpect_utils import make_pexpect_raw
 import pexpect
 
@@ -51,7 +52,7 @@ WHITE = (255, 255, 255)
 def vbe_boot_disk(work, kernel=None, *, size=(1024, 768)):
     boot = work / "hd1.img"
     subprocess.run(
-        ["cp", "--reflink=auto", "--sparse=always", HD1_IMAGE, boot], check=True
+        ["cp", "--reflink=auto", "--sparse=always", HD1_VBE_IMAGE, boot], check=True
     )
     table = json.loads(subprocess.check_output(["sfdisk", "--json", boot]))[
         "partitiontable"
@@ -316,9 +317,8 @@ def run_case(smp, size, verify, media):
     logs = Path(tempfile.mkdtemp(prefix="mario-mpv-video-"))
     with tempfile.TemporaryDirectory(prefix="mario-video-boot-") as work:
         qmp = Qmp(str(logs / "qmp.sock"))
-        command = qemu_command(QEMU, qmp.path, smp, absolute_mouse=True)
         boot = vbe_boot_disk(Path(work), size=size)
-        command = [arg.replace(HD1_IMAGE, str(boot)) for arg in command]
+        command = qemu_command(QEMU, qmp.path, smp, absolute_mouse=True, hd1_path=boot)
         command += [
             "-cpu",
             "max",
@@ -364,7 +364,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smp", type=int, choices=(1, 2), default=1)
     args = parser.parse_args()
-    if not MPV.is_file() or not Path(HD1_IMAGE).is_file():
+    if not MPV.is_file() or not HD1_VBE_IMAGE.is_file():
         parser.error("build the applications and disk images first")
 
     with media_disk(

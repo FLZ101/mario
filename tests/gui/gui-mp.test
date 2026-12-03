@@ -2,7 +2,7 @@ INIT-WM: keep
 GUI-VISUAL-TEST:
 TIMEOUT: 120
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 TIMEOUT: 60
 # Preserve a recognizable text VT across both abnormal and orderly shutdown.
 SERIAL: <<TTY6
@@ -20,14 +20,14 @@ TTY6
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: /usr/bin/terminal >/tmp/mp-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 0.1; done
 SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/mp-imageviewer.log 2>&1 & viewer_pid=$!
 # Bound the wait and surface imageviewer's own output when it cannot become
 # ready, instead of spinning until the harness serial timeout.
-SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log && kill -0 "$viewer_pid" 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log && kill -0 "$viewer_pid" 2>/dev/null; do sleep 0.1; done
 SERIAL: cat /tmp/mp-imageviewer.log
 SERIAL-CHECK: imageviewer: window ready
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log || ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log; do sleep 1; done; printf 'gui-mp: %s\n' 'clients ready'
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log || ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log; do sleep 0.1; done; printf 'gui-mp: %s\n' 'clients ready'
 SERIAL-CHECK: gui-mp: clients ready
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
@@ -36,7 +36,7 @@ GUI-CHECK-RECT: 32 32 1 1 31 41 51
 # a replacement reaching main(), binding a socket, or acquiring the raw seat.
 SERIAL: old_wm=$(pgrep mario-wm); old_shell=$(pgrep mario-desktop); mv /usr/bin/mario-wm /usr/bin/mario-wm.saved && touch /tmp/mario-wm.ready.new /tmp/mario-wm.frame.new && kill -KILL "$old_wm"
 TIMEOUT: 20
-SERIAL: while test -e /tmp/mario-wm.started; do sleep 1; done; while kill -0 "$old_shell" 2>/dev/null; do sleep 1; done; wait "$terminal_pid" "$viewer_pid"; printf 'gui-mp: %s\n' 'disconnected'
+SERIAL: while test -e /tmp/mario-wm.started; do sleep 0.1; done; while kill -0 "$old_shell" 2>/dev/null; do sleep 0.1; done; wait "$terminal_pid" "$viewer_pid"; printf 'gui-mp: %s\n' 'disconnected'
 SERIAL-CHECK: gui-mp: disconnected
 SERIAL: test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && test ! -e /tmp/mario-wm.ready.new && test ! -e /tmp/mario-wm.frame.new && printf 'gui-mp: %s\n' 'stale paths removed'
 SERIAL-CHECK: gui-mp: stale paths removed
@@ -47,7 +47,7 @@ GUI-CHECK-SCREEN: assets/fb-tty.png
 TIMEOUT: 60
 SERIAL: mv /usr/bin/mario-wm.saved /usr/bin/mario-wm
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done; new_wm=$(pgrep mario-wm); new_shell=$(pgrep mario-desktop); test "$new_wm" != "$old_wm" && test "$new_shell" != "$old_shell" && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && printf 'gui-mp: %s\n' 'fresh dormant session'
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done; new_wm=$(pgrep mario-wm); new_shell=$(pgrep mario-desktop); test "$new_wm" != "$old_wm" && test "$new_shell" != "$old_shell" && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && printf 'gui-mp: %s\n' 'fresh dormant session'
 SERIAL-CHECK: gui-mp: fresh dormant session
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
@@ -55,17 +55,17 @@ GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 32 1 1 31 41 51
 # All clients can reconnect to the new listener and commit new surfaces.
 SERIAL: /usr/bin/terminal >/tmp/mp-terminal.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 0.1; done
 SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/mp-imageviewer.log 2>&1 & viewer_pid=$!
-SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log && kill -0 "$viewer_pid" 2>/dev/null; do sleep 1; done
+SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log && kill -0 "$viewer_pid" 2>/dev/null; do sleep 0.1; done
 SERIAL: cat /tmp/mp-imageviewer.log
 SERIAL-CHECK: imageviewer: window ready
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log || ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log; do sleep 1; done; printf 'gui-mp: %s\n' 'clients relaunched'
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log || ! grep -q 'imageviewer: window ready' /tmp/mp-imageviewer.log; do sleep 0.1; done; printf 'gui-mp: %s\n' 'clients relaunched'
 SERIAL-CHECK: gui-mp: clients relaunched
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 128 96 1 1 17 24 39
 # A clean supervised exit must not restart or leave live shell/app endpoints.
-SERIAL: kill -TERM "$new_wm"; while test -e /tmp/mario-wm.started || kill -0 "$new_wm" 2>/dev/null || kill -0 "$new_shell" 2>/dev/null; do sleep 1; done; wait "$terminal_pid" "$viewer_pid"; printf 'gui-mp: %s\n' 'clean shutdown'
+SERIAL: kill -TERM "$new_wm"; while test -e /tmp/mario-wm.started || kill -0 "$new_wm" 2>/dev/null || kill -0 "$new_shell" 2>/dev/null; do sleep 0.1; done; wait "$terminal_pid" "$viewer_pid"; printf 'gui-mp: %s\n' 'clean shutdown'
 SERIAL-CHECK: gui-mp: clean shutdown
 SERIAL: test ! -e /tmp/mario-wm.sock && test ! -e /tmp/mario-wm.ready && test ! -e /tmp/mario-wm.frame && test ! -e /tmp/mario-wm.ready.new && test ! -e /tmp/mario-wm.frame.new && printf 'gui-mp: %s\n' 'clean paths removed'
 SERIAL-CHECK: gui-mp: clean paths removed

@@ -140,6 +140,8 @@ typedef struct {
 	app_gui_surface_flow surface_flow;
 	desktop_window *windows;
 	size_t record_bytes;
+	uint64_t list_seq;
+	uint64_t committed_list_seq;
 	size_t window_count;
 	size_t taskbar_page;
 	desktop_button *taskbar_storage;
@@ -1212,6 +1214,7 @@ static int desktop_handle_window_list(desktop_state *state,
 		state->record_bytes -= sizeof(*window);
 		state->window_count--;
 		free(window);
+		state->list_seq++;
 		state->redraw |= DESKTOP_REDRAW_PANEL;
 		return 0;
 	}
@@ -1238,6 +1241,7 @@ static int desktop_handle_window_list(desktop_state *state,
 	int newly_focused = get32(payload + 20) && !window->focused;
 	int focus_changed = get32(payload + 20) != window->focused;
 
+	state->list_seq++;
 	window->window_id = window_id;
 	window->focused = get32(payload + 20);
 	window->order = get32(payload + 24);
@@ -1475,6 +1479,8 @@ static int send_desktop(desktop_state *state)
 {
 	desktop_state scene;
 	uint8_t begin[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_patch_begin)];
+	uint8_t taskbar_state_frame[GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state)];
 	uint8_t commit[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_shell_surface_commit)] = { 0 };
 	uint8_t *popup = commit + GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_commit);
 	uint8_t *identity = begin + GUI_PROTOCOL_HEADER_SIZE;
@@ -1486,6 +1492,10 @@ static int send_desktop(desktop_state *state)
 		sizeof(gui_protocol_wire_surface_begin);
 	gui_rect rectangle = { 0, 0, state->width, state->height };
 	gui_rect menu = desktop_menu_bounds(state);
+	const desktop_taskbar *taskbar;
+	gui_protocol_shell_taskbar_state taskbar_report;
+	uint64_t painted_list_seq;
+	uint32_t painted_window_count;
 	uint64_t frame_serial;
 	uint32_t total;
 
@@ -1511,6 +1521,13 @@ static int send_desktop(desktop_state *state)
 		desktop_prepare_wallpaper(state);
 	desktop_prepare_text(state);
 	scene = *state;
+	painted_list_seq = !patch || redraw == DESKTOP_REDRAW_PANEL ?
+		scene.list_seq : scene.committed_list_seq;
+	taskbar = !patch || redraw == DESKTOP_REDRAW_PANEL ?
+		&scene.painted_taskbar : &scene.displayed_taskbar;
+	painted_window_count = !patch || redraw == DESKTOP_REDRAW_PANEL ?
+		(uint32_t)scene.window_count :
+		(uint32_t)state->window_count;
 
 	if (gui_protocol_encode_header(begin, sizeof(begin), begin_type, begin_size) < 0)
 		return -1;
@@ -1562,6 +1579,19 @@ static int send_desktop(desktop_state *state)
 		}
 		pixel_offset += pixels;
 	}
+	taskbar_report = (gui_protocol_shell_taskbar_state) {
+		.list_seq = painted_list_seq,
+		.page = (uint32_t)taskbar->page,
+		.pages = taskbar->pages == 0 ? 1U : (uint32_t)taskbar->pages,
+		.slot_count = (uint32_t)taskbar->count,
+		.window_count = painted_window_count,
+	};
+	if (gui_protocol_encode_shell_taskbar_state(
+		    taskbar_state_frame, sizeof(taskbar_state_frame),
+		    &taskbar_report) < 0)
+		return -1;
+	if (write_full(WM_FD, taskbar_state_frame, sizeof(taskbar_state_frame)) < 0)
+		return -1;
 	if (gui_protocol_encode_header(commit, sizeof(commit), GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
 		sizeof(gui_protocol_wire_shell_surface_commit)) < 0)
 		return -1;
@@ -1577,8 +1607,12 @@ static int send_desktop(desktop_state *state)
 	if (write_full(WM_FD, commit, sizeof(commit)) < 0)
 		return -1;
 	state->base_frame_serial = frame_serial;
-	if (!patch || redraw == DESKTOP_REDRAW_PANEL)
+	if (!patch || redraw == DESKTOP_REDRAW_PANEL) {
 		desktop_commit_taskbar(state);
+		state->committed_list_seq = painted_list_seq;
+	}
+	if (state->list_seq != state->committed_list_seq)
+		state->redraw |= DESKTOP_REDRAW_PANEL;
 	return 0;
 }
 

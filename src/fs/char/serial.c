@@ -27,7 +27,7 @@ void irq_uart()
         struct serial *ser = &serial_table[i];
         struct tty_struct *tty = &serial_tty_table[i];
 
-        if (!tty->count)
+        if (!tty->initialized)
             continue;
 
         unsigned short port = ser->port;
@@ -38,10 +38,11 @@ void irq_uart()
         switch (id) {
         case 0x0c: // "Character Timeout" (FIFO)
         case 0x04: // Received Data Available
-            // While LSR says data is ready
+            // Always drain RBR to clear level-triggered UART IRQ even before open().
             while (inb(port + 5) & 0x01) {
                 unsigned char c = inb(port + 0); // Read RBR
-                tty_receive_c(tty, c);
+                if (tty->count)
+                    tty_receive_c(tty, c);
             }
             break;
         default:

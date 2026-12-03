@@ -307,12 +307,133 @@ static void test_patch_wire_contract(void)
 	}
 }
 
+static void test_sync_and_taskbar_state(void)
+{
+	uint8_t taskbar_buf[GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state) + 4];
+	uint8_t request_buf[GUI_PROTOCOL_HEADER_SIZE + 4];
+	uint8_t reply_buf[GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply) + 4];
+	gui_protocol_shell_taskbar_state taskbar_sent = {
+		.list_seq = 0x0102030405060708ULL,
+		.page = 2,
+		.pages = 5,
+		.slot_count = 7,
+		.window_count = 31,
+	};
+	gui_protocol_shell_taskbar_state taskbar_decoded = { 0 };
+	gui_protocol_sync_reply reply_sent = {
+		.frame_number = 0x1122334455667788ULL,
+		.window_count = 14,
+		.focused_window_id = 9,
+		.flags = GUI_PROTOCOL_SYNC_FLAG_GRAPHICS |
+			GUI_PROTOCOL_SYNC_FLAG_SHELL_READY |
+			GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT,
+		.taskbar_page = 1,
+		.taskbar_pages = 3,
+		.taskbar_slot_count = 6,
+	};
+	gui_protocol_sync_reply reply_decoded = { 0 };
+	gui_protocol_header header;
+
+	assert(sizeof(gui_protocol_wire_shell_taskbar_state) == 24);
+	assert(sizeof(gui_protocol_wire_sync_reply) == 32);
+	assert(gui_protocol_encode_shell_taskbar_state(
+		NULL, sizeof(taskbar_buf), &taskbar_sent) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_encode_shell_taskbar_state(
+		taskbar_buf, sizeof(taskbar_buf), NULL) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_encode_shell_taskbar_state(
+		taskbar_buf, GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state) - 1,
+		&taskbar_sent) == -1);
+	assert(errno == EMSGSIZE);
+	assert(gui_protocol_encode_shell_taskbar_state(
+		taskbar_buf, sizeof(taskbar_buf), &taskbar_sent) == 0);
+	assert(gui_protocol_decode_header(
+		taskbar_buf, sizeof(taskbar_buf), &header) == 0);
+	assert(header.type == GUI_PROTOCOL_SHELL_TASKBAR_STATE);
+	assert(header.length == GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_shell_taskbar_state));
+	assert(gui_protocol_decode_shell_taskbar_state(
+		taskbar_buf, header.length - 1, &taskbar_decoded) == -1);
+	assert(errno == EPROTO);
+	assert(gui_protocol_decode_shell_taskbar_state(
+		taskbar_buf, header.length, NULL) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_decode_shell_taskbar_state(
+		taskbar_buf, header.length, &taskbar_decoded) == 0);
+	assert(taskbar_decoded.list_seq == taskbar_sent.list_seq);
+	assert(taskbar_decoded.page == taskbar_sent.page);
+	assert(taskbar_decoded.pages == taskbar_sent.pages);
+	assert(taskbar_decoded.slot_count == taskbar_sent.slot_count);
+	assert(taskbar_decoded.window_count == taskbar_sent.window_count);
+
+	assert(gui_protocol_encode_sync_request(NULL, sizeof(request_buf)) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_encode_sync_request(
+		request_buf, GUI_PROTOCOL_HEADER_SIZE - 1) == -1);
+	assert(errno == EMSGSIZE);
+	assert(gui_protocol_encode_sync_request(
+		request_buf, sizeof(request_buf)) == 0);
+	assert(gui_protocol_decode_sync_request(
+		request_buf, sizeof(request_buf)) == 0);
+	assert(gui_protocol_decode_sync_request(
+		taskbar_buf, sizeof(taskbar_buf)) == -1);
+	assert(errno == EPROTO);
+	request_buf[0] = GUI_PROTOCOL_HEADER_SIZE + 1;
+	assert(gui_protocol_decode_sync_request(
+		request_buf, sizeof(request_buf)) == -1);
+	assert(errno == EPROTO);
+
+	assert(gui_protocol_encode_sync_reply(
+		NULL, sizeof(reply_buf), &reply_sent) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_encode_sync_reply(
+		reply_buf, GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply) - 1, &reply_sent) == -1);
+	assert(errno == EMSGSIZE);
+	reply_sent.flags |= 1U << 31;
+	assert(gui_protocol_encode_sync_reply(
+		reply_buf, sizeof(reply_buf), &reply_sent) == -1);
+	assert(errno == EINVAL);
+	reply_sent.flags &= ~(1U << 31);
+	assert(gui_protocol_encode_sync_reply(
+		reply_buf, sizeof(reply_buf), &reply_sent) == 0);
+	assert(gui_protocol_decode_header(
+		reply_buf, sizeof(reply_buf), &header) == 0);
+	assert(header.type == GUI_PROTOCOL_SYNC_REPLY);
+	assert(header.length == GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply));
+	assert(gui_protocol_decode_sync_reply(
+		reply_buf, header.length - 1, &reply_decoded) == -1);
+	assert(errno == EPROTO);
+	assert(gui_protocol_decode_sync_reply(
+		reply_buf, header.length, NULL) == -1);
+	assert(errno == EINVAL);
+	assert(gui_protocol_decode_sync_reply(
+		reply_buf, header.length, &reply_decoded) == 0);
+	assert(reply_decoded.frame_number == reply_sent.frame_number);
+	assert(reply_decoded.window_count == reply_sent.window_count);
+	assert(reply_decoded.focused_window_id == reply_sent.focused_window_id);
+	assert(reply_decoded.flags == reply_sent.flags);
+	assert(reply_decoded.taskbar_page == reply_sent.taskbar_page);
+	assert(reply_decoded.taskbar_pages == reply_sent.taskbar_pages);
+	assert(reply_decoded.taskbar_slot_count == reply_sent.taskbar_slot_count);
+	reply_buf[GUI_PROTOCOL_HEADER_SIZE + 16] |= 0x80;
+	assert(gui_protocol_decode_sync_reply(
+		reply_buf, header.length, &reply_decoded) == -1);
+	assert(errno == EPROTO);
+}
+
 int main(void)
 {
 	test_header();
 	test_hello();
 	test_text_commit();
 	test_patch_wire_contract();
+	test_sync_and_taskbar_state();
 	test_endpoint_roles_are_server_assigned();
 	test_fragmented_input();
 	test_input_errors_and_drain_limit();
@@ -325,5 +446,6 @@ int main(void)
 	puts("gui-protocol: output ok");
 	puts("gui-protocol: negotiated patch wire layouts preserve v1.0 payloads");
 	puts("gui-protocol: bounded UTF-8 text commits ok");
+	puts("gui-protocol: sync query and taskbar state wire layouts ok");
 	return 0;
 }

@@ -1565,7 +1565,14 @@ static void test_recovery(void)
 static void test_public_shell(void)
 {
 	uint8_t frame[sizeof(gui_protocol_wire_header) +
-		      sizeof(gui_protocol_wire_desktop_create)];
+		      sizeof(gui_protocol_wire_shell_taskbar_state)];
+	gui_protocol_shell_taskbar_state taskbar = {
+		.list_seq = 0,
+		.page = 0,
+		.pages = 1,
+		.slot_count = 0,
+		.window_count = 0,
+	};
 	int fd = connect_client();
 
 	hello(fd);
@@ -1573,13 +1580,19 @@ static void test_public_shell(void)
 		GUI_PROTOCOL_DESKTOP_CREATE,
 		sizeof(gui_protocol_wire_desktop_create)) == 0);
 	put32(frame + GUI_PROTOCOL_HEADER_SIZE, 1);
-	write_full(fd, frame, sizeof(frame));
+	write_full(fd, frame,
+		   sizeof(gui_protocol_wire_header) +
+		   sizeof(gui_protocol_wire_desktop_create));
 	read_error(fd, -EPERM, GUI_PROTOCOL_DESKTOP_CREATE);
 	assert(gui_protocol_encode_header(frame, sizeof(frame),
 		GUI_PROTOCOL_SHELL_ACTIVATE_WINDOW, sizeof(gui_protocol_wire_window_id)) == 0);
 	put32(frame + GUI_PROTOCOL_HEADER_SIZE, 1);
 	write_full(fd, frame, 12);
 	read_error(fd, -EPERM, GUI_PROTOCOL_SHELL_ACTIVATE_WINDOW);
+	assert(gui_protocol_encode_shell_taskbar_state(frame, sizeof(frame),
+		&taskbar) == 0);
+	write_full(fd, frame, sizeof(frame));
+	read_error(fd, -EPERM, GUI_PROTOCOL_SHELL_TASKBAR_STATE);
 	close(fd);
 }
 
@@ -2170,6 +2183,42 @@ static void test_resize(void)
 	puts("wm-client: resize no-configure pass");
 }
 
+static int run_sync(void)
+{
+	struct sockaddr_un address = { .sun_family = AF_UNIX };
+	uint8_t request[GUI_PROTOCOL_HEADER_SIZE];
+	uint8_t response[GUI_PROTOCOL_HEADER_SIZE +
+		sizeof(gui_protocol_wire_sync_reply)];
+	gui_protocol_sync_reply reply;
+	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+	if (fd < 0)
+		return 2;
+	strcpy(address.sun_path, "/tmp/mario-wm.sock");
+	if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+		close(fd);
+		return 2;
+	}
+	hello(fd);
+	assert(gui_protocol_encode_sync_request(request, sizeof(request)) == 0);
+	write_full(fd, request, sizeof(request));
+	read_frame(fd, response, GUI_PROTOCOL_SYNC_REPLY);
+	assert(gui_protocol_decode_sync_reply(response, sizeof(response), &reply) == 0);
+	close(fd);
+	printf("wm-sync: frame=%llu windows=%u focus=%u graphics=%u shell=%u page=%u/%u slots=%u timeout=%u\n",
+	       (unsigned long long)reply.frame_number,
+	       reply.window_count,
+	       reply.focused_window_id,
+	       (reply.flags & GUI_PROTOCOL_SYNC_FLAG_GRAPHICS) != 0 ? 1U : 0U,
+	       (reply.flags & GUI_PROTOCOL_SYNC_FLAG_SHELL_READY) != 0 ? 1U : 0U,
+	       reply.taskbar_page,
+	       reply.taskbar_pages,
+	       reply.taskbar_slot_count,
+	       (reply.flags & GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT) != 0 ? 1U : 0U);
+	fflush(stdout);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t frame[64];
@@ -2196,9 +2245,12 @@ int main(int argc, char **argv)
 		!strcmp(argv[1], "--launch-cleanup-wait") ||
 		!strcmp(argv[1], "--window-state-only") ||
 		!strcmp(argv[1], "--chrome-only") ||
-		!strcmp(argv[1], "--resize-only"))));
+		!strcmp(argv[1], "--resize-only") ||
+		!strcmp(argv[1], "--sync"))));
 	if (argc == 2) {
-		if (!strcmp(argv[1], "--capabilities-only")) {
+		if (!strcmp(argv[1], "--sync")) {
+			return run_sync();
+		} else if (!strcmp(argv[1], "--capabilities-only")) {
 			test_text_capability();
 		} else if (!strcmp(argv[1], "--patch-only")) {
 			test_rectangular_upload();

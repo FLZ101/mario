@@ -4,5 +4,5 @@ default 0
 title mario (grub4dos VBE 1024x768x32)
 find --set-root /kernel.exe
 setvbe 1024x768x32
-kernel /kernel.exe root=/dev/hdc5
+kernel /kernel.exe root=/dev/hdc5 mario.test=1
 module /rdx

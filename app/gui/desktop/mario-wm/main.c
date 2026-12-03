@@ -26,9 +26,12 @@
 
 #define WM_SHELL_SNAPSHOT_QUANTUM 8U
 #define WM_CLIENT_INPUT_READ_QUANTUM 16384U
+#define WM_CLIENT_HANGUP_DRAIN_CAP 512U
 #define WM_INPUT_BATCH_RECORDS 16U
 #define WM_INPUT_READ_QUANTUM 4U
 #define WM_MOTION_FRAME_MS 16U
+#define WM_SYNC_POLL_MS 10
+#define WM_SYNC_TIMEOUT_MS 1200U
 #define WM_STATUS_RENAME_ATTEMPTS 16U
 #define WM_STATUS_RENAME_DELAY_US 10000U
 #define WM_SHELL_PATH "/usr/bin/mario-desktop"
@@ -43,7 +46,7 @@
 #define WM_RESIZE_GRIP 4U
 #define WM_TITLE_HEIGHT 24U
 #define WM_TITLE_BUTTON_WIDTH 16U
-#define WM_TITLE_DOUBLE_CLICK_MS 500U
+#define WM_TITLE_DOUBLE_CLICK_MS 750U
 #define WM_TITLE_CLICK_SLOP 4
 #define WM_MIN_CONTENT_WIDTH 64U
 #define WM_MIN_CONTENT_HEIGHT 48U
@@ -220,12 +223,22 @@ struct wm_client {
 	gui_protocol_input *input;
 	gui_protocol_output *output;
 	int drain_input;
+	int sync_pending;
+	uint64_t sync_deadline_ms;
 	size_t record_bytes;
 	size_t surface_bytes;
 	uint32_t snapshot_cursor;
 	uint32_t snapshot_end;
 	uint32_t delta_cursor;
 	int snapshot_pending;
+	uint64_t sent_list_seq;
+	uint64_t pending_list_seq;
+	uint64_t acked_list_seq;
+	uint32_t pending_taskbar_page;
+	uint32_t pending_taskbar_pages;
+	uint32_t pending_taskbar_slot_count;
+	uint32_t pending_taskbar_window_count;
+	int pending_taskbar_valid;
 };
 
 typedef struct wm_launch {
@@ -288,6 +301,10 @@ struct wm_server {
 	pid_t shell_pid;
 	int shell_ready;
 	int shell_replacement_started;
+	uint32_t taskbar_page;
+	uint32_t taskbar_pages;
+	uint32_t taskbar_slot_count;
+	uint32_t taskbar_window_count;
 	int diagnostics;
 };
 
@@ -1828,8 +1845,11 @@ static int wm_enqueue_window_list(wm_client *shell, gui_protocol_type type,
 	put_u32(message + 24, window->stack_order);
 	put_u16(message + 28, window->title_bytes);
 	memcpy(message + sizeof(gui_protocol_wire_window_list), window->title, window->title_bytes);
-	return client_enqueue(shell, type, message,
-		sizeof(gui_protocol_wire_window_list) + window->title_bytes);
+	if (client_enqueue(shell, type, message,
+		sizeof(gui_protocol_wire_window_list) + window->title_bytes) < 0)
+		return -1;
+	shell->sent_list_seq++;
+	return 0;
 }
 
 static int wm_notify_ime_state(wm_server *server)
@@ -2287,6 +2307,16 @@ static int client_commit_surface(wm_window *client, gui_protocol_type type, cons
 			gui_surface_destroy(client->server->desktop_snapshot);
 			client->server->desktop_snapshot = NULL;
 			client->server->desktop_snapshot_bytes = 0;
+		}
+		if (client->client->pending_taskbar_valid) {
+			client->client->acked_list_seq = client->client->pending_list_seq;
+			client->server->taskbar_page = client->client->pending_taskbar_page;
+			client->server->taskbar_pages = client->client->pending_taskbar_pages;
+			client->server->taskbar_slot_count =
+				client->client->pending_taskbar_slot_count;
+			client->server->taskbar_window_count =
+				client->client->pending_taskbar_window_count;
+			client->client->pending_taskbar_valid = 0;
 		}
 		client->server->shell_ready = 1;
 	}
@@ -2901,6 +2931,10 @@ static void wm_disconnect_client(wm_server *server, wm_client *client)
 			wm_set_input_owner(server, wm_next_focus(server));
 		client_destroy(client);
 		server->shell_ready = 0;
+		server->taskbar_page = 0;
+		server->taskbar_pages = 0;
+		server->taskbar_slot_count = 0;
+		server->taskbar_window_count = 0;
 		server->shell_replacement_started = 1;
 		if (wm_start_shell(server) < 0 || wm_compose(server) == GUI_FLUSH_ERROR)
 			stop_requested = 1;
@@ -3659,7 +3693,8 @@ static void wm_emit_input(void *context, const gui_input_event *event)
 	wm_deliver_input(state, client, event, keysym, button_changes);
 }
 
-static int wm_read_input(wm_server *server, int descriptor, int mouse)
+static int wm_read_input_count(wm_server *server, int descriptor, int mouse,
+			       int *did_read)
 {
 	union {
 		struct mario_gui_key_event keys[WM_INPUT_BATCH_RECORDS];
@@ -3671,6 +3706,8 @@ static int wm_read_input(wm_server *server, int descriptor, int mouse)
 		ssize_t count = read(descriptor, &records, record_bytes * WM_INPUT_BATCH_RECORDS);
 
 		if (count > 0) {
+			if (did_read != NULL)
+				*did_read = 1;
 			if (mouse)
 				gui_input_normalize_mouse_records(records.mice, count / record_bytes,
 					wm_emit_input, server);
@@ -3686,6 +3723,11 @@ static int wm_read_input(wm_server *server, int descriptor, int mouse)
 			return -1;
 	}
 	return 0;
+}
+
+static int wm_read_input(wm_server *server, int descriptor, int mouse)
+{
+	return wm_read_input_count(server, descriptor, mouse, NULL);
 }
 
 static void window_message(wm_window *client, const gui_protocol_header *header,
@@ -4008,6 +4050,45 @@ static void client_message(void *context, const gui_protocol_header *header,
 		client->server->work_width = get_u32(bytes + 8);
 		client->server->work_height = get_u32(bytes + 12);
 		client->server->work_area_valid = 1;
+		return;
+	}
+	if (header->type == GUI_PROTOCOL_SHELL_TASKBAR_STATE) {
+		uint64_t list_seq;
+
+		if (client->role != GUI_PROTOCOL_ENDPOINT_SHELL) {
+			client_reject(client, header->type, -EPERM);
+			return;
+		}
+		if (payload_bytes != sizeof(gui_protocol_wire_shell_taskbar_state)) {
+			client_reject(client, header->type, -EINVAL);
+			return;
+		}
+		list_seq = get_u64(bytes);
+		if (list_seq > client->sent_list_seq || list_seq < client->acked_list_seq) {
+			client_reject(client, header->type, -EINVAL);
+			return;
+		}
+		client->pending_list_seq = list_seq;
+		client->pending_taskbar_page = get_u32(bytes + 8);
+		client->pending_taskbar_pages = get_u32(bytes + 12);
+		client->pending_taskbar_slot_count = get_u32(bytes + 16);
+		client->pending_taskbar_window_count = get_u32(bytes + 20);
+		client->pending_taskbar_valid = 1;
+		return;
+	}
+	if (header->type == GUI_PROTOCOL_SYNC_REQUEST) {
+		if (client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY) {
+			client_reject(client, header->type, -EPERM);
+			return;
+		}
+		if (payload_bytes != 0) {
+			client_reject(client, header->type, -EINVAL);
+			return;
+		}
+		if (!client->sync_pending) {
+			client->sync_pending = 1;
+			client->sync_deadline_ms = wm_now_ms() + WM_SYNC_TIMEOUT_MS;
+		}
 		return;
 	}
 	if (header->type == GUI_PROTOCOL_WINDOW_STATE_REQUEST) {
@@ -4430,6 +4511,349 @@ static void wm_pinyin_initialize(wm_server *server,
 	}
 }
 
+static int wm_handle_console_state(wm_server *server)
+{
+	uint32_t graphics;
+
+	if (ioctl(server->state.framebuffer, FBIOGET_CONSOLE_STATE, &graphics) < 0)
+		return -1;
+	server->state.graphics = graphics == FB_CONSOLE_GRAPHICS;
+	server->state.scanout_busy = 0;
+	server->state.motion_pending = 0;
+	wm_damage_init(&server->state);
+	gui_region_mark_full(&server->state.damage);
+	if (!server->state.graphics) {
+		/* A stale completed frame is never a readiness signal in text mode. */
+		unlink(WM_READY_PATH);
+	} else {
+		gui_flush_result result = wm_compose(server);
+
+		if (result == GUI_FLUSH_ERROR)
+			return -1;
+		/* EBUSY leaves the prior frame counter and readiness untouched. */
+	}
+	/* A console switch invalidates every physical pressed-state bit. */
+	wm_cancel_capture(server);
+	wm_reset_input_owner(server);
+	return 0;
+}
+
+static int wm_drain_seat_inputs(wm_server *server, short gui_revents,
+				short mouse_revents)
+{
+	if ((gui_revents & POLLIN) && wm_read_input(server, server->state.gui, 0) < 0)
+		return -1;
+	if ((mouse_revents & POLLIN) &&
+	    wm_read_input(server, server->state.mouse, 1) < 0)
+		return -1;
+	if (wm_present_motion(server) < 0)
+		return -1;
+	/* Mouse-driven moves and resizes queue configure messages without I/O. */
+	wm_flush_client_outputs(server);
+	return 0;
+}
+
+static int wm_drain_client_hangup(wm_client *client)
+{
+	uint8_t bytes[WM_CLIENT_INPUT_READ_QUANTUM];
+	unsigned int drained_total = 0;
+
+	while (client->fd >= 0 && client->hello >= 0 &&
+	       drained_total < WM_CLIENT_HANGUP_DRAIN_CAP) {
+		size_t space = gui_protocol_input_space(client->input);
+		ssize_t count = -1;
+		int messages;
+
+		if (space > 0) {
+			count = recv(client->fd, bytes,
+				     space < sizeof(bytes) ? space : sizeof(bytes), 0);
+			if (count > 0) {
+				if (gui_protocol_input_append(client->input, bytes,
+							      (size_t)count) < 0)
+					return -1;
+			} else if (count < 0 && errno != EAGAIN &&
+				   errno != EWOULDBLOCK) {
+				return -1;
+			}
+		}
+		messages = gui_protocol_input_drain(client->input, client_message,
+						    client);
+		if (messages < 0 || client->hello < 0)
+			return -1;
+		/* Peer hangup may reject reply writes (EPIPE); keep draining buffered input. */
+		(void)client_flush(client);
+		drained_total += (unsigned int)messages;
+		if (messages == 0 && count <= 0)
+			break;
+	}
+	client->drain_input = 0;
+	return 0;
+}
+
+static wm_client *wm_active_shell_client(const wm_server *server)
+{
+	for (wm_client *client = server->clients; client != NULL; client = client->next) {
+		if (client->fd >= 0 && client->hello > 0 &&
+		    client->role == GUI_PROTOCOL_ENDPOINT_SHELL)
+			return client;
+	}
+	return NULL;
+}
+
+static int wm_has_pending_client_output(const wm_server *server)
+{
+	for (const wm_client *client = server->clients; client != NULL;
+	     client = client->next) {
+		if (client->fd >= 0 && client->hello >= 0 &&
+		    gui_protocol_output_pending(client->output))
+			return 1;
+	}
+	return 0;
+}
+
+static int wm_has_pending_sync(const wm_server *server)
+{
+	for (const wm_client *client = server->clients; client != NULL;
+	     client = client->next) {
+		if (client->fd >= 0 && client->hello > 0 && client->sync_pending)
+			return 1;
+	}
+	return 0;
+}
+
+static int wm_is_quiescent(const wm_server *server)
+{
+	if (server->state.motion_pending)
+		return 0;
+	for (const wm_client *client = server->clients; client != NULL;
+	     client = client->next) {
+		if (client->fd < 0 || client->hello < 0)
+			continue;
+		if (client->drain_input || gui_protocol_output_pending(client->output))
+			return 0;
+	}
+	if (server->state.graphics &&
+	    (server->state.damage.count != 0 || server->state.scanout_busy))
+		return 0;
+	if (server->shell_pid > 0) {
+		const wm_client *shell = wm_active_shell_client(server);
+
+		if (server->shell_ready != 1 || server->list_pending != 0 ||
+		    shell == NULL || shell->snapshot_pending ||
+		    shell->acked_list_seq != shell->sent_list_seq)
+			return 0;
+	}
+	for (const wm_window *window = server->windows; window != NULL;
+	     window = window->next) {
+		if (window->client->fd < 0 || window->client->hello <= 0 ||
+		    window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
+		    window->window_id == 0 || window->committed == NULL)
+			continue;
+		if (window->transition_pending || window->mode_pending ||
+		    window->state_pending)
+			return 0;
+	}
+	return 1;
+}
+
+static void wm_build_sync_reply(const wm_server *server, int timed_out,
+				gui_protocol_sync_reply *reply)
+{
+	uint32_t window_count = 0;
+	uint32_t focused_window_id = 0;
+	uint32_t flags = 0;
+
+	for (const wm_window *window = server->windows; window != NULL;
+	     window = window->next) {
+		if (window->client->fd >= 0 && window->client->hello > 0 &&
+		    window->client->role == GUI_PROTOCOL_ENDPOINT_ORDINARY &&
+		    window->window_id != 0)
+			window_count++;
+	}
+	if (server->input_owner != NULL &&
+	    server->input_owner->client->fd >= 0 &&
+	    server->input_owner->client->hello > 0 &&
+	    server->input_owner->client->role == GUI_PROTOCOL_ENDPOINT_ORDINARY)
+		focused_window_id = server->input_owner->window_id;
+	if (server->state.graphics)
+		flags |= GUI_PROTOCOL_SYNC_FLAG_GRAPHICS;
+	if (server->shell_ready == 1)
+		flags |= GUI_PROTOCOL_SYNC_FLAG_SHELL_READY;
+	if (timed_out)
+		flags |= GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT;
+	*reply = (gui_protocol_sync_reply) {
+		.frame_number = server->state.frame_number,
+		.window_count = window_count,
+		.focused_window_id = focused_window_id,
+		.flags = flags,
+		.taskbar_page = server->taskbar_page,
+		.taskbar_pages = server->taskbar_pages == 0 && server->shell_ready == 1 ?
+			1U : server->taskbar_pages,
+		.taskbar_slot_count = server->taskbar_slot_count,
+	};
+}
+
+static int wm_complete_sync_requests(wm_server *server)
+{
+	int quiescent;
+	uint64_t now_ms;
+
+	if (!wm_has_pending_sync(server))
+		return 0;
+	if (server->state.graphics) {
+		int did_read_input = 0;
+		int had_output = wm_has_pending_client_output(server);
+		int had_damage = server->state.damage.count != 0 ||
+			server->state.motion_pending;
+		uint64_t previous_frame = server->state.frame_number;
+
+		if (server->state.gui >= 0 &&
+		    wm_read_input_count(server, server->state.gui, 0, &did_read_input) < 0)
+			return -1;
+		if (server->state.mouse >= 0 &&
+		    wm_read_input_count(server, server->state.mouse, 1, &did_read_input) < 0)
+			return -1;
+		if (wm_present_motion(server) < 0)
+			return -1;
+		for (wm_client *client = server->clients; client != NULL;
+		     client = client->next)
+			wm_pump_shell_snapshot(server, client);
+		wm_flush_client_outputs(server);
+		if (did_read_input)
+			return 0;
+		if (!had_damage &&
+		    (server->state.damage.count != 0 ||
+		     server->state.motion_pending ||
+		     server->state.frame_number != previous_frame))
+			return 0;
+		if (!had_output && wm_has_pending_client_output(server))
+			return 0;
+	}
+	quiescent = wm_is_quiescent(server);
+	now_ms = wm_now_ms();
+	for (wm_client *client = server->clients; client != NULL;
+	     client = client->next) {
+		uint8_t frame[GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_sync_reply)];
+		gui_protocol_sync_reply reply;
+		int timed_out;
+
+		if (client->fd < 0 || client->hello <= 0 || !client->sync_pending)
+			continue;
+		timed_out = !quiescent && now_ms >= client->sync_deadline_ms;
+		if (!quiescent && !timed_out)
+			continue;
+		wm_build_sync_reply(server, timed_out, &reply);
+		if (gui_protocol_encode_sync_reply(frame, sizeof(frame), &reply) < 0 ||
+		    gui_protocol_output_enqueue(client->output, frame, sizeof(frame)) < 0 ||
+		    client_flush(client) < 0) {
+			client->sync_pending = 0;
+			client->hello = -1;
+			continue;
+		}
+		client->sync_pending = 0;
+	}
+	return 0;
+}
+
+static int wm_step_poll_events(wm_server *server, struct pollfd *pollfds,
+			       wm_client **poll_clients, size_t poll_count)
+{
+	if (server->state.graphics) {
+		if (wm_drain_seat_inputs(server, pollfds[0].revents,
+					 pollfds[3].revents) < 0)
+			return -1;
+		if ((pollfds[1].revents & POLLPRI) &&
+		    wm_handle_console_state(server) < 0)
+			return -1;
+	} else {
+		if ((pollfds[1].revents & POLLPRI) &&
+		    wm_handle_console_state(server) < 0)
+			return -1;
+		if (wm_drain_seat_inputs(server, pollfds[0].revents,
+					 pollfds[3].revents) < 0)
+			return -1;
+	}
+	for (size_t poll_index = 4; poll_index < poll_count; poll_index++) {
+		wm_client *client = poll_clients[poll_index - 4];
+		uint8_t bytes[WM_CLIENT_INPUT_READ_QUANTUM];
+		ssize_t count = -1;
+		short revents = pollfds[poll_index].revents;
+		int hangup = (revents & (POLLHUP | POLLERR | POLLNVAL)) != 0;
+
+		if (client->fd < 0)
+			continue;
+		if (revents & POLLNVAL) {
+			client->hello = -1;
+		} else {
+			size_t space = gui_protocol_input_space(client->input);
+
+			if (space && (revents & (POLLIN | POLLHUP | POLLERR))) {
+				count = recv(client->fd, bytes,
+					     space < sizeof(bytes) ? space : sizeof(bytes), 0);
+				if (count > 0 &&
+				    gui_protocol_input_append(client->input, bytes,
+							      (size_t)count) < 0)
+					client->hello = -1;
+				if (count == 0)
+					hangup = 1;
+				else if (count < 0 && errno != EAGAIN &&
+					 errno != EWOULDBLOCK)
+					client->hello = -1;
+			}
+			if (hangup && client->fd >= 0 && client->hello >= 0) {
+				(void)wm_drain_client_hangup(client);
+				client->hello = -1;
+			} else if (client->fd >= 0 && client->hello >= 0 &&
+				   (count > 0 || client->drain_input)) {
+				int messages = gui_protocol_input_drain(
+					client->input, client_message, client);
+
+				if (messages < 0 || client_flush(client) < 0)
+					client->hello = -1;
+				/* Retry only a full drain quantum; partial frames must wait for POLLIN. */
+				client->drain_input = messages == 8 &&
+					gui_protocol_input_pending(client->input);
+			}
+			if (client->fd >= 0 && client->hello >= 0 &&
+			    (revents & POLLOUT) && client_flush(client) < 0)
+				client->hello = -1;
+			if (hangup)
+				client->hello = -1;
+		}
+		if (client->hello < 0)
+			wm_disconnect_client(server, client);
+		if (wm_present_motion(server) < 0)
+			return -1;
+	}
+	if ((pollfds[2].revents & POLLIN) && server->state.listener >= 0) {
+		int fd = accept4(server->state.listener, NULL, NULL, SOCK_NONBLOCK);
+
+		if (fd >= 0) {
+			/* A public peer can never acquire the private shell role. */
+			(void)wm_add_client(server, fd, GUI_PROTOCOL_ENDPOINT_ORDINARY);
+		}
+	}
+	for (wm_client *client = server->clients; client != NULL; client = client->next)
+		wm_pump_shell_snapshot(server, client);
+	wm_flush_client_outputs(server);
+	if (server->client_count < server->poll_capacity / 2)
+		(void)wm_poll_resize(server, server->client_count);
+	if (!server->state.scanout_busy && server->state.damage.count != 0 &&
+	    wm_compose(server) == GUI_FLUSH_ERROR)
+		return -1;
+	if (wm_complete_sync_requests(server) < 0)
+		return -1;
+	for (wm_client *client = server->clients; client != NULL;) {
+		wm_client *next = client->next;
+
+		if (client->hello < 0)
+			wm_disconnect_client(server, client);
+		client = next;
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	static gui_appearance appearance;
@@ -4514,6 +4938,9 @@ int main(int argc, char **argv)
 			    (client->role == GUI_PROTOCOL_ENDPOINT_SHELL && server.list_pending != 0)) &&
 			    !gui_protocol_output_pending(client->output)))
 				poll_timeout = 0;
+			else if (client->sync_pending &&
+				 (poll_timeout < 0 || poll_timeout > WM_SYNC_POLL_MS))
+				poll_timeout = WM_SYNC_POLL_MS;
 			if (gui_protocol_output_pending(client->output))
 				events |= POLLOUT;
 			poll_clients[poll_count - 4] = client;
@@ -4532,92 +4959,7 @@ int main(int argc, char **argv)
 				continue;
 			goto out;
 		}
-		if (pollfds[1].revents & POLLPRI) {
-			uint32_t graphics;
-
-			if (ioctl(server.state.framebuffer, FBIOGET_CONSOLE_STATE,
-				  &graphics) < 0)
-				goto out;
-			server.state.graphics = graphics == FB_CONSOLE_GRAPHICS;
-			server.state.scanout_busy = 0;
-			server.state.motion_pending = 0;
-			wm_damage_init(&server.state);
-			gui_region_mark_full(&server.state.damage);
-			if (!server.state.graphics) {
-				/* A stale completed frame is never a readiness signal in text mode. */
-				unlink(WM_READY_PATH);
-			} else {
-				gui_flush_result result = wm_compose(&server);
-
-				if (result == GUI_FLUSH_ERROR)
-					goto out;
-				/* EBUSY leaves the prior frame counter and readiness untouched. */
-			}
-			/* A console switch invalidates every physical pressed-state bit. */
-			wm_cancel_capture(&server);
-			wm_reset_input_owner(&server);
-		}
-		if ((pollfds[0].revents & POLLIN) && wm_read_input(&server, server.state.gui, 0) < 0)
-			goto out;
-		if ((pollfds[3].revents & POLLIN) && wm_read_input(&server, server.state.mouse, 1) < 0)
-			goto out;
-		if (wm_present_motion(&server) < 0)
-			goto out;
-		/* Mouse-driven moves and resizes queue configure messages without I/O. */
-		wm_flush_client_outputs(&server);
-		for (size_t poll_index = 4; poll_index < poll_count; poll_index++) {
-			wm_client *client = poll_clients[poll_index - 4];
-			uint8_t bytes[WM_CLIENT_INPUT_READ_QUANTUM];
-			ssize_t count = -1;
-
-			if (client->fd < 0)
-				continue;
-			size_t space = gui_protocol_input_space(client->input);
-			if (space && (pollfds[poll_index].revents & (POLLIN | POLLHUP | POLLERR))) {
-				count = recv(client->fd, bytes, space < sizeof(bytes) ? space : sizeof(bytes), 0);
-				if (count > 0 && gui_protocol_input_append(client->input,
-									 bytes, count) < 0)
-					client->hello = -1;
-				if (count == 0 ||
-				    (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK))
-					client->hello = -1;
-			}
-			if (client->fd >= 0 && client->hello >= 0 &&
-			    (count > 0 || client->drain_input)) {
-				int messages = gui_protocol_input_drain(client->input,
-					client_message, client);
-
-				if (messages < 0 || client_flush(client) < 0)
-					client->hello = -1;
-				/* Retry only a full drain quantum; partial frames must wait for POLLIN. */
-				client->drain_input = messages == 8 &&
-					gui_protocol_input_pending(client->input);
-			}
-			if (client->fd >= 0 &&
-			    (pollfds[poll_index].revents & POLLOUT) &&
-			    client_flush(client) < 0)
-				client->hello = -1;
-			/* A socket hangup is terminal even if a nonblocking recv() saw EAGAIN. */
-			if (pollfds[poll_index].revents & (POLLHUP | POLLERR | POLLNVAL))
-				client->hello = -1;
-			if (client->hello < 0)
-				wm_disconnect_client(&server, client);
-			if (wm_present_motion(&server) < 0)
-				goto out;
-		}
-		if (pollfds[2].revents & POLLIN) {
-			int fd = accept4(server.state.listener, NULL, NULL, SOCK_NONBLOCK);
-
-			if (fd >= 0) {
-				/* A public peer can never acquire the private shell role. */
-				(void)wm_add_client(&server, fd,
-					GUI_PROTOCOL_ENDPOINT_ORDINARY);
-			}
-		}
-		if (server.client_count < server.poll_capacity / 2)
-			(void)wm_poll_resize(&server, server.client_count);
-		if (!server.state.scanout_busy && server.state.damage.count != 0 &&
-		    wm_compose(&server) == GUI_FLUSH_ERROR)
+		if (wm_step_poll_events(&server, pollfds, poll_clients, poll_count) < 0)
 			goto out;
 	}
 	status = 0;

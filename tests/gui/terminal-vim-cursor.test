@@ -2,7 +2,7 @@ GUI-VISUAL-TEST:
 SERIAL: printf 'padding=16\n' >>/root/.config/mario/terminal.conf
 SERIAL: rm -f /tmp/mario-wm.* /tmp/vcursor.*; /usr/bin/mario-wm >/tmp/mario-wm.log 2>&1 & wm_pid=$!
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 SERIAL-WAIT-FILE: /tmp/mario-wm.ready
 SERIAL: <<FIXTURES
@@ -27,7 +27,7 @@ fi
 status=$?
 printf '\033[2J\033[H'
 test "$status" -eq 0 && touch /tmp/vcursor.done
-while ! test -e /tmp/vcursor.checked; do sleep 1; done
+while ! test -e /tmp/vcursor.checked; do sleep 0.1; done
 SCRIPT
 FIXTURES
 SERIAL: cmp /tmp/vcursor.console /tmp/vcursor.console-expected && printf 'vim cursor: console capabilities unchanged\n'
@@ -72,7 +72,7 @@ GUI-TYPE: :q
 SERIAL-WAIT-FILE: /tmp/vcursor.done
 GUI-CHECK-RECT: 144 112 8 16 248 250 252
 SERIAL: touch /tmp/vcursor.checked
-SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/vcursor.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: child exit 0' /tmp/vcursor.log; do sleep 0.1; done
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$terminal_pid"; kill -TERM "$wm_pid"; wait "$wm_pid"; test ! -e /tmp/mario-wm.started && test -z "$(pgrep -x vim)" && test -z "$(pgrep -x tmux)" && printf 'vim cursor: modes and clean teardown verified\n'
 SERIAL-CHECK: vim cursor: modes and clean teardown verified

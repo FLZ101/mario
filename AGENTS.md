@@ -34,12 +34,17 @@ Building `make app` or `make kernel` alone does not update the bootable ramdisks
 or disk images used by QEMU tests and launch targets. Rebuild the image that
 matches the target under test before running it:
 
-- `make disk-image-vbe_1024x768`: required by GUI tests (`tests/lit_gui_test.py`)
-  and usable for shell/TTY tests (`tests/lit_shell_test.py`,
-  `tests/lit_tty_test.py`).
-- `make disk-image-text`: used by `make net-test` (`tests/net/*.py`) and text
-  launch targets (`make run`, `make quick-run`).
-- `make disk-image-gtk`: used by `make run-gtk` and `make debug-gtk`.
+- `make disk-image-vbe_1024x768`: builds `qemu/hd1-vbe.img` ( plus `hd2.img` /
+  `hd3.img`), required by GUI tests (`tests/lit_gui_test.py`) and VBE media
+  tests.
+- `make disk-image-text`: builds `qemu/hd1-text.img` (plus `hd2.img` /
+  `hd3.img`), required by shell, TTY, and network tests
+  (`tests/lit_shell_test.py`, `tests/lit_tty_test.py`, `make net-test`) and
+  text launch targets (`make run`, `make quick-run`).
+- `make disk-image-gtk`: builds `qemu/hd1-gtk.img` and `qemu/hd3-gtk.img`, used
+  by `make run-gtk` and `make debug-gtk`.
+- `make disk-image`: builds both `qemu/hd1-vbe.img` and `qemu/hd1-text.img`
+  alongside `hd2.img` and `hd3.img`.
 
 Use `.venv/bin/python` (created via `make venv`) when invoking test runners
 directly, and pass targeted test files to `tests/lit_shell_test.py`,

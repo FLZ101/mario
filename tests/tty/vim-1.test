@@ -10,6 +10,8 @@ TTY-SEND-RAW: G
 TTY-SEND-RAW: o
 TTY-SEND: the lazy dog
 TTY-SEND-RAW: \x1b
+TTY-CHECK: <tc/welcome.txt [+]9,17 All | utf-8 dos
+TTY-CHECK: -- INSERT --                                                         ^[
 # This fixture verifies the split layout, not just the edited text.
-SLEEP: 1
+SLEEP: 0.1
 TTY-CHECK-PANEL: vim-1.txt

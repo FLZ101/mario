@@ -33,9 +33,13 @@ environment and REQUIRES-SMP restrictions still apply.
 """
 
 import argparse
+import contextlib
 import os
 import re
+import subprocess
 import sys
+import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -45,8 +49,11 @@ except ImportError:
     print("pexpect is required: pip install pexpect", file=sys.stderr)
     sys.exit(2)
 
+from guest_agent import GuestAgentClient, GuestAgentError, GuestAgentTimeoutError
 from pexpect_utils import make_pexpect_raw, send_line, send_text
 from lit_kernel import (
+    HD1_TEXT_IMAGE,
+    NORMAL_KERNEL_EXE,
     kernel_artifacts,
     rebuild_kernel_batch,
     validate_rebuild_kernel,
@@ -58,9 +65,42 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
 KERNEL = os.path.join(ROOT, "src", "kernel", "kernel.exe")
 INITRD = os.path.join(ROOT, "rd", "rdx")
-HD1_IMAGE = os.path.join(ROOT, "qemu", "hd1.img")
+HD1_IMAGE = os.path.join(ROOT, "qemu", "hd1-text.img")
 HD2_IMAGE = os.path.join(ROOT, "qemu", "hd2.img")
 HD3_IMAGE = os.path.join(ROOT, "qemu", "hd3.img")
+
+POOLABLE_SHELL_ACTIONS = frozenset(
+    {"run", "check", "check-not", "check-regex", "set-timeout", "sleep"}
+)
+ISOLATED_SHELL_TESTS = frozenset(
+    {
+        "dmesg.test",
+        "fb-no-vbe.test",
+        "fltk-filemanager-copy.test",
+        "harddisk.direct.test",
+        "harddisk.gpt.test",
+        "switch-root.test",
+    }
+)
+AGENT_SEND_CHUNK_SIZE = 32
+SCRIPT_WRITE_CHUNK_BYTES = 1024
+STEP_MARKER_PREFIX = "__MARIO_LIT_STEP_"
+STEP_MARKER_SUFFIX = "__"
+POOLED_SCRIPT_PATH = "/tmp/.mario_lit_script.sh"
+_POOL_CLEANUP_SCRIPT = (
+    "/bin/toybox/grep -q ' /proc ' /proc/mounts 2>/dev/null || "
+    "/bin/toybox/mount -t proc proc /proc 2>/dev/null || true; "
+    "/bin/toybox/grep -q ' /sys ' /proc/mounts 2>/dev/null || "
+    "/bin/toybox/mount -t sysfs sysfs /sys 2>/dev/null || true; "
+    "/bin/toybox/grep -q ' /sys/kernel/debug ' /proc/mounts 2>/dev/null || "
+    "/bin/toybox/mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null || true; "
+    "/bin/toybox/rm -rf "
+    "/root/fs-test /root/sbase-test /root/mkfifo-test /root/mknod-test "
+    "/root/readelf-test /root/umask-test /root/blkid-head.img "
+    "/root/redirect.txt /root/err.txt /root/both.txt 2>/dev/null || true"
+)
+_POOL_CONTEXT = threading.local()
+_REBUILD_BUILD_LOCK = threading.Lock()
 
 
 def prompt_pattern(literal):
@@ -303,8 +343,18 @@ def require_files(require_kernel):
 
 
 def qemu_command(
-    qemu, smp, *, cpu="qemu32,+rdrand", cmdline: str | None = "root=/dev/hdc5"
+    qemu,
+    smp,
+    *,
+    cpu="qemu32,+rdrand",
+    cmdline: str | None = "root=/dev/hdc5",
+    kernel_path=None,
+    hd1_image=None,
+    serial="stdio",
+    extra_args=None,
 ):
+    resolved_kernel = KERNEL if kernel_path is None else os.fspath(kernel_path)
+    resolved_hd1 = HD1_IMAGE if hd1_image is None else os.fspath(hd1_image)
     cmd = [
         qemu,
         "-cpu",
@@ -314,23 +364,24 @@ def qemu_command(
         "-m",
         "256M",
         "-kernel",
-        KERNEL,
+        resolved_kernel,
         "-initrd",
         INITRD,
         *(["-append", cmdline] if cmdline else []),
         "-display",
         "none",
-        "-serial",
-        "stdio",
+        *(["-serial", serial] if serial is not None else []),
         "-no-reboot",
         "-no-shutdown",
         "-nic",
         "none",
     ]
+    if extra_args:
+        cmd += list(extra_args)
     cmd += [
         "-snapshot",
         "-drive",
-        f"id=mario-test-hd1,file={HD1_IMAGE},format=raw,if=none",
+        f"id=mario-test-hd1,file={resolved_hd1},format=raw,if=none",
         "-drive",
         f"id=mario-test-hd2,file={HD2_IMAGE},format=raw,if=none",
         "-drive",
@@ -348,8 +399,358 @@ def qemu_command(
     return cmd
 
 
-def start_qemu(qemu, realtime=False, smp=1, expect_halt=None):
-    cmd = qemu_command(qemu, smp)
+def _resolve_boot_artifacts(test, artifacts):
+    kernel_path = KERNEL
+    hd1_path = HD1_IMAGE
+    if isinstance(artifacts, tuple) and len(artifacts) == 2:
+        resolved_kernel, resolved_hd1 = artifacts
+        if test.rebuild_kernel is not None:
+            kernel_path = os.fspath(resolved_kernel)
+            if os.path.abspath(HD1_IMAGE) == os.fspath(HD1_TEXT_IMAGE):
+                hd1_path = os.fspath(resolved_hd1)
+        else:
+            if os.path.abspath(KERNEL) == os.fspath(NORMAL_KERNEL_EXE):
+                kernel_path = os.fspath(resolved_kernel)
+            if os.path.abspath(HD1_IMAGE) == os.fspath(HD1_TEXT_IMAGE):
+                hd1_path = os.fspath(resolved_hd1)
+    return kernel_path, hd1_path
+
+
+def is_poolable_shell_test(test, realtime=False):
+    if realtime:
+        return False
+    if test.rebuild_kernel is not None or test.expect_halt is not None:
+        return False
+    if os.path.basename(test.path) in ISOLATED_SHELL_TESTS:
+        return False
+    if any("switch_root" in command for command in test.runs):
+        return False
+    return all(action in POOLABLE_SHELL_ACTIONS for action, _ in test.actions)
+
+
+def _evaluate_checks(actions, step_outputs=None):
+    output = []
+    failures = []
+    last_success_end = 0
+    report_start = 0
+    saw_failure = False
+    step_index = 0
+
+    def captured_text():
+        chunks = [re.sub(r"\r+\n", "\n", chunk).rstrip("\r\n") for chunk in output]
+        return "\n".join(chunks)
+
+    for action, value in actions:
+        if action == "run":
+            step_out = step_outputs[step_index] if step_outputs is not None else ""
+            step_index += 1
+            if step_out:
+                output.append(f"{value}\n{step_out}")
+            else:
+                output.append(value)
+        elif action in ("sleep", "set-timeout"):
+            continue
+        elif action == "check":
+            text = captured_text()
+            if value in text:
+                last_success_end = len(text)
+            else:
+                if not saw_failure:
+                    report_start = last_success_end
+                    saw_failure = True
+                failures.append(f"CHECK: {value!r}")
+        elif action == "check-not":
+            text = captured_text()
+            if value not in text:
+                last_success_end = len(text)
+            else:
+                if not saw_failure:
+                    report_start = last_success_end
+                    saw_failure = True
+                failures.append(f"CHECK-NOT: {value!r}")
+        elif action == "check-regex":
+            text = captured_text()
+            try:
+                matched = re.search(value, text) is not None
+            except re.error as exc:
+                if not saw_failure:
+                    report_start = last_success_end
+                    saw_failure = True
+                failures.append(f"CHECK-REGEX: {value!r} (invalid regex: {exc})")
+                continue
+            if matched:
+                last_success_end = len(text)
+            else:
+                if not saw_failure:
+                    report_start = last_success_end
+                    saw_failure = True
+                failures.append(f"CHECK-REGEX: {value!r}")
+
+    return failures, captured_text(), report_start
+
+
+def _build_pooled_script(actions):
+    lines = [
+        "export PATH=/bin:/usr/bin:/bin/toybox "
+        "USER=root LOGNAME=root HOME=/root SHELL=/bin/oksh "
+        "TERM=xterm TERMINFO=/usr/share/terminfo "
+        "LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1",
+        "cd /",
+    ]
+    run_count = 0
+    timeout = DEFAULT_TIMEOUT
+    total_timeout = 0.0
+    for action, value in actions:
+        if action == "set-timeout":
+            timeout = float(value)
+        elif action == "sleep":
+            seconds = float(value)
+            lines.append(f"/bin/toybox/sleep {seconds:g}")
+            total_timeout += seconds + 5.0
+        elif action == "run":
+            lines.append(
+                f"/bin/toybox/printf '\\n{STEP_MARKER_PREFIX}{run_count}"
+                f"{STEP_MARKER_SUFFIX}\\n'"
+            )
+            lines.append(value)
+            run_count += 1
+            total_timeout += timeout
+    lines.append(
+        f"/bin/toybox/printf '\\n{STEP_MARKER_PREFIX}{run_count}"
+        f"{STEP_MARKER_SUFFIX}\\n'"
+    )
+    script = "\n".join(lines) + "\n"
+    exec_timeout = max(float(timeout), min(600.0, max(30.0, total_timeout)))
+    return script, run_count, exec_timeout
+
+
+def _split_pooled_output(raw_text, run_count):
+    normalized = re.sub(r"\r+\n", "\n", raw_text)
+    step_outputs = []
+    cursor = 0
+    for index in range(run_count):
+        start_marker = f"{STEP_MARKER_PREFIX}{index}{STEP_MARKER_SUFFIX}\n"
+        end_marker = f"\n{STEP_MARKER_PREFIX}{index + 1}{STEP_MARKER_SUFFIX}\n"
+        start_pos = normalized.find(start_marker, cursor)
+        if start_pos == -1:
+            step_outputs.append(normalized[cursor:])
+            cursor = len(normalized)
+            continue
+        content_start = start_pos + len(start_marker)
+        end_pos = normalized.find(end_marker, content_start)
+        if end_pos == -1:
+            step_outputs.append(normalized[content_start:])
+            cursor = len(normalized)
+        else:
+            step_outputs.append(normalized[content_start:end_pos])
+            cursor = end_pos + 1
+    return step_outputs
+
+
+class PooledShellSession:
+    def __init__(self, qemu, smp, kernel_path=None, hd1_image=None):
+        self.qemu = qemu
+        self.smp = smp
+        self.kernel_path = kernel_path
+        self.hd1_image = hd1_image
+        self.tempdir = None
+        self.agent_sock = None
+        self.qemu_log_path = None
+        self.qemu_log_file = None
+        self.proc = None
+        self.agent = None
+        self.dirty = False
+
+    def ensure_started(self):
+        if (
+            self.proc is not None
+            and self.proc.poll() is None
+            and self.agent is not None
+        ):
+            if self.dirty:
+                try:
+                    self.reset_between_tests()
+                    return
+                except Exception:
+                    self.close()
+            else:
+                return
+        self.close()
+        self._start()
+
+    def _start(self):
+        self.tempdir = tempfile.TemporaryDirectory(prefix="mario-shell-pool-")
+        workdir = self.tempdir.name
+        self.agent_sock = os.path.join(workdir, "agent.sock")
+        self.qemu_log_path = os.path.join(workdir, "qemu.log")
+        cmd = qemu_command(
+            self.qemu,
+            self.smp,
+            cmdline="root=/dev/hdc5 mario.test=1",
+            kernel_path=self.kernel_path,
+            hd1_image=self.hd1_image,
+            serial="null",
+            extra_args=[
+                "-chardev",
+                f"socket,id=mario-agent,path={self.agent_sock},server=on,wait=off",
+                "-serial",
+                "chardev:mario-agent",
+            ],
+        )
+        self.qemu_log_file = open(self.qemu_log_path, "w", encoding="utf-8")
+        self.proc = subprocess.Popen(
+            cmd,
+            cwd=ROOT,
+            stdout=self.qemu_log_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        self.agent = GuestAgentClient(
+            self.agent_sock, send_chunk_size=AGENT_SEND_CHUNK_SIZE
+        )
+        try:
+            self.agent.connect(timeout=30.0)
+        except Exception:
+            self.close()
+            raise
+        self.dirty = False
+
+    def reset_between_tests(self):
+        if self.agent is None:
+            raise GuestAgentError("pooled guest agent is not connected")
+        self.agent.exec(_POOL_CLEANUP_SCRIPT, timeout=10.0)
+        self.agent.reset(keep_wm=False, timeout=15.0)
+        self.dirty = False
+
+    def _upload_script(self, script):
+        data = script.encode("utf-8")
+        if len(data) <= SCRIPT_WRITE_CHUNK_BYTES:
+            self.agent.write_file(POOLED_SCRIPT_PATH, data, mode=0o700, timeout=15.0)
+            return
+        first_chunk = data[:SCRIPT_WRITE_CHUNK_BYTES]
+        self.agent.write_file(POOLED_SCRIPT_PATH, first_chunk, mode=0o700, timeout=15.0)
+        for offset in range(
+            SCRIPT_WRITE_CHUNK_BYTES, len(data), SCRIPT_WRITE_CHUNK_BYTES
+        ):
+            chunk = data[offset : offset + SCRIPT_WRITE_CHUNK_BYTES]
+            chunk_path = f"{POOLED_SCRIPT_PATH}.part"
+            self.agent.write_file(chunk_path, chunk, mode=0o600, timeout=15.0)
+            res = self.agent.exec(
+                f"/bin/toybox/cat {chunk_path} >> {POOLED_SCRIPT_PATH} && "
+                f"/bin/toybox/rm -f {chunk_path}",
+                timeout=10.0,
+            )
+            if res.exit_code != 0:
+                raise GuestAgentError(
+                    f"failed appending pooled script chunk: {res.output}"
+                )
+
+    def run_test(self, test):
+        self.ensure_started()
+        script, run_count, exec_timeout = _build_pooled_script(test.actions)
+        if run_count == 0:
+            for action, value in test.actions:
+                if action == "sleep":
+                    time.sleep(float(value))
+            return _evaluate_checks(test.actions, [])
+
+        self.dirty = True
+        try:
+            self._upload_script(script)
+            result = self.agent.exec(
+                f"/bin/oksh {POOLED_SCRIPT_PATH} </dev/ttyS0",
+                timeout=exec_timeout,
+            )
+        except GuestAgentTimeoutError as exc:
+            self.close()
+            raise PexpectTimeout(str(exc)) from None
+        except GuestAgentError:
+            self.close()
+            raise
+
+        step_outputs = _split_pooled_output(result.output, run_count)
+        return _evaluate_checks(test.actions, step_outputs)
+
+    def close(self):
+        if self.agent is not None:
+            try:
+                self.agent.close()
+            except Exception:
+                pass
+            self.agent = None
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            self.proc = None
+        if self.qemu_log_file is not None:
+            try:
+                self.qemu_log_file.close()
+            except OSError:
+                pass
+            self.qemu_log_file = None
+        if self.tempdir is not None:
+            self.tempdir.cleanup()
+            self.tempdir = None
+        self.dirty = False
+
+
+class ShellWorkerPool:
+    def __init__(self, qemu, smp):
+        self.qemu = qemu
+        self.smp = smp
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._sessions = []
+
+    def session_for_current_thread(self, kernel_path=None, hd1_image=None):
+        session = getattr(self._local, "session", None)
+        if (
+            session is None
+            or session.kernel_path != kernel_path
+            or session.hd1_image != hd1_image
+        ):
+            if session is not None:
+                session.close()
+            session = PooledShellSession(
+                self.qemu,
+                self.smp,
+                kernel_path=kernel_path,
+                hd1_image=hd1_image,
+            )
+            self._local.session = session
+            with self._lock:
+                self._sessions.append(session)
+        return session
+
+    def close(self):
+        with self._lock:
+            sessions = list(self._sessions)
+            self._sessions.clear()
+        for session in sessions:
+            session.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
+
+def start_qemu(
+    qemu,
+    realtime=False,
+    smp=1,
+    expect_halt=None,
+    *,
+    kernel_path=None,
+    hd1_image=None,
+):
+    cmd = qemu_command(qemu, smp, kernel_path=kernel_path, hd1_image=hd1_image)
     child = pexpect.spawn(cmd[0], cmd[1:], encoding="latin-1", timeout=30)
     make_pexpect_raw(child)
     if realtime:
@@ -372,19 +773,64 @@ def start_qemu(qemu, realtime=False, smp=1, expect_halt=None):
 def run_lit_test(test, qemu, realtime=False, smp=1, elapsed_out=None):
     # Start a fresh QEMU for this test so an SMP configuration from one case
     # cannot leak into the next case.
-    with kernel_artifacts(test.rebuild_kernel):
+    with (
+        _REBUILD_BUILD_LOCK
+        if test.rebuild_kernel is not None
+        else contextlib.nullcontext()
+    ):
+        artifacts_ctx = kernel_artifacts(test.rebuild_kernel)
+        artifacts = artifacts_ctx.__enter__()
+    try:
         # Time only the QEMU run inside kernel_artifacts() so lock waits and
         # REBUILD-KERNEL build/restore steps are excluded from [elapsed].
+        kernel_path, hd1_path = _resolve_boot_artifacts(test, artifacts)
         started = time.monotonic()
         try:
-            return _run_lit_test_locked(test, qemu, realtime, smp)
+            if (
+                kernel_path == KERNEL
+                and hd1_path == HD1_IMAGE
+                and getattr(_POOL_CONTEXT, "pool", None) is None
+            ):
+                return _run_lit_test_locked(test, qemu, realtime, smp)
+            return _run_lit_test_locked(
+                test,
+                qemu,
+                realtime,
+                smp,
+                kernel_path=kernel_path,
+                hd1_image=hd1_path,
+            )
         finally:
             if elapsed_out is not None:
                 elapsed_out.append(time.monotonic() - started)
+    finally:
+        artifacts_ctx.__exit__(*sys.exc_info())
 
 
-def _run_lit_test_locked(test, qemu, realtime, smp):
-    child, output = start_qemu(qemu, realtime, smp, test.expect_halt)
+def _run_lit_test_locked(
+    test,
+    qemu,
+    realtime,
+    smp,
+    *,
+    kernel_path=None,
+    hd1_image=None,
+):
+    pool = getattr(_POOL_CONTEXT, "pool", None)
+    if pool is not None and is_poolable_shell_test(test, realtime=realtime):
+        session = pool.session_for_current_thread(
+            kernel_path=kernel_path, hd1_image=hd1_image
+        )
+        return session.run_test(test)
+
+    child, output = start_qemu(
+        qemu,
+        realtime,
+        smp,
+        test.expect_halt,
+        kernel_path=kernel_path,
+        hd1_image=hd1_image,
+    )
     prompts = [PROMPT]
     timeout = DEFAULT_TIMEOUT
     failures = []
@@ -618,29 +1064,66 @@ def main():
     # Parallel QEMU output would interleave, so only stream in serial mode.
     realtime = args.verbose and args.jobs == 1
 
-    def execute(test):
-        return run_one(test, args.qemu, args.smp, realtime)
+    def execute(test, pool=None):
+        previous_pool = getattr(_POOL_CONTEXT, "pool", None)
+        _POOL_CONTEXT.pool = pool
+        try:
+            return run_one(test, args.qemu, args.smp, realtime)
+        finally:
+            _POOL_CONTEXT.pool = previous_pool
 
-    # Run ordinary shared-kernel fixtures across all worker threads first, then
-    # execute exclusive REBUILD-KERNEL fixtures in one batch at the end so
-    # workers never park on LOCK_EX and normal artifacts are restored once.
     ordinary = [test for test in runnable if test.rebuild_kernel is None]
     rebuilds = [test for test in runnable if test.rebuild_kernel is not None]
 
+    def _schedule_priority(test):
+        base = os.path.basename(test.path)
+        max_timeout = max(
+            (float(value) for action, value in test.actions if action == "set-timeout"),
+            default=float(DEFAULT_TIMEOUT),
+        )
+        heavy = (
+            "stress" in base
+            or "perf" in base
+            or "reclaim" in base
+            or "filemanager" in base
+            or base.startswith("python")
+        )
+        return (
+            -max_timeout,
+            0 if heavy else 1,
+            0 if not is_poolable_shell_test(test, realtime=realtime) else 1,
+            test.path,
+        )
+
     if ordinary:
-        if args.jobs == 1:
-            for result in map(execute, ordinary):
-                failed = report_one(*result, args.verbose) or failed
-        else:
-            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-                futures = [pool.submit(execute, test) for test in ordinary]
-                for future in as_completed(futures):
-                    failed = report_one(*future.result(), args.verbose) or failed
+        scheduled = (
+            sorted(ordinary, key=_schedule_priority) if args.jobs > 1 else ordinary
+        )
+        with ShellWorkerPool(args.qemu, args.smp) as shell_pool:
+            if args.jobs == 1:
+                for test in scheduled:
+                    result = execute(test, shell_pool)
+                    failed = report_one(*result, args.verbose) or failed
+            else:
+                with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                    futures = [
+                        pool.submit(execute, test, shell_pool) for test in scheduled
+                    ]
+                    for future in as_completed(futures):
+                        failed = report_one(*future.result(), args.verbose) or failed
 
     if rebuilds:
         with rebuild_kernel_batch():
-            for test in rebuilds:
-                failed = report_one(*execute(test), args.verbose) or failed
+            if args.jobs == 1 or len(rebuilds) == 1:
+                for test in rebuilds:
+                    failed = report_one(*execute(test), args.verbose) or failed
+            else:
+                with ThreadPoolExecutor(
+                    max_workers=min(args.jobs, len(rebuilds))
+                ) as pool:
+                    futures = [pool.submit(execute, test) for test in rebuilds]
+                    for future in as_completed(futures):
+                        failed = report_one(*future.result(), args.verbose) or failed
 
     if failed:
         sys.exit(1)

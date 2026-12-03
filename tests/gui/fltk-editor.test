@@ -2,7 +2,7 @@ GUI-VISUAL-TEST:
 TIMEOUT: 10
 SERIAL: rm -f /tmp/mario-wm.* /tmp/fltk-editor.*; mkdir -p '/tmp/fltk fixtures'; printf 'demo\n' >'/tmp/fltk fixtures/test file.txt'; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: for attempt in 1 2 3 4 5; do grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log && break; sleep 1; done
+SERIAL: for attempt in $(seq 1 50); do grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log && break; sleep 0.1; done
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: (cd '/tmp/fltk fixtures' && exec /usr/bin/test/fltk-editor.exe) >/tmp/fltk-editor.log 2>&1 & echo $! >/tmp/fltk-editor.pid

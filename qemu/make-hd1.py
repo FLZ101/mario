@@ -6,9 +6,25 @@ import mkdisk
 GRUB = Path("grub4dos-0.4.6a")
 MENU = Path(os.environ.get("MARIO_BOOT_MENU", GRUB / "menu.lst"))
 GTK = os.environ.get("MARIO_HD1_GTK") == "1"
+KERNEL_EXE = Path(os.environ.get("MARIO_KERNEL_EXE", "../src/kernel/kernel.exe"))
+BOOT_BIN = KERNEL_EXE.parent.parent / "boot" / "boot.bin"
+
+
+def _default_hd1_name(gtk: bool, menu: Path) -> str:
+    if gtk:
+        return "hd1-gtk"
+    explicit = os.environ.get("MARIO_HD1_NAME")
+    if explicit:
+        return explicit
+    if menu.name == "menu.lst.text":
+        return "hd1-text"
+    if menu.name == "menu.lst.vbe_1920x1080":
+        return "hd1-vbe-1080p"
+    return "hd1-vbe"
+
 
 disk = mkdisk.Disk(
-    name="hd1-gtk" if GTK else "hd1",
+    name=_default_hd1_name(GTK, MENU),
     size_mib=400,
     label="dos",
     boot_mbr=GRUB / "grldr.mbr",
@@ -32,8 +48,8 @@ disk = mkdisk.Disk(
             100,
             "fat32",
             content=(
-                (Path("../src/kernel/kernel.exe"), "/"),
-                (Path("../src/boot/boot.bin"), "/"),
+                (KERNEL_EXE, "/"),
+                (BOOT_BIN, "/"),
                 (Path("../rd/rdx-gtk" if GTK else "../rd/rdx"), "/rdx"),
                 (Path("hd1/p7"), "/"),
             ),

@@ -18,8 +18,11 @@ from lit_gui_test import (
     GuiTestError,
     Qmp,
     _run_test_locked,
+    qemu_command,
     retain_boot_failure_diagnostics,
+    run_test,
 )
+from guest_agent import GuestAgentTimeoutError
 
 
 class GuiBootDiagnosticTests(unittest.TestCase):
@@ -158,6 +161,85 @@ class GuiBootDiagnosticTests(unittest.TestCase):
         mocked["send_line"].assert_not_called()
         child.close.assert_called_once_with(force=True)
         qmp.close.assert_called_once_with()
+
+    def test_agent_boot_timeout_retains_diagnostics_and_cleans_sockets(self):
+        directory = self.root / "out"
+        with ExitStack() as stack:
+            mocked = {
+                name: stack.enter_context(patch(f"lit_gui_test.{name}"))
+                for name in (
+                    "pexpect.spawn",
+                    "make_pexpect_raw",
+                    "Qmp",
+                    "GuestAgentClient",
+                    "time.sleep",
+                    "retain_boot_failure_diagnostics",
+                )
+            }
+            child = mocked["pexpect.spawn"].return_value
+            qmp = mocked["Qmp"].return_value
+            agent = mocked["GuestAgentClient"].return_value
+            child.before = "kernel boot\n"
+            child.read_nonblocking.return_value = "init test-agent\n"
+            agent.connect.side_effect = GuestAgentTimeoutError("agent stalled")
+            mocked["retain_boot_failure_diagnostics"].return_value = directory
+            with self.assertRaisesRegex(
+                GuiTestError, r"boot agent timed out.*before fixture actions"
+            ) as failure:
+                _run_test_locked(self.test, "qemu", 9, 2, use_agent=True)
+        self.assertIn(str(directory), str(failure.exception))
+        self.assertIn("init test-agent", str(failure.exception))
+        mocked["retain_boot_failure_diagnostics"].assert_called_once_with(
+            self.test, qmp, "kernel boot\ninit test-agent\n", 9
+        )
+        agent.close.assert_called_once_with()
+        child.close.assert_called_once_with(force=True)
+        qmp.close.assert_called_once_with()
+
+    def test_qemu_command_supports_agent_socket_and_hd1_override(self):
+        selftest_hd1 = self.root / "hd1-selftest.img"
+        cmd = qemu_command(
+            "qemu-system-i386",
+            "/tmp/qmp.sock",
+            2,
+            agent_path="/tmp/agent.sock",
+            hd1_path=selftest_hd1,
+        )
+        self.assertEqual(cmd[1:3], ["-cpu", "max"])
+        stdio_idx = cmd.index("stdio")
+        agent_idx = cmd.index("chardev:gui-agent")
+        self.assertLess(stdio_idx, agent_idx)
+        self.assertIn(
+            "socket,id=gui-agent,path=/tmp/agent.sock,server=on,wait=off", cmd
+        )
+        self.assertIn(f"id=gui-hd1,file={selftest_hd1},format=raw,if=none", cmd)
+
+    def test_run_test_forwards_selftest_hd1_artifact(self):
+        selftest_fixture = self.root / "selftest.test"
+        selftest_fixture.write_text(
+            "REBUILD-KERNEL: selftest-fb-write-chunks\nEXIT:\n",
+            encoding="utf-8",
+        )
+        parsed = GuiTest(selftest_fixture).parse()
+        artifact_hd1 = self.root / "hd1-selftest-fb-write-chunks.img"
+        with (
+            patch("lit_gui_test.kernel_artifacts") as artifacts_ctx,
+            patch("lit_gui_test._run_test_locked", return_value=[]) as locked,
+        ):
+            artifacts_ctx.return_value.__enter__.return_value = (
+                self.root / "kernel.exe",
+                artifact_hd1,
+            )
+            failures = run_test(parsed, "qemu", 3, 2)
+        self.assertEqual(failures, [])
+        locked.assert_called_once_with(
+            parsed,
+            "qemu",
+            3,
+            2,
+            hd1_path=artifact_hd1,
+            use_agent=True,
+        )
 
 
 class QmpDeadlineTests(unittest.TestCase):

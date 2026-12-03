@@ -27,7 +27,8 @@ from mpv_video_test import (
     vbe_boot_disk,
 )
 from lit_gui_test import GuiTestError, Qmp, qemu_command, send_key
-from lit_shell_test import BOOT_PROMPT, HD1_IMAGE, QEMU
+from lit_kernel import HD1_VBE_IMAGE
+from lit_shell_test import BOOT_PROMPT, QEMU
 from pexpect_utils import make_pexpect_raw
 
 
@@ -201,10 +202,7 @@ def captured_beeps(logs, timer_us):
 def run_case(args, logs, probe, name, boot, media):
     logs.mkdir()
     qmp = Qmp(str(logs / "qmp.sock"))
-    command = [
-        arg.replace(HD1_IMAGE, str(boot))
-        for arg in qemu_command(QEMU, qmp.path, args.smp)
-    ]
+    command = qemu_command(QEMU, qmp.path, args.smp, hd1_path=boot)
     command += [
         "-cpu",
         "max",
@@ -375,7 +373,7 @@ def main():
         parser.error("--timer-us must be positive")
     if args.kernel is not None and not args.kernel.is_file():
         parser.error("--kernel must identify a built kernel executable")
-    if not MPV.is_file() or not Path(HD1_IMAGE).is_file():
+    if not MPV.is_file() or not HD1_VBE_IMAGE.is_file():
         parser.error("build the applications and disk images first")
     logs = Path(tempfile.mkdtemp(prefix="mario-mpv-sync-"))
     probe = logs / "wav-timing.so"

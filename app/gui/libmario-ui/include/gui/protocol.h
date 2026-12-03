@@ -12,6 +12,9 @@
 #define GUI_PROTOCOL_CAP_BUTTON_CHANGES 0x00000004U
 #define GUI_PROTOCOL_CAP_TEXT_COMMIT 0x00000008U
 #define GUI_PROTOCOL_CAP_TEXT_CURSOR 0x00000010U
+#define GUI_PROTOCOL_SYNC_FLAG_GRAPHICS (1U << 0)
+#define GUI_PROTOCOL_SYNC_FLAG_SHELL_READY (1U << 1)
+#define GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT (1U << 2)
 #define GUI_PROTOCOL_HEADER_SIZE 8U
 #define GUI_PROTOCOL_MIN_MESSAGE_SIZE GUI_PROTOCOL_HEADER_SIZE
 #define GUI_PROTOCOL_MAX_MESSAGE_SIZE 65536U
@@ -68,6 +71,9 @@ typedef enum {
 	GUI_PROTOCOL_TEXT_COMMIT,
 	GUI_PROTOCOL_IME_STATE,
 	GUI_PROTOCOL_WINDOW_TEXT_CURSOR,
+	GUI_PROTOCOL_SHELL_TASKBAR_STATE,
+	GUI_PROTOCOL_SYNC_REQUEST,
+	GUI_PROTOCOL_SYNC_REPLY,
 } gui_protocol_type;
 
 typedef enum {
@@ -294,6 +300,24 @@ typedef struct __attribute__((packed)) {
 	uint16_t reserved_le;
 } gui_protocol_wire_text_commit;
 
+typedef struct __attribute__((packed)) {
+	uint64_t list_seq_le;
+	uint32_t page_le;
+	uint32_t pages_le;
+	uint32_t slot_count_le;
+	uint32_t window_count_le;
+} gui_protocol_wire_shell_taskbar_state;
+
+typedef struct __attribute__((packed)) {
+	uint64_t frame_number_le;
+	uint32_t window_count_le;
+	uint32_t focused_window_id_le;
+	uint32_t flags_le;
+	uint32_t taskbar_page_le;
+	uint32_t taskbar_pages_le;
+	uint32_t taskbar_slot_count_le;
+} gui_protocol_wire_sync_reply;
+
 typedef struct {
 	uint32_t length;
 	gui_protocol_type type;
@@ -309,6 +333,24 @@ typedef struct {
 	const uint8_t *text;
 	size_t text_bytes;
 } gui_protocol_text_commit;
+
+typedef struct {
+	uint64_t list_seq;
+	uint32_t page;
+	uint32_t pages;
+	uint32_t slot_count;
+	uint32_t window_count;
+} gui_protocol_shell_taskbar_state;
+
+typedef struct {
+	uint64_t frame_number;
+	uint32_t window_count;
+	uint32_t focused_window_id;
+	uint32_t flags;
+	uint32_t taskbar_page;
+	uint32_t taskbar_pages;
+	uint32_t taskbar_slot_count;
+} gui_protocol_sync_reply;
 
 typedef struct gui_protocol_input gui_protocol_input;
 typedef struct gui_protocol_output gui_protocol_output;
@@ -355,6 +397,10 @@ GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_text_commit) == 8,
 	       "GUI protocol text commit header size");
 GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_window_text_cursor) == 20,
 	       "GUI protocol text cursor size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_shell_taskbar_state) == 24,
+	       "GUI protocol shell taskbar state size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_sync_reply) == 32,
+	       "GUI protocol sync reply size");
 
 #undef GUI_PROTOCOL_ASSERT
 
@@ -373,6 +419,18 @@ int gui_protocol_encode_text_commit(void *buffer, size_t buffer_bytes,
 				    size_t text_bytes);
 int gui_protocol_decode_text_commit(const void *buffer, size_t buffer_bytes,
 				    gui_protocol_text_commit *commit);
+int gui_protocol_encode_shell_taskbar_state(
+	void *buffer, size_t buffer_bytes,
+	const gui_protocol_shell_taskbar_state *state);
+int gui_protocol_decode_shell_taskbar_state(
+	const void *buffer, size_t buffer_bytes,
+	gui_protocol_shell_taskbar_state *state);
+int gui_protocol_encode_sync_request(void *buffer, size_t buffer_bytes);
+int gui_protocol_decode_sync_request(const void *buffer, size_t buffer_bytes);
+int gui_protocol_encode_sync_reply(void *buffer, size_t buffer_bytes,
+				   const gui_protocol_sync_reply *reply);
+int gui_protocol_decode_sync_reply(const void *buffer, size_t buffer_bytes,
+				   gui_protocol_sync_reply *reply);
 gui_protocol_input *gui_protocol_input_create(void);
 void gui_protocol_input_destroy(gui_protocol_input *input);
 int gui_protocol_input_append(gui_protocol_input *input, const void *bytes,

@@ -15,6 +15,12 @@ static void gui_protocol_put_u32(uint8_t *buffer, uint32_t value)
 		buffer[index] = (uint8_t)(value >> (index * 8));
 }
 
+static void gui_protocol_put_u64(uint8_t *buffer, uint64_t value)
+{
+	for (unsigned int index = 0; index < 8; index++)
+		buffer[index] = (uint8_t)(value >> (index * 8));
+}
+
 static uint16_t gui_protocol_get_u16(const uint8_t *buffer)
 {
 	return (uint16_t)buffer[0] | (uint16_t)buffer[1] << 8;
@@ -29,9 +35,18 @@ static uint32_t gui_protocol_get_u32(const uint8_t *buffer)
 	return value;
 }
 
+static uint64_t gui_protocol_get_u64(const uint8_t *buffer)
+{
+	uint64_t value = 0;
+
+	for (unsigned int index = 0; index < 8; index++)
+		value |= (uint64_t)buffer[index] << (index * 8);
+	return value;
+}
+
 static int gui_protocol_type_valid(uint16_t type)
 {
-	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_WINDOW_TEXT_CURSOR;
+	return type >= GUI_PROTOCOL_HELLO && type <= GUI_PROTOCOL_SYNC_REPLY;
 }
 
 int gui_protocol_text_valid(const void *text, size_t text_bytes)
@@ -267,5 +282,161 @@ int gui_protocol_decode_hello(const void *buffer, size_t buffer_bytes,
 	}
 	hello->major = gui_protocol_get_u16(bytes + GUI_PROTOCOL_HEADER_SIZE);
 	hello->minor = gui_protocol_get_u16(bytes + GUI_PROTOCOL_HEADER_SIZE + 2);
+	return 0;
+}
+
+int gui_protocol_encode_shell_taskbar_state(
+	void *buffer, size_t buffer_bytes,
+	const gui_protocol_shell_taskbar_state *state)
+{
+	uint8_t *bytes = buffer;
+	uint32_t length;
+
+	if (buffer == NULL || state == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (gui_protocol_message_length(
+		    sizeof(gui_protocol_wire_shell_taskbar_state), &length) < 0 ||
+	    buffer_bytes < length) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	if (gui_protocol_encode_header(
+		    buffer, buffer_bytes, GUI_PROTOCOL_SHELL_TASKBAR_STATE,
+		    sizeof(gui_protocol_wire_shell_taskbar_state)) < 0)
+		return -1;
+	gui_protocol_put_u64(bytes + GUI_PROTOCOL_HEADER_SIZE, state->list_seq);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 8, state->page);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 12, state->pages);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 16, state->slot_count);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 20, state->window_count);
+	return 0;
+}
+
+int gui_protocol_decode_shell_taskbar_state(
+	const void *buffer, size_t buffer_bytes,
+	gui_protocol_shell_taskbar_state *state)
+{
+	const uint8_t *bytes = buffer;
+	gui_protocol_header header;
+
+	if (state == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (gui_protocol_decode_header(buffer, buffer_bytes, &header) < 0)
+		return -1;
+	if (header.type != GUI_PROTOCOL_SHELL_TASKBAR_STATE ||
+	    header.length != GUI_PROTOCOL_HEADER_SIZE +
+		    sizeof(gui_protocol_wire_shell_taskbar_state) ||
+	    buffer_bytes < header.length) {
+		errno = EPROTO;
+		return -1;
+	}
+	state->list_seq = gui_protocol_get_u64(bytes + GUI_PROTOCOL_HEADER_SIZE);
+	state->page = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 8);
+	state->pages = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 12);
+	state->slot_count = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 16);
+	state->window_count = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 20);
+	return 0;
+}
+
+int gui_protocol_encode_sync_request(void *buffer, size_t buffer_bytes)
+{
+	if (buffer == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	return gui_protocol_encode_header(buffer, buffer_bytes,
+					  GUI_PROTOCOL_SYNC_REQUEST, 0);
+}
+
+int gui_protocol_decode_sync_request(const void *buffer, size_t buffer_bytes)
+{
+	gui_protocol_header header;
+
+	if (gui_protocol_decode_header(buffer, buffer_bytes, &header) < 0)
+		return -1;
+	if (header.type != GUI_PROTOCOL_SYNC_REQUEST ||
+	    header.length != GUI_PROTOCOL_HEADER_SIZE ||
+	    buffer_bytes < header.length) {
+		errno = EPROTO;
+		return -1;
+	}
+	return 0;
+}
+
+int gui_protocol_encode_sync_reply(void *buffer, size_t buffer_bytes,
+				   const gui_protocol_sync_reply *reply)
+{
+	uint8_t *bytes = buffer;
+	uint32_t length;
+	const uint32_t allowed_flags = GUI_PROTOCOL_SYNC_FLAG_GRAPHICS |
+		GUI_PROTOCOL_SYNC_FLAG_SHELL_READY |
+		GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT;
+
+	if (buffer == NULL || reply == NULL || (reply->flags & ~allowed_flags) != 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (gui_protocol_message_length(sizeof(gui_protocol_wire_sync_reply), &length) <
+	    0 || buffer_bytes < length) {
+		errno = EMSGSIZE;
+		return -1;
+	}
+	if (gui_protocol_encode_header(buffer, buffer_bytes, GUI_PROTOCOL_SYNC_REPLY,
+				       sizeof(gui_protocol_wire_sync_reply)) < 0)
+		return -1;
+	gui_protocol_put_u64(bytes + GUI_PROTOCOL_HEADER_SIZE, reply->frame_number);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 8, reply->window_count);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 12,
+			     reply->focused_window_id);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 16, reply->flags);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 20, reply->taskbar_page);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 24, reply->taskbar_pages);
+	gui_protocol_put_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 28,
+			     reply->taskbar_slot_count);
+	return 0;
+}
+
+int gui_protocol_decode_sync_reply(const void *buffer, size_t buffer_bytes,
+				   gui_protocol_sync_reply *reply)
+{
+	const uint8_t *bytes = buffer;
+	gui_protocol_header header;
+	const uint32_t allowed_flags = GUI_PROTOCOL_SYNC_FLAG_GRAPHICS |
+		GUI_PROTOCOL_SYNC_FLAG_SHELL_READY |
+		GUI_PROTOCOL_SYNC_FLAG_TIMED_OUT;
+	uint32_t flags;
+
+	if (reply == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (gui_protocol_decode_header(buffer, buffer_bytes, &header) < 0)
+		return -1;
+	if (header.type != GUI_PROTOCOL_SYNC_REPLY ||
+	    header.length != GUI_PROTOCOL_HEADER_SIZE +
+		    sizeof(gui_protocol_wire_sync_reply) ||
+	    buffer_bytes < header.length) {
+		errno = EPROTO;
+		return -1;
+	}
+	flags = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 16);
+	if ((flags & ~allowed_flags) != 0) {
+		errno = EPROTO;
+		return -1;
+	}
+	reply->frame_number = gui_protocol_get_u64(bytes + GUI_PROTOCOL_HEADER_SIZE);
+	reply->window_count = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 8);
+	reply->focused_window_id =
+		gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 12);
+	reply->flags = flags;
+	reply->taskbar_page = gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 20);
+	reply->taskbar_pages =
+		gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 24);
+	reply->taskbar_slot_count =
+		gui_protocol_get_u32(bytes + GUI_PROTOCOL_HEADER_SIZE + 28);
 	return 0;
 }

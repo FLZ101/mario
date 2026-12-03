@@ -19,21 +19,25 @@ from lit_gui_test import (
     FRAME_PRESENT_END,
     GuiTest,
     GuiTestError,
+    NO_WM_SETTLE_DELAY,
     SCREEN_SETTLE_DELAY,
     VISUAL_CHECK_TIMEOUT,
     _run_test_locked,
     dump_screen,
+    fixture_can_use_warm_pool,
     frame_snapshot_indices,
     parse_frame_probe,
     retain_visual_failure_diagnostics,
     screen_contains_rect,
     send_click,
+    settle_screen_before_check,
     wait_for_pointer_target,
     wait_for_frame_advance,
     wait_for_screen_rect,
     wait_for_solid_rect,
     wait_for_solid_rects,
 )
+from guest_agent import WmSyncState
 
 
 class GuiDirectiveParserTests(unittest.TestCase):
@@ -595,6 +599,54 @@ class GuiDirectiveParserTests(unittest.TestCase):
                 stack.enter_context(patch(f"lit_gui_test.{name}"))
             with self.assertRaisesRegex(GuiTestError, "preceding GUI input action"):
                 _run_test_locked(fixture, "qemu", 0, 1)
+
+    def test_settle_screen_before_check_uses_wm_sync_instead_of_blind_sleep(
+        self,
+    ) -> None:
+        agent = Mock()
+        agent.wm_sync.return_value = WmSyncState(
+            frame_number=5,
+            window_count=1,
+            focused_window_id=1,
+            graphics_active=True,
+            shell_ready=True,
+            taskbar_page=0,
+            taskbar_pages=1,
+            taskbar_slot_count=1,
+            timed_out=False,
+        )
+        with patch("lit_gui_test.time.sleep") as sleep:
+            settle_screen_before_check(agent, 5.0)
+        agent.wm_sync.assert_called_once_with(timeout=2.0)
+        sleep.assert_not_called()
+
+        agent.reset_mock()
+        agent.wm_sync.return_value = None
+        with patch("lit_gui_test.time.sleep") as sleep:
+            settle_screen_before_check(agent, 5.0)
+            settle_screen_before_check(agent, 5.0, force=True)
+        self.assertEqual(
+            sleep.call_args_list,
+            [call(NO_WM_SETTLE_DELAY), call(SCREEN_SETTLE_DELAY)],
+        )
+
+    def test_warm_pool_classification_isolates_usr_mutators_and_init_respawn(
+        self,
+    ) -> None:
+        reusable = self.parse(
+            "INIT-WM: keep\nSERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm"
+        )
+        self.assertTrue(fixture_can_use_warm_pool(reusable))
+
+        usr_mutator = self.parse(
+            "SERIAL: cp /usr/share/mario-tests/gui/checker-64.bmp /usr/share/mario/wallpaper.png"
+        )
+        self.assertFalse(fixture_can_use_warm_pool(usr_mutator))
+
+        init_respawn = self.parse(
+            'INIT-WM: keep\nSERIAL: old_wm=$(pgrep mario-wm); kill -KILL "$old_wm"'
+        )
+        self.assertFalse(fixture_can_use_warm_pool(init_respawn))
 
 
 if __name__ == "__main__":

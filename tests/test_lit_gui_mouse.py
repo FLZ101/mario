@@ -82,6 +82,27 @@ class AbsoluteMouseTests(unittest.TestCase):
         with self.assertRaisesRegex(GuiTestError, "invalid GUI-MOUSE-CLICK"):
             self.parse("GUI-MOUSE-CLICK: wheel-up")
 
+    def test_mouse_click_uses_fast_agent_frame_probe_when_connected(self):
+        child = MagicMock()
+        qmp = MagicMock()
+        agent = MagicMock()
+        agent.read_file.side_effect = [b"7\n", b"7\n", b"8\n"]
+        with (
+            patch("lit_gui_test.send_mouse_button") as button,
+            patch(
+                "lit_gui_test.wait_for_frame_advance",
+                wraps=__import__("lit_gui_test").wait_for_frame_advance,
+            ) as wait,
+        ):
+            self.assertEqual(send_mouse_click(qmp, child, "left", 5.0, agent=agent), 8)
+        wait.assert_called_once()
+        self.assertEqual(wait.call_args.kwargs.get("interval"), 0.01)
+        child.sendline.assert_not_called()
+        self.assertEqual(
+            button.call_args_list,
+            [call(qmp, "left", True), call(qmp, "left", False)],
+        )
+
     def test_wheel_directive(self):
         fixture = self.parse("GUI-MOUSE-WHEEL: up\nGUI-MOUSE-WHEEL: down")
         self.assertEqual(

@@ -6,6 +6,7 @@ SHELL := /bin/bash
 export SHELL
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+SELFTEST_BUILD_ROOT := $(ROOT)/build
 
 .PHONY: all kernel musl app compiler-rt lwip analyze-kernel \
 	selftest-kmalloc selftest-page selftest-stack selftest-ubsan \
@@ -88,48 +89,48 @@ analyze-kernel: compiler-rt lwip
 		AUTO_VAR_INIT=0 KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 \
 		UBSAN=0 ANALYZE=1 -C src
 
-SELF_TEST_FLAGS := OPTIMIZE=-O0 CC=$(ROOT)/util/mario-cc LD=$(ROOT)/util/mario-ld
+SELF_TEST_FLAGS := OPTIMIZE=-O0 CC=$(ROOT)/util/mario-cc LD=$(ROOT)/util/mario-ld COMPILE_COMMANDS_JSON=
 
-# Self-test macros change CFLAGS but are not object dependencies, so each
-# target must discard objects compiled for a different kernel configuration.
-selftest-kmalloc: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=1 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
+# Build each selftest kernel into its own out-of-tree BUILD_DIR so selftests
+# never clean or overwrite src/kernel/kernel.exe.
+selftest-kmalloc: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=1 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
 		KMALLOC_SELF_TEST=1 -C src
 
-selftest-page: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=1 STACK_PROTECTOR=0 UBSAN=0 \
+selftest-page: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=1 STACK_PROTECTOR=0 UBSAN=0 \
 		PAGE_ALLOC_SELF_TEST=1 -C src
 
-selftest-stack: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=1 UBSAN=0 \
+selftest-stack: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=1 UBSAN=0 \
 		STACK_PROTECTOR_SELF_TEST=1 -C src
 
-selftest-ubsan: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=1 \
+selftest-ubsan: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=1 \
 		UBSAN_SELF_TEST=1 -C src
 
-selftest-fb-write-generation: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
+selftest-fb-write-generation: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
 		FB_WRITE_GENERATION_SELF_TEST=1 -C src
 
-selftest-fb-write-chunks: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
+selftest-fb-write-chunks: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
 		FB_WRITE_CHUNK_SELF_TEST=1 -C src
 
-selftest-fb-transition-race: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
+selftest-fb-transition-race: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
 		FB_TRANSITION_RACE_SELF_TEST=1 -C src
 
-selftest-fbcon-start-failure: clean-kernel compiler-rt lwip
-	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) KMALLOC_DEBUG=0 \
-		PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
+selftest-fbcon-start-failure: compiler-rt lwip
+	$(PODMAN_RUN) $(MAKE) $(SELF_TEST_FLAGS) BUILD_DIR=$(SELFTEST_BUILD_ROOT)/$@ \
+		KMALLOC_DEBUG=0 PAGE_ALLOC_DEBUG=0 STACK_PROTECTOR=0 UBSAN=0 \
 		FBCON_START_FAILURE_SELF_TEST=1 -C src
 
 musl: compiler-rt
@@ -147,6 +148,7 @@ clean-all: clean-build clean-src
 
 clean-build: clean-kernel clean-compiler-rt clean-lwip clean-musl clean-app
 	$(RM) $(COMPILE_COMMANDS_JSON)
+	$(RM) -r $(SELFTEST_BUILD_ROOT)
 
 clean-app: clean-app-example clean-app-usr
 
@@ -160,6 +162,7 @@ clean-lwip:
 
 clean-kernel:
 	$(PODMAN_RUN) $(MAKE) $(CLEAN_MAKE_FLAGS) clean -C src
+	$(RM) -r $(SELFTEST_BUILD_ROOT)
 
 clean-app-example:
 	$(PODMAN_RUN) $(MAKE) $(CLEAN_MAKE_FLAGS) clean -C app

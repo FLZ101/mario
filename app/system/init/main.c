@@ -13,11 +13,23 @@
 #include <app/util.h>
 #include <app/gui-session.h>
 
+#define CMDLINE_BUF_SIZE 512
+#define TEST_AGENT_DEVICE "/dev/ttyS1"
+
+enum wm_boot_mode {
+    WM_MODE_KEEP = 0,
+    WM_MODE_DISABLED,
+    WM_MODE_DIAG,
+};
+
 static volatile sig_atomic_t sigchld = 0;
 static volatile sig_atomic_t sigint = 0;
 static volatile sig_atomic_t sigterm = 0;
 static volatile sig_atomic_t sigusr1 = 0;
 static volatile sig_atomic_t sigusr2 = 0;
+
+static int test_mode_enabled = 0;
+static enum wm_boot_mode wm_boot_mode = WM_MODE_KEEP;
 
 /* The compositor is a service only on framebuffer-capable boots. */
 static struct service {
@@ -27,6 +39,10 @@ static struct service {
     int enabled;
 } window_manager = {
     .program = "/usr/bin/mario-wm",
+};
+
+static struct service test_agent = {
+    .program = "/sbin/test-agent.exe",
 };
 
 static void handle_sig(int sig)
@@ -71,7 +87,54 @@ static struct getty getties[] = {
 
 #define N_GETTY (sizeof(getties) / sizeof(struct getty))
 
-static void spawn_getty(struct getty *gty) {
+static void parse_cmdline_tokens(const char *cmdline)
+{
+    const char *p = cmdline;
+
+    while (*p) {
+        const char *tok;
+        size_t len = 0;
+
+        while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+            p++;
+        if (!*p)
+            break;
+        tok = p;
+        while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
+            p++;
+            len++;
+        }
+
+        if (len == 12 && !strncmp(tok, "mario.test=1", 12)) {
+            test_mode_enabled = 1;
+        } else if (len == 10 && !strncmp(tok, "mario.wm=0", 10)) {
+            wm_boot_mode = WM_MODE_DISABLED;
+        } else if (len == 13 && !strncmp(tok, "mario.wm=diag", 13)) {
+            wm_boot_mode = WM_MODE_DIAG;
+        } else if (len == 13 && !strncmp(tok, "mario.wm=keep", 13)) {
+            wm_boot_mode = WM_MODE_KEEP;
+        }
+    }
+}
+
+static void read_kernel_cmdline(void)
+{
+    char buf[CMDLINE_BUF_SIZE];
+    int fd = open("/proc/cmdline", O_RDONLY);
+    ssize_t n;
+
+    if (fd < 0)
+        return;
+    n = read(fd, buf, sizeof(buf) - 1);
+    if (n > 0) {
+        buf[n] = '\0';
+        parse_cmdline_tokens(buf);
+    }
+    close(fd);
+}
+
+static void spawn_getty(struct getty *gty)
+{
     time_t now = time(NULL);
     if (now - gty->last_spawn < 3) {
         sleep(3);
@@ -93,7 +156,7 @@ int tty_check(const char *device)
     if (!strcmp(device, "/dev/tty1"))
         return 1;
 
-    int fd = open(device, O_RDWR);
+    int fd = open(device, O_RDWR | O_NOCTTY);
     if (-1 == fd)
         return 1;
     close(fd);
@@ -110,12 +173,59 @@ static int framebuffer_available(void)
     return 1;
 }
 
+static void spawn_test_agent(int initial)
+{
+    time_t now = time(NULL);
+    pid_t pid;
+
+    if (!initial && test_agent.last_spawn != 0 && now - test_agent.last_spawn < 1)
+        sleep(1);
+
+    pid = fork();
+    if (pid == 0) {
+        int null_fd = open("/dev/null", O_RDWR);
+        int log = open("/tmp/test-agent.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+        if (setsid() < 0)
+            _exit(EXIT_FAILURE);
+        if (null_fd >= 0) {
+            dup2(null_fd, STDIN_FILENO);
+            dup2(null_fd, STDOUT_FILENO);
+            if (null_fd > STDERR_FILENO)
+                close(null_fd);
+        }
+        if (log >= 0) {
+            dup2(log, STDERR_FILENO);
+            if (log > STDERR_FILENO)
+                close(log);
+        }
+        execl(test_agent.program, "test-agent", TEST_AGENT_DEVICE, NULL);
+        _exit(EXIT_FAILURE);
+    }
+    if (pid > 0) {
+        test_agent.pid = pid;
+        test_agent.last_spawn = time(NULL);
+        printf("[init] test-agent %s\n", TEST_AGENT_DEVICE);
+    }
+}
+
+static void start_test_agent(void)
+{
+    if (!test_mode_enabled || access(test_agent.program, X_OK) < 0)
+        return;
+    if (tty_check(TEST_AGENT_DEVICE))
+        return;
+    test_agent.enabled = 1;
+    test_agent.last_spawn = 0;
+    spawn_test_agent(1);
+}
+
 static void spawn_window_manager(void)
 {
     time_t now = time(NULL);
     pid_t pid;
 
-    if (now - window_manager.last_spawn < 3)
+    if (window_manager.last_spawn != 0 && now - window_manager.last_spawn < 3)
         sleep(3);
 
     pid = fork();
@@ -131,7 +241,10 @@ static void spawn_window_manager(void)
             if (log > STDERR_FILENO)
                 close(log);
         }
-        execl(window_manager.program, "mario-wm", NULL);
+        if (wm_boot_mode == WM_MODE_DIAG)
+            execl(window_manager.program, "mario-wm", "--diagnostics", NULL);
+        else
+            execl(window_manager.program, "mario-wm", NULL);
         _exit(EXIT_FAILURE);
     }
     if (pid > 0) {
@@ -143,6 +256,8 @@ static void spawn_window_manager(void)
 
 static void start_window_manager(void)
 {
+    if (wm_boot_mode == WM_MODE_DISABLED)
+        return;
     /* Text-only boots deliberately retain the original getty-only session. */
     if (!framebuffer_available() || access(window_manager.program, X_OK) < 0)
         return;
@@ -212,6 +327,9 @@ void do_getty()
         gty->pid = 0;
         gty->last_spawn = 0;
 
+        if (test_agent.enabled && !strcmp(gty->device, TEST_AGENT_DEVICE))
+            continue;
+
         if (!tty_check(gty->device))
             spawn_getty(gty);
     }
@@ -243,6 +361,11 @@ void do_getty()
             pid_t pid;
             // respawn services and reap zombies
             while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+                if (test_agent.enabled && test_agent.pid == pid) {
+                    test_agent.pid = 0;
+                    spawn_test_agent(0);
+                    continue;
+                }
                 if (window_manager.enabled && window_manager.pid == pid) {
                     window_manager.pid = 0;
                     /* Preserve a cleanly stopped GUI session until reboot. */
@@ -259,14 +382,6 @@ void do_getty()
                     }
                 }
             }
-        }
-
-        if (sigint) {
-            // TODO: reboot
-        }
-
-        if (sigterm) {
-            // TODO: shutdown
         }
     }
 }
@@ -309,6 +424,8 @@ int main(int argc, char *argv[], char *envp[])
         perror("mount debugfs");
         exit(EXIT_FAILURE);
     }
+    read_kernel_cmdline();
+
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_sig;
@@ -333,6 +450,7 @@ int main(int argc, char *argv[], char *envp[])
         fprintf(stderr, "run /etc/initrc failed\n");
         exit(EXIT_FAILURE);
     }
+    start_test_agent();
     start_window_manager();
     do_getty();
 

@@ -37,18 +37,23 @@ REQUIRES-SMP restrictions still apply.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from guest_agent import GuestAgentClient, GuestAgentError
 from lit_kernel import (
+    HD1_TEXT_IMAGE,
+    NORMAL_KERNEL_EXE,
     kernel_artifacts,
     rebuild_kernel_batch,
     validate_rebuild_kernel,
@@ -59,7 +64,12 @@ ROOT = Path(__file__).resolve().parent.parent
 QEMU = os.environ.get("QEMU", "qemu-system-i386")
 KERNEL = ROOT / "src/kernel/kernel.exe"
 INITRD = ROOT / "rd/rdx"
-HD_IMAGES = [ROOT / f"qemu/hd{index}.img" for index in range(1, 4)]
+DEFAULT_HD_IMAGES = (
+    HD1_TEXT_IMAGE,
+    ROOT / "qemu/hd2.img",
+    ROOT / "qemu/hd3.img",
+)
+HD_IMAGES = list(DEFAULT_HD_IMAGES)
 BRIDGE = ROOT / "tests/tty_serial_bridge.py"
 
 DEFAULT_TIMEOUT = 60.0
@@ -68,6 +78,9 @@ PANEL_HEIGHT = 25
 PROMPT = "MARIO_TTY_PROMPT>"
 TTY_SEND_CHUNK_SIZE = 200
 TTY_SEND_CHUNK_DELAY = 0.02
+AGENT_SEND_CHUNK_SIZE = 128
+_TTY_POOL_CONTEXT = threading.local()
+_REBUILD_BUILD_LOCK = threading.Lock()
 
 
 class TtyTestError(RuntimeError):
@@ -212,20 +225,36 @@ class TtyLitTest:
 
 
 class TmuxSerialSession:
-    def __init__(self, qemu: str, smp: int, index: int, *, network=("-nic", "none")):
+    def __init__(
+        self,
+        qemu: str,
+        smp: int,
+        index: int,
+        *,
+        network=("-nic", "none"),
+        kernel_path: Path | None = None,
+        hd1_path: Path | None = None,
+        with_agent: bool = False,
+    ):
         self.qemu = qemu
         self.smp = smp
         self.index = index
         self.network = network
+        self.kernel_path = kernel_path
+        self.hd1_path = hd1_path
+        self.with_agent = with_agent
         self.tempdir = tempfile.TemporaryDirectory(prefix="mario-tty-")
         self.workdir = Path(self.tempdir.name)
         self.serial_socket = self.workdir / "serial.sock"
+        self.agent_socket = self.workdir / "agent.sock"
         self.qemu_log = self.workdir / "qemu.log"
         token = f"mario-tty-{os.getpid()}-{index}"
         self.tmux_socket = token
         self.tmux_session = token
         self.qemu_process: subprocess.Popen | None = None
         self.qemu_log_file = None
+        self.agent: GuestAgentClient | None = None
+        self.dirty = False
 
     @property
     def tmux_target(self) -> str:
@@ -253,7 +282,7 @@ class TmuxSerialSession:
                 raise TtyTestError(
                     f"QEMU exited while waiting for {description}\n{self.qemu_diagnostics()}"
                 )
-            time.sleep(0.05)
+            time.sleep(0.02)
         raise TtyTestTimeout(
             f"{description} timed out after {timeout:g}s\nLast panel:\n{last[-1000:]}\n"
             f"{self.qemu_diagnostics()}"
@@ -265,6 +294,22 @@ class TmuxSerialSession:
         if not BRIDGE.is_file():
             raise TtyTestError(f"missing serial bridge: {BRIDGE}")
 
+        resolved_kernel = KERNEL if self.kernel_path is None else self.kernel_path
+        cmdline = "root=/dev/hdc5 mario.test=1" if self.with_agent else "root=/dev/hdc5"
+        serial_args = [
+            "-chardev",
+            f"socket,id=mario-tty-serial0,path={self.serial_socket},server=on,wait=on",
+            "-serial",
+            "chardev:mario-tty-serial0",
+        ]
+        if self.with_agent:
+            serial_args += [
+                "-chardev",
+                f"socket,id=mario-tty-agent,path={self.agent_socket},server=on,wait=off",
+                "-serial",
+                "chardev:mario-tty-agent",
+            ]
+
         command = [
             self.qemu,
             "-smp",
@@ -272,15 +317,14 @@ class TmuxSerialSession:
             "-m",
             "256M",
             "-kernel",
-            str(KERNEL),
+            str(resolved_kernel),
             "-initrd",
             str(INITRD),
             "-append",
-            "root=/dev/hdc5",
+            cmdline,
             "-display",
             "none",
-            "-serial",
-            f"unix:{self.serial_socket},server=on,wait=on",
+            *serial_args,
             "-monitor",
             "none",
             "-no-reboot",
@@ -288,13 +332,16 @@ class TmuxSerialSession:
             "-snapshot",
             *self.network,
         ]
-        for index, image in enumerate(HD_IMAGES, start=1):
+        images = list(HD_IMAGES)
+        if self.hd1_path is not None and images:
+            images[0] = self.hd1_path
+        for index, image in enumerate(images, start=1):
             command += [
                 "-drive",
                 f"id=mario-tty-hd{index},file={image},format=raw,if=none",
             ]
         command += ["-device", "ahci,id=mario-tty-ahci"]
-        for index in range(1, 4):
+        for index in range(1, len(images) + 1):
             command += [
                 "-device",
                 f"ide-hd,drive=mario-tty-hd{index},bus=mario-tty-ahci.{index - 1}",
@@ -317,7 +364,7 @@ class TmuxSerialSession:
                 )
             if time.monotonic() >= deadline:
                 raise TtyTestTimeout(f"timed out waiting for {self.serial_socket}")
-            time.sleep(0.02)
+            time.sleep(0.01)
 
         self._tmux(
             "-f",
@@ -347,9 +394,36 @@ class TmuxSerialSession:
             )
             self._wait(lambda panel: "halted" in panel, 10, "fatal halt completion")
             return
+        if self.with_agent:
+            self.agent = GuestAgentClient(
+                self.agent_socket, send_chunk_size=AGENT_SEND_CHUNK_SIZE
+            )
+            self.agent.connect(timeout=DEFAULT_TIMEOUT)
         self._wait(lambda panel: "/ #" in panel, DEFAULT_TIMEOUT, "boot prompt")
         self.send("export TERM=screen; PS1='MARIO_TTY_PROMPT> '; clear")
         self._wait(lambda panel: PROMPT in panel, 10, "tty test prompt")
+        self.dirty = False
+
+    def reset_for_reuse(self) -> None:
+        if (
+            self.qemu_process is None
+            or self.qemu_process.poll() is not None
+            or self.agent is None
+        ):
+            raise TtyTestError("pooled TTY session is not alive")
+        self.agent.reset(keep_wm=False, timeout=15.0)
+        self.agent.exec(
+            "/bin/toybox/stty sane </dev/ttyS0 2>/dev/null || true", timeout=5.0
+        )
+        self.send_key("C-c")
+        time.sleep(0.02)
+        self.send(
+            "cd /; export TERM=screen; PS1='MARIO_TTY_PROMPT> '; "
+            "printf '\\033[?1049l\\033[0m\\033c'"
+        )
+        self._wait(lambda panel: PROMPT in panel, 10.0, "reset tty test prompt")
+        self._tmux("clear-history", "-t", self.tmux_target, check=False)
+        self.dirty = False
 
     def send(self, text: str) -> None:
         for offset in range(0, len(text), TTY_SEND_CHUNK_SIZE):
@@ -420,6 +494,12 @@ class TmuxSerialSession:
         return f"QEMU log:\n{contents[-1000:]}" if contents else ""
 
     def close(self) -> None:
+        if self.agent is not None:
+            try:
+                self.agent.close()
+            except GuestAgentError:
+                pass
+            self.agent = None
         try:
             self._tmux("kill-session", "-t", self.tmux_session, check=False)
         finally:
@@ -435,63 +515,212 @@ class TmuxSerialSession:
             self.tempdir.cleanup()
 
 
+def _resolve_tty_artifacts(
+    test: TtyLitTest, artifacts
+) -> tuple[Path | None, Path | None]:
+    if not isinstance(artifacts, tuple) or len(artifacts) != 2:
+        return None, None
+    resolved_kernel, resolved_hd1 = artifacts
+    kernel_override: Path | None = None
+    hd1_override: Path | None = None
+    if test.rebuild_kernel is not None:
+        kernel_override = Path(resolved_kernel)
+        if HD_IMAGES and Path(HD_IMAGES[0]) == HD1_TEXT_IMAGE:
+            hd1_override = Path(resolved_hd1)
+    else:
+        if Path(KERNEL) == NORMAL_KERNEL_EXE:
+            kernel_override = Path(resolved_kernel)
+        if HD_IMAGES and Path(HD_IMAGES[0]) == HD1_TEXT_IMAGE:
+            hd1_override = Path(resolved_hd1)
+    return kernel_override, hd1_override
+
+
+def _execute_tty_actions(
+    test: TtyLitTest, session: TmuxSerialSession
+) -> tuple[list[str], str]:
+    timeout = DEFAULT_TIMEOUT
+    failures: list[str] = []
+    for action, value in test.actions:
+        if action == "send":
+            session.send(str(value))
+        elif action == "send_raw":
+            session.send_raw(str(value))
+        elif action == "send_key":
+            session.send_key(str(value))
+        elif action == "check":
+            try:
+                session.wait_contains(str(value), timeout)
+            except TtyTestError as error:
+                failures.append(f"TTY-CHECK: {value!r}\n{error}")
+        elif action == "check_not":
+            try:
+                session.wait_not_contains(str(value), timeout)
+            except TtyTestError as error:
+                failures.append(f"TTY-CHECK-NOT: {value!r}\n{error}")
+        elif action == "check_regex":
+            try:
+                session.wait_regex(str(value), timeout, True)
+            except TtyTestError as error:
+                failures.append(f"TTY-CHECK-REGEX: {value!r}\n{error}")
+        elif action == "check_not_regex":
+            try:
+                session.wait_regex(str(value), timeout, False)
+            except TtyTestError as error:
+                failures.append(f"TTY-CHECK-NOT-REGEX: {value!r}\n{error}")
+        elif action == "dump_panel":
+            resolve_test_path(test.path, str(value)).write_text(
+                session.capture_panel(), encoding="utf-8"
+            )
+        elif action == "check_panel":
+            expected_path = resolve_test_path(test.path, str(value))
+            expected = normalize_panel(expected_path.read_text(encoding="utf-8"))
+            actual = session.capture_panel()
+            if actual != expected:
+                failures.append(
+                    f"TTY-CHECK-PANEL: {value!r}\nExpected:\n{expected}\nActual:\n{actual}"
+                )
+        elif action == "sleep":
+            time.sleep(float(value))
+        elif action == "timeout":
+            timeout = float(value)
+    return failures, session.capture_panel()
+
+
+class TtyWorkerPool:
+    def __init__(self, qemu: str, smp: int):
+        self.qemu = qemu
+        self.smp = smp
+        self._local = threading.local()
+        self._lock = threading.Lock()
+        self._sessions: list[TmuxSerialSession] = []
+        self._next_id = 0
+
+    def _new_session(
+        self, kernel_path: Path | None, hd1_path: Path | None
+    ) -> TmuxSerialSession:
+        with self._lock:
+            worker_id = self._next_id
+            self._next_id += 1
+        session = TmuxSerialSession(
+            self.qemu,
+            self.smp,
+            f"pool-{worker_id}",
+            kernel_path=kernel_path,
+            hd1_path=hd1_path,
+            with_agent=True,
+        )
+        with self._lock:
+            self._sessions.append(session)
+        return session
+
+    def acquire(
+        self, kernel_path: Path | None, hd1_path: Path | None
+    ) -> TmuxSerialSession:
+        session: TmuxSerialSession | None = getattr(self._local, "session", None)
+        if (
+            session is not None
+            and session.qemu_process is not None
+            and session.qemu_process.poll() is None
+            and session.kernel_path == kernel_path
+            and session.hd1_path == hd1_path
+        ):
+            if session.dirty:
+                try:
+                    session.reset_for_reuse()
+                    return session
+                except Exception:
+                    self.discard_current()
+            else:
+                return session
+        else:
+            self.discard_current()
+
+        session = self._new_session(kernel_path, hd1_path)
+        try:
+            session.start(None)
+        except Exception:
+            session.close()
+            with self._lock:
+                if session in self._sessions:
+                    self._sessions.remove(session)
+            raise
+        self._local.session = session
+        return session
+
+    def discard_current(self) -> None:
+        session: TmuxSerialSession | None = getattr(self._local, "session", None)
+        if session is None:
+            return
+        self._local.session = None
+        with self._lock:
+            if session in self._sessions:
+                self._sessions.remove(session)
+        session.close()
+
+    def close(self) -> None:
+        with self._lock:
+            sessions = list(self._sessions)
+            self._sessions.clear()
+        for session in sessions:
+            session.close()
+
+    def __enter__(self) -> "TtyWorkerPool":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+
 def run_test(test: TtyLitTest, qemu: str, smp: int, index: int, **session_options):
     # Start timing inside kernel_artifacts() so exclusive/shared lock waits and
     # REBUILD-KERNEL build/restore steps are excluded from fixture duration.
-    with kernel_artifacts(test.rebuild_kernel):
+    with (
+        _REBUILD_BUILD_LOCK
+        if test.rebuild_kernel is not None
+        else contextlib.nullcontext()
+    ):
+        artifacts_ctx = kernel_artifacts(test.rebuild_kernel)
+        artifacts = artifacts_ctx.__enter__()
+    try:
+        kernel_override, hd1_override = _resolve_tty_artifacts(test, artifacts)
+        pool: TtyWorkerPool | None = getattr(_TTY_POOL_CONTEXT, "pool", None)
+        if (
+            pool is not None
+            and not session_options
+            and test.rebuild_kernel is None
+            and test.expect_halt is None
+        ):
+            started = time.monotonic()
+            failures: list[str] = []
+            report_panel = ""
+            diagnostics = ""
+            session: TmuxSerialSession | None = None
+            try:
+                session = pool.acquire(kernel_override, hd1_override)
+                session.dirty = True
+                failures, report_panel = _execute_tty_actions(test, session)
+                if failures:
+                    diagnostics = session.qemu_diagnostics()
+            except Exception as error:
+                failures.append(str(error))
+                if session is not None:
+                    report_panel = session.capture_panel()
+                    diagnostics = session.qemu_diagnostics()
+                pool.discard_current()
+            elapsed = time.monotonic() - started
+            return elapsed, failures, report_panel, diagnostics
+
         started = time.monotonic()
-        session = TmuxSerialSession(qemu, smp, index, **session_options)
-        timeout = DEFAULT_TIMEOUT
+        extra_opts = dict(session_options)
+        if kernel_override is not None or hd1_override is not None:
+            extra_opts.setdefault("kernel_path", kernel_override)
+            extra_opts.setdefault("hd1_path", hd1_override)
+        session = TmuxSerialSession(qemu, smp, index, **extra_opts)
         failures: list[str] = []
         report_panel = ""
         try:
             session.start(test.expect_halt)
-            for action, value in test.actions:
-                if action == "send":
-                    session.send(str(value))
-                elif action == "send_raw":
-                    session.send_raw(str(value))
-                elif action == "send_key":
-                    session.send_key(str(value))
-                elif action == "check":
-                    try:
-                        session.wait_contains(str(value), timeout)
-                    except TtyTestError as error:
-                        failures.append(f"TTY-CHECK: {value!r}\n{error}")
-                elif action == "check_not":
-                    try:
-                        session.wait_not_contains(str(value), timeout)
-                    except TtyTestError as error:
-                        failures.append(f"TTY-CHECK-NOT: {value!r}\n{error}")
-                elif action == "check_regex":
-                    try:
-                        session.wait_regex(str(value), timeout, True)
-                    except TtyTestError as error:
-                        failures.append(f"TTY-CHECK-REGEX: {value!r}\n{error}")
-                elif action == "check_not_regex":
-                    try:
-                        session.wait_regex(str(value), timeout, False)
-                    except TtyTestError as error:
-                        failures.append(f"TTY-CHECK-NOT-REGEX: {value!r}\n{error}")
-                elif action == "dump_panel":
-                    resolve_test_path(test.path, str(value)).write_text(
-                        session.capture_panel(), encoding="utf-8"
-                    )
-                elif action == "check_panel":
-                    expected_path = resolve_test_path(test.path, str(value))
-                    expected = normalize_panel(
-                        expected_path.read_text(encoding="utf-8")
-                    )
-                    actual = session.capture_panel()
-                    if actual != expected:
-                        failures.append(
-                            f"TTY-CHECK-PANEL: {value!r}\nExpected:\n{expected}\nActual:\n{actual}"
-                        )
-                elif action == "sleep":
-                    time.sleep(float(value))
-                elif action == "timeout":
-                    timeout = float(value)
-            report_panel = session.capture_panel()
+            failures, report_panel = _execute_tty_actions(test, session)
         except Exception as error:
             failures.append(str(error))
             report_panel = session.capture_panel()
@@ -499,6 +728,8 @@ def run_test(test: TtyLitTest, qemu: str, smp: int, index: int, **session_option
             diagnostics = session.qemu_diagnostics()
             session.close()
         elapsed = time.monotonic() - started
+    finally:
+        artifacts_ctx.__exit__(*sys.exc_info())
     return elapsed, failures, report_panel, diagnostics
 
 
@@ -589,44 +820,75 @@ def main() -> int:
     ordinary = [item for item in indexed if item[1].rebuild_kernel is None]
     rebuilds = [item for item in indexed if item[1].rebuild_kernel is not None]
 
+    def execute_tty(test: TtyLitTest, index: int, pool: TtyWorkerPool | None = None):
+        previous_pool = getattr(_TTY_POOL_CONTEXT, "pool", None)
+        _TTY_POOL_CONTEXT.pool = pool
+        try:
+            return run_test(test, args.qemu, args.smp, index)
+        finally:
+            _TTY_POOL_CONTEXT.pool = previous_pool
+
     if ordinary:
-        with ThreadPoolExecutor(max_workers=args.jobs) as executor:
-            futures = {
-                executor.submit(run_test, test, args.qemu, args.smp, index): (
-                    test,
-                    time.monotonic(),
-                )
-                for index, test in ordinary
-            }
-            for future in as_completed(futures):
-                test, submitted = futures[future]
-                name = test.path.relative_to(ROOT)
-                try:
-                    elapsed, failures, panel, diagnostics = future.result()
-                except Exception as error:
-                    failed += 1
-                    print(
-                        f"FAIL: {name} [{time.monotonic() - submitted:.2f}s]\n{error}"
+        with TtyWorkerPool(args.qemu, args.smp) as tty_pool:
+            with ThreadPoolExecutor(max_workers=args.jobs) as executor:
+                futures = {
+                    executor.submit(execute_tty, test, index, tty_pool): (
+                        test,
+                        time.monotonic(),
                     )
-                    continue
-                report_tty_result(test, elapsed, failures, panel, diagnostics)
+                    for index, test in ordinary
+                }
+                for future in as_completed(futures):
+                    test, submitted = futures[future]
+                    name = test.path.relative_to(ROOT)
+                    try:
+                        elapsed, failures, panel, diagnostics = future.result()
+                    except Exception as error:
+                        failed += 1
+                        print(
+                            f"FAIL: {name} [{time.monotonic() - submitted:.2f}s]\n{error}"
+                        )
+                        continue
+                    report_tty_result(test, elapsed, failures, panel, diagnostics)
 
     if rebuilds:
         with rebuild_kernel_batch():
-            for index, test in rebuilds:
-                name = test.path.relative_to(ROOT)
-                submitted = time.monotonic()
-                try:
-                    elapsed, failures, panel, diagnostics = run_test(
-                        test, args.qemu, args.smp, index
-                    )
-                except Exception as error:
-                    failed += 1
-                    print(
-                        f"FAIL: {name} [{time.monotonic() - submitted:.2f}s]\n{error}"
-                    )
-                    continue
-                report_tty_result(test, elapsed, failures, panel, diagnostics)
+            if args.jobs == 1 or len(rebuilds) == 1:
+                for index, test in rebuilds:
+                    name = test.path.relative_to(ROOT)
+                    submitted = time.monotonic()
+                    try:
+                        elapsed, failures, panel, diagnostics = execute_tty(test, index)
+                    except Exception as error:
+                        failed += 1
+                        print(
+                            f"FAIL: {name} [{time.monotonic() - submitted:.2f}s]\n{error}"
+                        )
+                        continue
+                    report_tty_result(test, elapsed, failures, panel, diagnostics)
+            else:
+                with ThreadPoolExecutor(
+                    max_workers=min(args.jobs, len(rebuilds))
+                ) as executor:
+                    futures = {
+                        executor.submit(execute_tty, test, index): (
+                            test,
+                            time.monotonic(),
+                        )
+                        for index, test in rebuilds
+                    }
+                    for future in as_completed(futures):
+                        test, submitted = futures[future]
+                        name = test.path.relative_to(ROOT)
+                        try:
+                            elapsed, failures, panel, diagnostics = future.result()
+                        except Exception as error:
+                            failed += 1
+                            print(
+                                f"FAIL: {name} [{time.monotonic() - submitted:.2f}s]\n{error}"
+                            )
+                            continue
+                        report_tty_result(test, elapsed, failures, panel, diagnostics)
 
     return 1 if failed else 0
 

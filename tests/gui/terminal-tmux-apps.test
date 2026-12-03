@@ -2,7 +2,7 @@ INIT-WM: keep
 GUI-VISUAL-TEST:
 SERIAL: printf 'padding=16\n' >>/root/.config/mario/terminal.conf
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
-SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 SERIAL: <<FIXTURES
 export TERM=screen
 {
@@ -48,7 +48,7 @@ GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal >/tmp/terminal-tmux-apps.log 2>&1 & terminal_pid=$!
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-apps.log; do sleep 1; done
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-apps.log; do sleep 0.1; done
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127
@@ -70,7 +70,7 @@ SERIAL-WAIT-FILE: /tmp/tmuxvimready
 SERIAL: tmux -L guipanes split-window -h -t gui:0.0 /bin/oksh /tmp/tmuxtoprun && tmux -L guipanes split-window -v -t gui:0.1 /bin/oksh /tmp/tmuxnanorun && tmux -L guipanes select-pane -t gui:0.0
 SERIAL: test "$(cat /tmp/tmuxsize)" = '18 44' && test "$(tmux -L guipanes list-panes -t gui:0 | wc -l)" -eq 3 && printf 'terminal-tmux-apps: %s\n' 'resized three pane session'
 SERIAL-CHECK: terminal-tmux-apps: resized three pane session
-SERIAL: while ! tmux -L guipanes capture-pane -pt gui:0.0 | grep -q 'vim pane base'; do sleep 1; done; while ! tmux -L guipanes capture-pane -pt gui:0.1 | grep -q 'PID USER'; do sleep 1; done; while ! tmux -L guipanes capture-pane -pt gui:0.2 | grep -q 'nano pane base'; do sleep 1; done; pgrep -x vim && pgrep -x top && pgrep -x nano && printf 'terminal-tmux-apps: %s\n' 'all applications visible'
+SERIAL: while ! tmux -L guipanes capture-pane -pt gui:0.0 | grep -q 'vim pane base'; do sleep 0.1; done; while ! tmux -L guipanes capture-pane -pt gui:0.1 | grep -q 'PID USER'; do sleep 0.1; done; while ! tmux -L guipanes capture-pane -pt gui:0.2 | grep -q 'nano pane base'; do sleep 0.1; done; pgrep -x vim && pgrep -x top && pgrep -x nano && printf 'terminal-tmux-apps: %s\n' 'all applications visible'
 SERIAL-CHECK: terminal-tmux-apps: all applications visible
 GUI-WAIT-FRAME:
 # Match stable content from each pane, not the live counters or pane position.
@@ -82,35 +82,35 @@ GUI-TYPE: vim pane edit
 GUI-SEND-KEY: esc
 GUI-TYPE: :wq
 SERIAL-WAIT-FILE: /tmp/tmuxvimdone
-SERIAL: while ! grep -qx 'vim pane edit' /tmp/tmuxvim; do sleep 1; done; grep -qx 'vim pane base' /tmp/tmuxvim && printf 'terminal-tmux-apps: %s\n' 'vim saved edit'
+SERIAL: while ! grep -qx 'vim pane edit' /tmp/tmuxvim; do sleep 0.1; done; grep -qx 'vim pane base' /tmp/tmuxvim && printf 'terminal-tmux-apps: %s\n' 'vim saved edit'
 SERIAL-CHECK: terminal-tmux-apps: vim saved edit
 GUI-SEND-KEYS: ctrl,b
-SERIAL: while test "$(tmux -L guipanes list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 1; done
+SERIAL: while test "$(tmux -L guipanes list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 0.1; done
 GUI-SEND-KEY: o
-SERIAL: while test "$(tmux -L guipanes display-message -pt gui:0 '#{pane_index}')" != 1; do sleep 1; done
+SERIAL: while test "$(tmux -L guipanes display-message -pt gui:0 '#{pane_index}')" != 1; do sleep 0.1; done
 GUI-SEND-KEY: q
 SERIAL-WAIT-FILE: /tmp/tmuxtopdone
 GUI-SEND-KEYS: ctrl,b
-SERIAL: while test "$(tmux -L guipanes list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 1; done
+SERIAL: while test "$(tmux -L guipanes list-clients -t gui -F '#{client_prefix}')" != 1; do sleep 0.1; done
 GUI-SEND-KEY: o
-SERIAL: while test "$(tmux -L guipanes display-message -pt gui:0 '#{pane_index}')" != 2; do sleep 1; done
+SERIAL: while test "$(tmux -L guipanes display-message -pt gui:0 '#{pane_index}')" != 2; do sleep 0.1; done
 GUI-TYPE: nano pane edit
 GUI-SEND-KEYS: ctrl,o
 GUI-SEND-KEY: ret
-SERIAL: while ! grep -qx 'nano pane edit' /tmp/tmuxnano; do sleep 1; done; grep -qx 'nano pane base' /tmp/tmuxnano && printf 'terminal-tmux-apps: %s\n' 'nano saved edit'
+SERIAL: while ! grep -qx 'nano pane edit' /tmp/tmuxnano; do sleep 0.1; done; grep -qx 'nano pane base' /tmp/tmuxnano && printf 'terminal-tmux-apps: %s\n' 'nano saved edit'
 SERIAL-CHECK: terminal-tmux-apps: nano saved edit
 GUI-SEND-KEYS: ctrl,x
 SERIAL-WAIT-FILE: /tmp/tmuxnanodone
 SERIAL: tmux -L guipanes list-panes -t gui:0 -F '#{pane_dead}' >/tmp/tmuxdead; test "$(grep -cx 1 /tmp/tmuxdead)" -eq 3 && tmux -L guipanes kill-session -t gui && printf 'terminal-tmux-apps: %s\n' 'all panes exited cleanly'
 SERIAL-CHECK: terminal-tmux-apps: all panes exited cleanly
 SERIAL-WAIT-FILE: /tmp/tmuxdone
-SERIAL: while pgrep tmux >/dev/null; do sleep 1; done; test -z "$(pgrep -x vim)" && test -z "$(pgrep -x top)" && test -z "$(pgrep -x nano)" && printf 'terminal-tmux-apps: %s\n' 'applications reclaimed'
+SERIAL: while pgrep tmux >/dev/null; do sleep 0.1; done; test -z "$(pgrep -x vim)" && test -z "$(pgrep -x top)" && test -z "$(pgrep -x nano)" && printf 'terminal-tmux-apps: %s\n' 'applications reclaimed'
 SERIAL-CHECK: terminal-tmux-apps: applications reclaimed
 GUI-SEND-KEYS: meta_l,w
 SERIAL: wait "$terminal_pid" && printf 'terminal-tmux-apps: %s\n' 'terminal closed'
 SERIAL-CHECK: terminal-tmux-apps: terminal closed
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
-SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 1; done
+SERIAL: kill -TERM $(pgrep mario-wm); while test -e /tmp/mario-wm.started; do sleep 0.1; done
 GUI-CHECK-SCREEN: assets/fb-tty.png
 EXIT:

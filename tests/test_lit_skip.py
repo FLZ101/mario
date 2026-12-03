@@ -292,42 +292,114 @@ class FixtureSkipTests(unittest.TestCase):
             self.assertEqual(lit_tty_test.main(), 0)
         self.assertIn("PASS: fixture.test [4.75s]", tty_out.getvalue())
 
-    def test_rebuild_kernel_batch_restores_once_and_runs_after_ordinary_tests(self):
-        makes = []
-        lock_file = self.root / "artifacts.lock"
-        gate_file = self.root / "artifacts.gate.lock"
+    def test_resolve_kernel_artifacts_uses_disjoint_images_and_out_of_tree_kernels(
+        self,
+    ):
+        self.assertEqual(
+            lit_kernel.resolve_kernel_artifacts(None),
+            (
+                lit_kernel.ROOT / "src" / "kernel" / "kernel.exe",
+                lit_kernel.HD1_TEXT_IMAGE,
+            ),
+        )
+        self.assertEqual(
+            lit_kernel.resolve_kernel_artifacts(None, "disk-image-vbe_1024x768"),
+            (
+                lit_kernel.ROOT / "src" / "kernel" / "kernel.exe",
+                lit_kernel.HD1_VBE_IMAGE,
+            ),
+        )
+        self.assertEqual(
+            lit_kernel.resolve_kernel_artifacts("selftest-kmalloc"),
+            (
+                lit_kernel.ROOT
+                / "build"
+                / "selftest-kmalloc"
+                / "kernel"
+                / "kernel.exe",
+                lit_kernel.HD1_TEXT_IMAGE,
+            ),
+        )
+        self.assertEqual(
+            lit_kernel.resolve_kernel_artifacts(
+                "selftest-fb-write-chunks", "disk-image-vbe_1024x768"
+            ),
+            (
+                lit_kernel.ROOT
+                / "build"
+                / "selftest-fb-write-chunks"
+                / "kernel"
+                / "kernel.exe",
+                lit_kernel.ROOT / "qemu" / "tmp" / "hd1-selftest-fb-write-chunks.img",
+            ),
+        )
+
+    def test_rebuild_kernel_batch_builds_out_of_tree_without_clean_or_restore(self):
+        events = []
+
+        def fake_lock_path(target):
+            return self.root / f"{target}.lock"
+
+        def fake_stage(target, disk_image_target=None):
+            events.append(("stage", target, disk_image_target))
+            return lit_kernel.selftest_hd1_path(target)
+
         with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
             stack.enter_context(
-                patch.object(lit_kernel, "_lock_path", return_value=lock_file)
+                patch.object(
+                    lit_kernel, "_selftest_lock_path", side_effect=fake_lock_path
+                )
             )
             stack.enter_context(
-                patch.object(lit_kernel, "_gate_lock_path", return_value=gate_file)
+                patch.object(
+                    lit_kernel,
+                    "_run_make",
+                    side_effect=lambda target: events.append(("make", target)),
+                )
             )
             stack.enter_context(
-                patch.object(lit_kernel, "_run_make", side_effect=makes.append)
+                patch.object(lit_kernel, "_stage_selftest_hd1", side_effect=fake_stage)
             )
+            with lit_kernel.kernel_artifacts(None) as normal_artifacts:
+                self.assertEqual(
+                    normal_artifacts,
+                    (
+                        lit_kernel.ROOT / "src" / "kernel" / "kernel.exe",
+                        lit_kernel.HD1_TEXT_IMAGE,
+                    ),
+                )
             with lit_kernel.rebuild_kernel_batch("disk-image-vbe_1024x768"):
                 with lit_kernel.kernel_artifacts(
                     "selftest-fb-write-chunks", "disk-image-vbe_1024x768"
-                ):
-                    makes.append("guest-1")
+                ) as chunks_artifacts:
+                    events.append(("guest-1", chunks_artifacts))
                 with lit_kernel.kernel_artifacts(
                     "selftest-fbcon-start-failure", "disk-image-vbe_1024x768"
-                ):
-                    makes.append("guest-2")
+                ) as fbcon_artifacts:
+                    events.append(("guest-2", fbcon_artifacts))
 
         self.assertEqual(
-            makes,
+            events,
             [
-                "selftest-fb-write-chunks",
-                "disk-image-vbe_1024x768",
-                "guest-1",
-                "selftest-fbcon-start-failure",
-                "disk-image-vbe_1024x768",
-                "guest-2",
-                "clean-kernel",
-                "kernel",
-                "disk-image-vbe_1024x768",
+                ("make", "selftest-fb-write-chunks"),
+                ("stage", "selftest-fb-write-chunks", "disk-image-vbe_1024x768"),
+                (
+                    "guest-1",
+                    (
+                        lit_kernel.selftest_kernel_path("selftest-fb-write-chunks"),
+                        lit_kernel.selftest_hd1_path("selftest-fb-write-chunks"),
+                    ),
+                ),
+                ("make", "selftest-fbcon-start-failure"),
+                ("stage", "selftest-fbcon-start-failure", "disk-image-vbe_1024x768"),
+                (
+                    "guest-2",
+                    (
+                        lit_kernel.selftest_kernel_path("selftest-fbcon-start-failure"),
+                        lit_kernel.selftest_hd1_path("selftest-fbcon-start-failure"),
+                    ),
+                ),
             ],
         )
 
@@ -384,10 +456,8 @@ class FixtureSkipTests(unittest.TestCase):
             ["z-ordinary.test", "batch-enter", "a-rebuild.test", "batch-exit"],
         )
 
-    def test_rebuild_kernel_batch_restores_on_build_failure(self):
+    def test_selftest_build_failure_does_not_clean_normal_kernel(self):
         makes = []
-        lock_file = self.root / "artifacts.lock"
-        gate_file = self.root / "artifacts.gate.lock"
 
         def fake_make(target):
             makes.append(target)
@@ -395,11 +465,13 @@ class FixtureSkipTests(unittest.TestCase):
                 raise lit_kernel.KernelBuildError("selftest build failed")
 
         with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
             stack.enter_context(
-                patch.object(lit_kernel, "_lock_path", return_value=lock_file)
-            )
-            stack.enter_context(
-                patch.object(lit_kernel, "_gate_lock_path", return_value=gate_file)
+                patch.object(
+                    lit_kernel,
+                    "_selftest_lock_path",
+                    side_effect=lambda target: self.root / f"{target}.lock",
+                )
             )
             stack.enter_context(
                 patch.object(lit_kernel, "_run_make", side_effect=fake_make)
@@ -408,10 +480,58 @@ class FixtureSkipTests(unittest.TestCase):
                 with lit_kernel.kernel_artifacts("selftest-kmalloc"):
                     pass
 
-        self.assertEqual(
-            makes,
-            ["selftest-kmalloc", "clean-kernel", "kernel"],
-        )
+        self.assertEqual(makes, ["selftest-kmalloc"])
+
+    def test_stage_selftest_hd1_passes_env_and_skips_when_up_to_date(self):
+        fake_root = self.root
+        kernel_exe = fake_root / "build/selftest-fb-write-chunks/kernel/kernel.exe"
+        boot_bin = fake_root / "build/selftest-fb-write-chunks/boot/boot.bin"
+        rdx = fake_root / "rd/rdx"
+        make_hd1 = fake_root / "qemu/make-hd1.py"
+        mkdisk_py = fake_root / "qemu/mkdisk.py"
+        for path in (kernel_exe, boot_bin, rdx, make_hd1, mkdisk_py):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"input")
+
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            staged = fake_root / "qemu/tmp/hd1-selftest-fb-write-chunks.img"
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            staged.write_bytes(b"disk")
+            return unittest.mock.MagicMock(returncode=0, stdout="")
+
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(StringIO()))
+            stack.enter_context(patch.object(lit_kernel, "ROOT", fake_root))
+            stack.enter_context(patch.object(lit_kernel, "RDX_IMAGE", rdx))
+            stack.enter_context(
+                patch.object(lit_kernel.subprocess, "run", side_effect=fake_run)
+            )
+            staged = lit_kernel._stage_selftest_hd1(
+                "selftest-fb-write-chunks", "disk-image-vbe_1024x768"
+            )
+            self.assertEqual(
+                staged, fake_root / "qemu/tmp/hd1-selftest-fb-write-chunks.img"
+            )
+            self.assertEqual(len(calls), 1)
+            _cmd, kwargs = calls[0]
+            self.assertEqual(kwargs["cwd"], fake_root / "qemu")
+            self.assertEqual(
+                kwargs["env"]["MARIO_HD1_NAME"], "tmp/hd1-selftest-fb-write-chunks"
+            )
+            self.assertEqual(kwargs["env"]["MARIO_KERNEL_EXE"], str(kernel_exe))
+            self.assertEqual(
+                kwargs["env"]["MARIO_BOOT_MENU"],
+                "grub4dos-0.4.6a/menu.lst.vbe_1024x768",
+            )
+
+            # Second call is a no-op when the staged image is already newer than inputs.
+            lit_kernel._stage_selftest_hd1(
+                "selftest-fb-write-chunks", "disk-image-vbe_1024x768"
+            )
+            self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":
