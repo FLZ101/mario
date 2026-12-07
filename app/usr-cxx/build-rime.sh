@@ -81,7 +81,8 @@ cmake -S "$yaml_source" -B "$build_root/yaml-cpp" \
 	-DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE='-O2 -DNDEBUG' \
 	-DCMAKE_INSTALL_PREFIX="$prefix" -DYAML_BUILD_SHARED_LIBS=OFF \
 	-DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF \
-	-DYAML_CPP_BUILD_CONTRIB=OFF -DYAML_CPP_INSTALL=ON
+	-DYAML_CPP_BUILD_CONTRIB=OFF -DYAML_CPP_INSTALL=ON \
+	-DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build "$build_root/yaml-cpp" --target install --parallel "$jobs"
 
 cmake -S "$leveldb_source" -B "$build_root/leveldb" \
