@@ -4,6 +4,24 @@ SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-budget.* /tmp/gb*; /usr/bin/mario-wm --di
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while test -e /tmp/mario-wm.started && ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done; cat /tmp/mario-wm.log
 SERIAL-CHECK: mario-desktop: private connection ready
+SERIAL: budget_pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool)
+SERIAL: <<HELPERS
+cat >/tmp/gui-budget-helpers <<'FUNCTIONS'
+budget_wait_pty_baseline() {
+    budget_attempt=0
+    while test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -ne "$budget_pty_capacity"; do
+        budget_attempt=$((budget_attempt + 1))
+        if test "$budget_attempt" -ge 100; then
+            echo 'surface-budget: PTY pool did not recover'
+            return 1
+        fi
+        sleep 0.1
+    done
+    printf 'surface-budget: PTY pool restored\n'
+}
+FUNCTIONS
+HELPERS
+SERIAL: . /tmp/gui-budget-helpers
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'printf "budget initial\n" | tee -a /tmp/gui-budget.pty; while test ! -e /tmp/gbpaint; do sleep 1; done; printf "budget pressure\n" | tee -a /tmp/gui-budget.pty; touch /tmp/gbready; read value; touch /tmp/gbtyped; sleep 60' >/tmp/gui-budget.terminal.log 2>&1 & echo $! >/tmp/gui-budget.terminal.pid
@@ -44,6 +62,9 @@ GUI-CHECK-RECT: 300 96 8 8 17 24 39
 GUI-TYPE: input
 GUI-SEND-KEY: ret
 SERIAL-WAIT-FILE: /tmp/gbtyped
-SERIAL: kill -TERM $(cat /tmp/gui-budget.terminal.pid); kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started && kill -0 $(cat /tmp/mario-wm.pid) 2>/dev/null; do sleep 1; done; test ! -e /tmp/mario-wm.started && printf 'surface-budget: clean teardown\n'
+SERIAL: budget_terminal_pid=$(cat /tmp/gui-budget.terminal.pid); kill -TERM "$budget_terminal_pid"; wait "$budget_terminal_pid" 2>/dev/null || true
+SERIAL: budget_wait_pty_baseline
+SERIAL-CHECK: surface-budget: PTY pool restored
+SERIAL: kill -TERM "$(cat /tmp/mario-wm.pid)"; while test -e /tmp/mario-wm.started && kill -0 "$(cat /tmp/mario-wm.pid)" 2>/dev/null; do sleep 1; done; test ! -e /tmp/mario-wm.started && printf 'surface-budget: clean teardown\n'
 SERIAL-CHECK: surface-budget: clean teardown
 EXIT:

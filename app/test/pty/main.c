@@ -201,6 +201,89 @@ static void test_writev_backpressure(void)
 	puts("pty-writev-backpressure-ok");
 }
 
+static void test_blocking_write_wakeup(void)
+{
+	enum { stream_bytes = 1024 * 1024 };
+	int master;
+	int slave;
+	int status;
+	pid_t reader;
+	struct termios attributes;
+	char payload[4096];
+	char output[4096];
+	size_t written = 0;
+
+	assert(openpty(&master, &slave, NULL, NULL, NULL) == 0);
+	assert(tcgetattr(slave, &attributes) == 0);
+	cfmakeraw(&attributes);
+	assert(tcsetattr(slave, TCSANOW, &attributes) == 0);
+	for (size_t i = 0; i < sizeof(payload); i++)
+		payload[i] = (char)(i % 251 + 1);
+
+	reader = fork();
+	assert(reader >= 0);
+	if (!reader) {
+		size_t received = 0;
+
+		close(slave);
+		alarm(30);
+		while (received < stream_bytes) {
+			ssize_t count = read(master, output, sizeof(output));
+
+			if (count <= 0)
+				_exit(1);
+			for (ssize_t i = 0; i < count; i++) {
+				if (output[i] != payload[(received + (size_t)i) % sizeof(payload)])
+					_exit(1);
+			}
+			received += (size_t)count;
+		}
+		alarm(0);
+		close(master);
+		_exit(0);
+	}
+
+	close(master);
+	alarm(30);
+	while (written < stream_bytes) {
+		size_t offset = written % sizeof(payload);
+		size_t count = sizeof(payload) - offset;
+		ssize_t result;
+
+		if (count > stream_bytes - written)
+			count = stream_bytes - written;
+		result = write(slave, payload + offset, count);
+		assert(result > 0);
+		written += (size_t)result;
+	}
+	alarm(0);
+	assert(close(slave) == 0);
+	assert(waitpid(reader, &status, 0) == reader);
+	assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	puts("pty-blocking-write-wakeup-ok");
+}
+
+static void test_write_newline_backpressure(void)
+{
+	int master;
+	int slave;
+	char padding[4095];
+	char output[4096];
+
+	assert(openpty(&master, &slave, NULL, NULL, NULL) == 0);
+	assert(fcntl(slave, F_SETFL, O_NONBLOCK) == 0);
+	memset(padding, 'p', sizeof(padding));
+	assert(write(slave, padding, sizeof(padding)) == sizeof(padding));
+	/* A lone free PTY byte accepts CR but not LF; the input newline remains unconsumed. */
+	assert(write(slave, "\n", 1) == -1);
+	assert(errno == EAGAIN);
+	assert(read(master, output, sizeof(output)) == sizeof(output));
+	assert(!memcmp(output, padding, sizeof(padding)) && output[sizeof(padding)] == '\r');
+	assert(close(slave) == 0);
+	assert(close(master) == 0);
+	puts("pty-newline-backpressure-ok");
+}
+
 static void test_slave_poll_read_timeout(void)
 {
 	int master;
@@ -325,6 +408,8 @@ int main(void)
 
 	test_readv_nonblocking();
 	test_writev_backpressure();
+	test_blocking_write_wakeup();
+	test_write_newline_backpressure();
 	test_slave_poll_read_timeout();
 	test_slave_poll_wakeup();
 	master = open("/dev/ptmx", O_RDWR);

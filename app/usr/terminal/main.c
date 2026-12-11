@@ -34,6 +34,7 @@
 #define TERMINAL_TITLE "Terminal"
 #define TERMINAL_REPLY_BYTES 4096U
 #define TERMINAL_PTY_INPUT_BYTES 4096U
+#define TERMINAL_PTY_READ_BYTES 4096U
 #define TERMINAL_PROTOCOL_MAX_MESSAGE_SIZE (GUI_PROTOCOL_HEADER_SIZE + \
 	 sizeof(gui_protocol_wire_text_commit) + GUI_PROTOCOL_MAX_TEXT_COMMIT_BYTES)
 #define TERMINAL_PTY_READ_QUANTUM 16U
@@ -1432,7 +1433,8 @@ static int terminal_finish_child(int master, pid_t child)
 
 static int terminal_drain_pty(int master, terminal_vt *vt, int *updated)
 {
-	uint8_t buffer[512];
+	/* Match the kernel PTY staging page to reduce tiny reads during output bursts. */
+	uint8_t buffer[TERMINAL_PTY_READ_BYTES];
 
 	for (unsigned int batch = 0; batch < TERMINAL_PTY_READ_QUANTUM; batch++) {
 		ssize_t count = read(master, buffer, sizeof(buffer));

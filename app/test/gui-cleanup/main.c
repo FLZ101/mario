@@ -65,12 +65,13 @@ static void audit_child(void)
 		}
 		assert(flags < 0 && errno == EBADF);
 	}
+	puts("gui-cleanup: child descriptors clean");
+	fflush(stdout);
 	marker = fopen("/tmp/gui-cleanup.child", "w");
 	assert(marker != NULL);
 	assert(fprintf(marker, "%d\n", getpid()) > 0);
 	assert(fclose(marker) == 0);
-	puts("gui-cleanup: child descriptors clean");
-	fflush(stdout);
+	/* The fixture requests a normal child exit by creating this marker. */
 	while (access("/tmp/gui-cleanup.exit", F_OK) < 0)
 		usleep(100000);
 }

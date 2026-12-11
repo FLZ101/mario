@@ -58,6 +58,27 @@ static int pty_write(struct tty_struct *tty, const char *buf, int count)
 	return n;
 }
 
+int pty_wait_write_space(struct tty_struct *tty)
+{
+	struct pty_pair *pty = tty_to_pty(tty);
+
+	/* sleep_on must preserve the enabled IRQ state across its schedule(). */
+	spin_lock(&pty->lock);
+	if (current->signal & ~current->blocked) {
+		spin_unlock(&pty->lock);
+		return -ERESTARTSYS;
+	}
+	if (pty->master_open && !ring_buffer_space(&pty->output)) {
+		/* Register before dropping the lock used by the reader's wakeup. */
+		sleep_on(&pty->tty.wait_write, TASK_INTERRUPTIBLE, &pty->lock);
+		if (current->signal & ~current->blocked)
+			return -ERESTARTSYS;
+		return 0;
+	}
+	spin_unlock(&pty->lock);
+	return 0;
+}
+
 static int pty_bind_slave(struct tty_struct *tty, struct file *f)
 {
 	struct pty_pair *pty = tty_to_pty(tty);

@@ -68,10 +68,12 @@ SERIAL: touch /tmp/gui-fullscreen.commit-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-sibling
 GUI-CHECK-RECT: 144 112 320 192 34 86 136
+SERIAL: rm -f /tmp/gui-fullscreen.focus-target
 GUI-MOUSE-POSITION: 200,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
+SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-target
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-6
 GUI-SEND-KEY: f1
@@ -91,11 +93,13 @@ GUI-CHECK-RECT: 0 0 1024 128 68 136 102
 GUI-CHECK-SCREEN: assets/wm-fullscreen.png
 GUI-SEND-KEYS: meta_l,w
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.sibling-live
+SERIAL: rm -f /tmp/gui-fullscreen.focus-sibling
 GUI-CHECK-RECT: 680 80 128 96 221 136 68
 GUI-MOUSE-POSITION: 720,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
+SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-sibling
 GUI-SEND-KEYS: meta_l,w
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.done
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.status

@@ -122,8 +122,23 @@ interrupts are disabled, and configured lock-order inversions:
   key events while `mode_pending` is set). Wait for a fullscreen/restored visual
   check or guest geometry/surface readiness before sending `GUI-TYPE` or client
   keys.
+- **Wait for guest-observed input transitions before dependent input**: QMP
+  command completion only means the input was queued/sent, not that the guest
+  processed it. When a later action depends on an earlier one (for example,
+  changing focus before releasing a held mouse button, or clicking a field
+  before typing), wait for a visual state or guest log/file marker proving the
+  transition occurred. `GUI-WAIT-FRAME:` alone may only observe an unrelated
+  compositor frame and does not prove the target client consumed the event.
 - **Isolate writable paths under `/tmp`**: Never mutate shared `/mnt` in a test
   unless that fixture explicitly mounts a test filesystem onto `/mnt`.
+- **Assert terminal and PTY cleanup independently**: In GUI lifecycle tests,
+  verify that the PTY pool returns to baseline and that the specific terminal
+  process exits; PTY release can happen before terminal teardown completes.
+  Identify the terminal from the launched child’s `PPid` instead of a broad
+  `pgrep terminal`. Keep unusually long `SERIAL:` command lines out of inline
+  shell chains; use a helper script or heredoc where needed, since long serial
+  input can wrap or be truncated. `SERIAL:` actions use the same interactive
+  guest shell, so top-level shell state persists between actions.
 - **Position-independent assertions**: Follow `AGENTS.md` by using
   `GUI-CLICK`, `GUI-RIGHT-CLICK`, and `GUI-POINT` with rectangles on full-screen
   reference screenshots (preferred over standalone crop assets), and `anywhere`

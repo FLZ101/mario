@@ -4,7 +4,92 @@ SERIAL: rm -f /tmp/mario-wm.* /tmp/gui-many.*; /usr/bin/mario-wm --diagnostics >
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while test -e /tmp/mario-wm.started && ! grep -q 'private connection ready' /tmp/mario-wm.log; do sleep 0.1; done; cat /tmp/mario-wm.log
 SERIAL-CHECK: mario-desktop: private connection ready
-SERIAL: many_shell_pid=$(pgrep mario-desktop); ls /proc/$(cat /tmp/mario-wm.pid)/fd | wc -l >/tmp/gui-many.wm-fds; ls /proc/$many_shell_pid/fd | wc -l >/tmp/gui-many.shell-fds
+SERIAL: <<HELPERS
+cat >/tmp/gui-many.helpers <<'SCRIPT'
+many_capture_baseline() {
+    many_shell_pid=$(pgrep mario-desktop) || return 1
+    test -n "$many_shell_pid" || return 1
+    ls /proc/$(cat /tmp/mario-wm.pid)/fd | wc -l >/tmp/gui-many.wm-fds
+    ls /proc/$many_shell_pid/fd | wc -l >/tmp/gui-many.shell-fds
+    /usr/bin/test/gui-cleanup.exe --pty-pool >/tmp/gui-many.ptys
+}
+many_terminal_ready() {
+    many_number=$1
+    many_log=/tmp/gui-many.term$many_number.log
+    many_size=/tmp/gui-many.term$many_number.size
+    while ! grep -q 'terminal: window ready' "$many_log"; do sleep 0.1; done
+    test "$(cat "$many_size")" = "12 40" &&
+        printf 'many-windows: terminal %s size ready\n' "$many_number"
+}
+many_wait_log() {
+    many_pattern=$1
+    while ! grep -q "$many_pattern" /tmp/gui-many.log; do
+        if ! kill -0 "$(cat /tmp/gui-many.pid)" 2>/dev/null; then
+            cat /tmp/gui-many.log
+            return 1
+        fi
+        sleep 0.1
+    done
+    grep "$many_pattern" /tmp/gui-many.log || cat /tmp/gui-many.log
+}
+many_replace_shell() {
+    many_old_shell=$(pgrep mario-desktop) || return 1
+    kill "$many_old_shell" || return 1
+    many_attempt=0
+    while :; do
+        many_new_shell=$(pgrep mario-desktop)
+        if test -n "$many_new_shell" &&
+            test "$many_new_shell" != "$many_old_shell" &&
+            test "$(grep -c 'private connection ready' /tmp/mario-wm.log)" -ge 2; then
+            printf 'many-windows: large shell snapshot restored\n'
+            return 0
+        fi
+        many_attempt=$((many_attempt + 1))
+        if test "$many_attempt" -ge 300; then
+            cat /tmp/mario-wm.log
+            return 1
+        fi
+        sleep 0.2
+    done
+}
+many_wait_terminal_exit() {
+    many_number=$1
+    many_label=one
+    test "$many_number" = 1 || many_label=two
+    many_pid=$(cat /tmp/gui-many.term$many_number.pid) || return 1
+    while kill -0 "$many_pid" 2>/dev/null; do sleep 0.1; done
+    wait "$many_pid" &&
+        printf 'many-windows: terminal %s clean exit\n' "$many_label"
+}
+many_wait_reclaimed_fds() {
+    many_attempt=0
+    while test "$(ls /proc/$(cat /tmp/mario-wm.pid)/fd | wc -l)" != \
+        "$(cat /tmp/gui-many.wm-fds)" ||
+        test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" != \
+        "$(cat /tmp/gui-many.ptys)"; do
+        many_attempt=$((many_attempt + 1))
+        if test "$many_attempt" -ge 300; then
+            echo 'many-windows: WM descriptors or PTY capacity not restored'
+            return 1
+        fi
+        sleep 0.1
+    done
+    many_shell_pid=$(pgrep mario-desktop) || return 1
+    test "$(ls /proc/$many_shell_pid/fd | wc -l)" = \
+        "$(cat /tmp/gui-many.shell-fds)" || return 1
+    kill -0 "$(cat /tmp/mario-wm.pid)" &&
+        printf 'many-windows: WM and shell descriptor counts restored\n'
+}
+many_stop_wm() {
+    many_wm_pid=$(cat /tmp/mario-wm.pid) || return 1
+    kill -TERM "$many_wm_pid" || return 1
+    while test -e /tmp/mario-wm.started; do sleep 0.1; done
+    printf 'many-windows: clean teardown\n'
+}
+SCRIPT
+HELPERS
+SERIAL: . /tmp/gui-many.helpers
+SERIAL: many_capture_baseline
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
@@ -29,11 +114,11 @@ SCRIPT
 TERMINAL
 SERIAL: /usr/bin/terminal --command '/bin/oksh /tmp/gui-many.term1.sh' >/tmp/gui-many.term1.log 2>&1 & echo $! >/tmp/gui-many.term1.pid
 SERIAL-WAIT-FILE: /tmp/gui-many.term1.size
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-many.term1.log; do sleep 0.1; done; test "$(cat /tmp/gui-many.term1.size)" = "12 40" && printf "many-windows: terminal 1 size ready\n"
+SERIAL: many_terminal_ready 1
 SERIAL-CHECK: many-windows: terminal 1 size ready
 SERIAL: /usr/bin/terminal --command '/bin/oksh /tmp/gui-many.term2.sh' >/tmp/gui-many.term2.log 2>&1 & echo $! >/tmp/gui-many.term2.pid
 SERIAL-WAIT-FILE: /tmp/gui-many.term2.size
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-many.term2.log; do sleep 0.1; done; test "$(cat /tmp/gui-many.term2.size)" = "12 40" && printf "many-windows: terminal 2 size ready\n"
+SERIAL: many_terminal_ready 2
 SERIAL-CHECK: many-windows: terminal 2 size ready
 SERIAL: /usr/bin/test/gui-wm-client.exe --many-windows >>/tmp/gui-many.log 2>&1 & echo $! >/tmp/gui-many.pid
 SERIAL: while test ! -e /tmp/gui-many.initial && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-many.log
@@ -73,7 +158,7 @@ GUI-MOUSE-POSITION: 536,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 578 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: initial focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: initial focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: initial focus 0 1$'
 SERIAL-CHECK: wm-client: initial focus 0 1
 GUI-MOUSE-POSITION: 826,754
 GUI-WAIT-FRAME:
@@ -83,7 +168,7 @@ GUI-MOUSE-POSITION: 736,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 778 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: initial focus 9 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: initial focus 9 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: initial focus 9 1$'
 SERIAL-CHECK: wm-client: initial focus 9 1
 GUI-MOUSE-POSITION: 826,754
 GUI-WAIT-FRAME:
@@ -93,13 +178,13 @@ GUI-MOUSE-POSITION: 336,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 378 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: initial focus 12 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: initial focus 12 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: initial focus 12 1$'
 SERIAL-CHECK: wm-client: initial focus 12 1
 GUI-MOUSE-POSITION: 436,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 478 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: initial focus 13 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: initial focus 13 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: initial focus 13 1$'
 SERIAL-CHECK: wm-client: initial focus 13 1
 GUI-SEND-KEYS: alt,tab
 GUI-WAIT-FRAME:
@@ -123,14 +208,14 @@ GUI-CHECK-RECT: 136 754 1 1 15 23 42
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-RECTS: 178 746 2 2 37 99 235; 825 746 2 2 17 24 39
-SERIAL: while ! grep -q '^wm-client: growth focus 39 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: growth focus 39 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: growth focus 39 1$'
 SERIAL-CHECK: wm-client: growth focus 39 1
 GUI-MOUSE-POSITION: 236,754
 GUI-CHECK-RECT: 236 754 1 1 15 23 42
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-RECT: 278 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: growth focus 40 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: growth focus 40 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: growth focus 40 1$'
 SERIAL-CHECK: wm-client: growth focus 40 1
 GUI-SEND-KEY: f1
 SERIAL: test "$(pgrep mario-desktop)" = "$many_shell_pid" && printf 'many-windows: busy peer preserves the original shell\n'
@@ -141,7 +226,7 @@ TIMEOUT: 60
 SERIAL: touch /tmp/gui-many.large-start
 SERIAL: while test ! -e /tmp/gui-many.large && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.2; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: more than 64 KiB of live window-list records ready
-SERIAL: old_shell=$(pgrep mario-desktop); kill "$old_shell"; while test -e /tmp/mario-wm.started && test $(grep -c 'private connection ready' /tmp/mario-wm.log) -lt 2; do sleep 0.2; done; replacement=$(pgrep mario-desktop); test -n "$replacement" && test "$replacement" != "$old_shell" && printf 'many-windows: large shell snapshot restored\n'
+SERIAL: many_replace_shell
 SERIAL-CHECK: many-windows: large shell snapshot restored
 TIMEOUT: 30
 GUI-SEND-KEY: f8
@@ -161,14 +246,14 @@ GUI-MOUSE-POSITION: 136,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 178 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: large focus 245 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: large focus 245 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: large focus 245 1$'
 SERIAL-CHECK: wm-client: large focus 245 1
 # Click unobscured win0 to trigger desktop_reveal_window() back to Page 0
 GUI-MOUSE-POSITION: 64,150
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECTS: 378 746 2 2 37 99 235; 66 746 2 2 17 24 39
-SERIAL: while ! grep -q '^wm-client: recovered focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: recovered focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: recovered focus 0 1$'
 SERIAL-CHECK: wm-client: recovered focus 0 1
 GUI-MOUSE-POSITION: 136,754
 GUI-WAIT-FRAME:
@@ -193,7 +278,7 @@ GUI-MOUSE-POSITION: 336,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECTS: 378 746 2 2 37 99 235; 66 746 2 2 17 24 39
-SERIAL: while ! grep -q '^wm-client: post-large focus 0 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: post-large focus 0 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: post-large focus 0 1$'
 SERIAL-CHECK: wm-client: post-large focus 0 1
 GUI-MOUSE-POSITION: 826,754
 GUI-WAIT-FRAME:
@@ -203,7 +288,7 @@ GUI-MOUSE-POSITION: 136,754
 GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 178 746 2 2 37 99 235
-SERIAL: while ! grep -q '^wm-client: post-large focus 5 1$' /tmp/gui-many.log && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; grep '^wm-client: post-large focus 5 1$' /tmp/gui-many.log || cat /tmp/gui-many.log
+SERIAL: many_wait_log '^wm-client: post-large focus 5 1$'
 SERIAL-CHECK: wm-client: post-large focus 5 1
 GUI-MOUSE-POSITION: 74,754
 GUI-WAIT-FRAME:
@@ -214,7 +299,7 @@ GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-TYPE: exit
-SERIAL: while kill -0 $(cat /tmp/gui-many.term1.pid) 2>/dev/null; do sleep 0.1; done; wait $(cat /tmp/gui-many.term1.pid) && printf "many-windows: terminal one clean exit\n"
+SERIAL: many_wait_terminal_exit 1
 SERIAL-CHECK: many-windows: terminal one clean exit
 GUI-MOUSE-POSITION: 74,754
 GUI-WAIT-FRAME:
@@ -226,18 +311,18 @@ GUI-WAIT-FRAME:
 GUI-MOUSE-CLICK: left
 GUI-CHECK-RECT: 178 746 2 2 37 99 235
 GUI-TYPE: exit
-SERIAL: while kill -0 $(cat /tmp/gui-many.term2.pid) 2>/dev/null; do sleep 0.1; done; wait $(cat /tmp/gui-many.term2.pid) && printf "many-windows: terminal two clean exit\n"
+SERIAL: many_wait_terminal_exit 2
 SERIAL-CHECK: many-windows: terminal two clean exit
 SERIAL: touch /tmp/gui-many.finish
 SERIAL: while test ! -e /tmp/gui-many.done && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: paged workloads and resource reclamation pass
-SERIAL: while test "$(ls /proc/$(cat /tmp/mario-wm.pid)/fd | wc -l)" != "$(cat /tmp/gui-many.wm-fds)"; do sleep 0.1; done; test "$(ls /proc/$(pgrep mario-desktop)/fd | wc -l)" = "$(cat /tmp/gui-many.shell-fds)" && kill -0 $(cat /tmp/mario-wm.pid) && printf "many-windows: WM and shell descriptor counts restored\n"
+SERIAL: many_wait_reclaimed_fds
 SERIAL-CHECK: many-windows: WM and shell descriptor counts restored
 GUI-MOUSE-POSITION: 0,0
 GUI-WAIT-FRAME:
 GUI-CHECK-RECTS: 128 746 8 8 37 99 235; 228 746 8 8 71 85 105; 264 746 2 2 17 24 39
 SERIAL: /usr/bin/test/pty.exe
 SERIAL-CHECK: pty-ok
-SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started; do sleep 0.1; done; printf "many-windows: clean teardown\n"
+SERIAL: many_stop_wm
 SERIAL-CHECK: many-windows: clean teardown
 EXIT:

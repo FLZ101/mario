@@ -1,23 +1,28 @@
 GUI-VISUAL-TEST:
 # The probe runs through a real WM-launched terminal, not a test-link hook.
-SERIAL: export pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool); test "$pty_capacity" -gt 1 && printf 'gui-cleanup: %s\n' 'baseline ready'
-SERIAL-CHECK: gui-cleanup: baseline ready
 SERIAL: <<HELPERS
 cat >/tmp/gui-cleanup-helpers <<'FUNCTIONS'
+cleanup_baseline() {
+    pty_capacity=$(/usr/bin/test/gui-cleanup.exe --pty-pool)
+    test "$pty_capacity" -gt 1 || return 1
+    export pty_capacity
+    printf 'gui-cleanup: %s\n' 'baseline ready'
+}
 cleanup_wait_gone() {
     attempt=0
     while kill -0 "$1" 2>/dev/null; do
         attempt=$((attempt + 1))
-        if test "$attempt" -ge 10; then
+        if test "$attempt" -ge 100; then
             echo "gui-cleanup: stuck pid $1"
             cat /proc/$1/stat
+            cat /proc/$1/status
             return 1
         fi
-        sleep 1
+        sleep 0.1
     done
 }
 cleanup_start() {
-    rm -f /tmp/mario-wm.* /tmp/gui-cleanup.child /tmp/gui-cleanup.exit /tmp/gui-cleanup.app-exit
+    rm -f /tmp/mario-wm.* /tmp/gui-cleanup.*
     /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & wm_pid=$!
     attempt=0
     while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do
@@ -28,6 +33,7 @@ cleanup_start() {
         fi
         sleep 1
     done
+    printf 'gui-cleanup: wm ready\n'
 }
 cleanup_child_ready() {
     attempt=0
@@ -38,28 +44,87 @@ cleanup_child_ready() {
     done
     test -f /tmp/gui-cleanup.child || { sed 's/MARIO_GUI_PROMPT/APP_PROMPT/g' /tmp/mario-wm.log; return 1; }
     child_pid=$(cat /tmp/gui-cleanup.child)
-    terminal_pid=$(pgrep terminal)
-    test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5 &&
-        test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$((pty_capacity - 1))"
+    terminal_pid=$(sed -n 's/^PPid:[[:space:]]*//p' /proc/$child_pid/status)
+    test -n "$terminal_pid" || return 1
+    test "$(ls /proc/$terminal_pid/fd | wc -l)" -eq 5 || return 1
+    test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$((pty_capacity - 1))" || return 1
+    printf 'gui-cleanup: child ready\n'
 }
 cleanup_recovered() {
-    cleanup_wait_gone "$terminal_pid" || return 1
     cleanup_wait_gone "$child_pid" || return 1
-    test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -eq "$pty_capacity"
+    attempt=0
+    while test "$(/usr/bin/test/gui-cleanup.exe --pty-pool)" -ne "$pty_capacity"; do
+        attempt=$((attempt + 1))
+        if test "$attempt" -ge 100; then
+            echo 'gui-cleanup: PTY pool did not recover'
+            return 1
+        fi
+        sleep 0.1
+    done
+    printf 'gui-cleanup: resources reclaimed\n'
+}
+cleanup_terminal_gone() {
+    cleanup_wait_gone "$terminal_pid" || return 1
+    printf 'gui-cleanup: terminal exited\n'
+}
+cleanup_launch_wait() {
+    /usr/bin/test/gui-wm-client.exe --launch-cleanup-wait &
+    printf '%s\n' "$!" >/tmp/gui-cleanup.launch-pid
+}
+cleanup_check_app_exit() {
+    test "$(cat /tmp/gui-cleanup.app-exit)" = 0 || return 1
+    printf 'gui-cleanup: child exit observed\n'
 }
 cleanup_replace_shell() {
     old_shell=$(pgrep mario-desktop)
     kill -KILL "$old_shell"
     cleanup_wait_gone "$old_shell" || return 1
+    attempt=0
     while :; do
         new_shell=$(pgrep mario-desktop)
-        test -n "$new_shell" && test "$new_shell" != "$old_shell" && break
-        sleep 1
+        if test -n "$new_shell" && test "$new_shell" != "$old_shell" &&
+            kill -0 "$new_shell" 2>/dev/null; then
+            printf '%s\n' "$new_shell" >/tmp/gui-cleanup.new-shell
+            printf 'gui-cleanup: replacement ready\n'
+            return 0
+        fi
+        attempt=$((attempt + 1))
+        if test "$attempt" -ge 100; then
+            echo 'gui-cleanup: replacement desktop did not become ready'
+            sed 's/MARIO_GUI_PROMPT/APP_PROMPT/g' /tmp/mario-wm.log
+            return 1
+        fi
+        sleep 0.1
     done
+}
+cleanup_wait_suspended() {
+    attempt=0
+    while test -e /tmp/mario-wm.ready; do
+        attempt=$((attempt + 1))
+        if test "$attempt" -ge 100; then
+            echo 'gui-cleanup: WM did not suspend'
+            return 1
+        fi
+        sleep 0.1
+    done
+    printf 'gui-cleanup: WM suspended\n'
+}
+cleanup_end_session() {
+    new_shell=$(cat /tmp/gui-cleanup.new-shell) || return 1
+    test -n "$new_shell" || { echo 'gui-cleanup: missing replacement desktop pid'; return 1; }
+    kill -KILL "$new_shell" || return 1
+    wait "$wm_pid"
+    cleanup_recovered || return 1
+    cleanup_wait_gone "$new_shell" || return 1
+    cleanup_terminal_gone || return 1
+    test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.sock || return 1
+    printf 'gui-cleanup: %s reclaimed\n' "$*"
 }
 FUNCTIONS
 HELPERS
 SERIAL: . /tmp/gui-cleanup-helpers
+SERIAL: cleanup_baseline
+SERIAL-CHECK: gui-cleanup: baseline ready
 SERIAL: <<TTY6
 {
     printf '\033[2J\033[H\033[8;20HVT6-MARKER'
@@ -77,13 +142,17 @@ GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
-SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-wait & launch_wait_pid=$!
-SERIAL: cleanup_child_ready && printf 'gui-cleanup: %s\n' 'inherited descriptors clean'
-SERIAL-CHECK: gui-cleanup: inherited descriptors clean
-# Natural child exit while text owns foreground must close both PTY ends.
+SERIAL: cleanup_launch_wait
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+# A normal child exit while text owns foreground must close both PTY ends.
 GUI-SEND-KEY: f1
-SERIAL: touch /tmp/gui-cleanup.exit; wait "$launch_wait_pid" && cleanup_recovered && test "$(cat /tmp/gui-cleanup.app-exit)" = 0 && printf 'gui-cleanup: %s\n' 'child exit reclaimed'
-SERIAL-CHECK: gui-cleanup: child exit reclaimed
+SERIAL: touch /tmp/gui-cleanup.exit
+SERIAL: wait "$(cat /tmp/gui-cleanup.launch-pid)"
+SERIAL: cleanup_check_app_exit
+SERIAL-CHECK: gui-cleanup: child exit observed
+SERIAL: cleanup_recovered
+SERIAL-CHECK: gui-cleanup: resources reclaimed
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
@@ -91,15 +160,25 @@ GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 500 900 200 31 41 51
 GUI-CHECK-RECT: 130 130 8 8 29 78 216
 GUI-CHECK-RECT: 484 224 1 1 15 118 110
+SERIAL: wait "$(cat /tmp/gui-cleanup.launch-pid)"
+SERIAL: cleanup_check_app_exit
+SERIAL-CHECK: gui-cleanup: child exit observed
+SERIAL: cleanup_terminal_gone
+SERIAL-CHECK: gui-cleanup: terminal exited
 # Close a second live terminal while switching back to the text console.
 SERIAL: rm -f /tmp/gui-cleanup.child /tmp/gui-cleanup.exit
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
-SERIAL: cleanup_child_ready && printf 'gui-cleanup: %s\n' 'close target ready'
-SERIAL-CHECK: gui-cleanup: close target ready
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+# The child marker follows window creation, but the terminal surface may still
+# be uploading; require its composed content before sending the close shortcut.
+GUI-CHECK-RECT: anywhere 64 64 17 24 39
 GUI-SEND-KEYS: meta_l,w
+SERIAL: cleanup_recovered
+SERIAL-CHECK: gui-cleanup: resources reclaimed
+SERIAL: cleanup_terminal_gone
+SERIAL-CHECK: gui-cleanup: terminal exited
 GUI-SEND-KEY: f1
-SERIAL: cleanup_recovered && printf 'gui-cleanup: %s\n' 'window close reclaimed'
-SERIAL-CHECK: gui-cleanup: window close reclaimed
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
@@ -110,10 +189,15 @@ GUI-CHECK-RECT: 484 224 1 1 15 118 110
 # A replacement shell must inherit no raw devices or another client's PTY.
 SERIAL: rm -f /tmp/gui-cleanup.child /tmp/gui-cleanup.exit
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
-SERIAL: cleanup_child_ready && cleanup_replace_shell && cleanup_child_ready && printf 'gui-cleanup: %s\n' 'live client survived replacement'
-SERIAL-CHECK: gui-cleanup: live client survived replacement
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+SERIAL: cleanup_replace_shell
+SERIAL-CHECK: gui-cleanup: replacement ready
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
 GUI-SEND-KEY: f1
-SERIAL: while test -e /tmp/mario-wm.ready; do sleep 1; done
+SERIAL: cleanup_wait_suspended
+SERIAL-CHECK: gui-cleanup: WM suspended
 GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
@@ -121,7 +205,7 @@ GUI-WAIT-FRAME:
 # Check the retained client's background below its output.
 GUI-CHECK-RECT: 460 200 8 8 17 24 39
 # Losing the replacement ends the session rather than consuming another retry.
-SERIAL: kill -KILL "$new_shell"; wait "$wm_pid"; cleanup_wait_gone "$new_shell" && cleanup_recovered && printf 'gui-cleanup: %s\n' 'session reclaimed'
+SERIAL: cleanup_end_session session
 SERIAL-CHECK: gui-cleanup: session reclaimed
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8
@@ -129,15 +213,23 @@ GUI-CHECK-SCREEN: assets/fb-tty.png
 # Repeat the one-replacement lifecycle in two new dormant sessions.
 SERIAL: cleanup_start
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
-SERIAL: cleanup_child_ready && cleanup_replace_shell && cleanup_child_ready && printf 'gui-cleanup: %s\n' 'repeat 1 replaced'
-SERIAL-CHECK: gui-cleanup: repeat 1 replaced
-SERIAL: kill -KILL "$new_shell"; wait "$wm_pid"; cleanup_wait_gone "$new_shell" && cleanup_recovered && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.sock && printf 'gui-cleanup: %s\n' 'repeat 1 reclaimed'
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+SERIAL: cleanup_replace_shell
+SERIAL-CHECK: gui-cleanup: replacement ready
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+SERIAL: cleanup_end_session repeat 1
 SERIAL-CHECK: gui-cleanup: repeat 1 reclaimed
 SERIAL: cleanup_start
 SERIAL: /usr/bin/test/gui-wm-client.exe --launch-cleanup-only
-SERIAL: cleanup_child_ready && cleanup_replace_shell && cleanup_child_ready && printf 'gui-cleanup: %s\n' 'repeat 2 replaced'
-SERIAL-CHECK: gui-cleanup: repeat 2 replaced
-SERIAL: kill -KILL "$new_shell"; wait "$wm_pid"; cleanup_wait_gone "$new_shell" && cleanup_recovered && test ! -e /tmp/mario-wm.started && test ! -e /tmp/mario-wm.sock && printf 'gui-cleanup: %s\n' 'repeat 2 reclaimed'
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+SERIAL: cleanup_replace_shell
+SERIAL-CHECK: gui-cleanup: replacement ready
+SERIAL: cleanup_child_ready
+SERIAL-CHECK: gui-cleanup: child ready
+SERIAL: cleanup_end_session repeat 2
 SERIAL-CHECK: gui-cleanup: repeat 2 reclaimed
 GUI-CHECK-SCREEN: assets/fb-tty.png
 GUI-SEND-KEY: f8

@@ -24,8 +24,9 @@ GUI-POINT: assets/fltk-demo-ready.png,745,55,30,25,-197,56
 GUI-MOUSE-BUTTON: left,down
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-pressed.png,738,93,28,28,anywhere
 GUI-SEND-KEYS: alt,tab
-GUI-MOUSE-BUTTON: left,up
+# Wait for the guest to observe focus loss and cancel the held press before release.
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-cancelled.png,738,93,28,28,anywhere
+GUI-MOUSE-BUTTON: left,up
 GUI-POINT: assets/fltk-demo-ready.png,690,184,17,17,10,55
 GUI-MOUSE-WHEEL: down
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-scrolled.png,738,93,28,28,anywhere

@@ -24,6 +24,12 @@ done
 printf '\033[2J\033[HFLOOD-COMPLETE\n'
 touch /tmp/flood.done
 SCRIPT
+cat >/tmp/floodarm <<'SCRIPT'
+# This marker proves the terminal shell consumed the command before fullscreen.
+touch /tmp/flood.armed
+while test ! -e /tmp/flood.go; do sleep 0.1; done
+. /tmp/runflood
+SCRIPT
 SETUP
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
@@ -43,10 +49,15 @@ done
 printf 'terminal-flood: stdio detached\n'
 CHECKFDS
 SERIAL-CHECK: terminal-flood: stdio detached
+# Arm the shell before fullscreen; the WM can drop keys while the resized
+# terminal surface is pending, so start the flood through a guest-side gate.
+GUI-TYPE: . /tmp/floodarm
+SERIAL-WAIT-FILE: /tmp/flood.armed
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 8 748 16 16 17 24 39
-GUI-TYPE: . /tmp/runflood
+# Release from serial so no key event can be lost during surface reconfiguration.
+SERIAL: touch /tmp/flood.go
 TIMEOUT: 180
 SERIAL-WAIT-FILE: /tmp/flood.done
 TIMEOUT: 90

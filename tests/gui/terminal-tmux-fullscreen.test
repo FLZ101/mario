@@ -51,6 +51,10 @@ cat >/tmp/runtmux <<'SCRIPT'
 tmux -u -L guifullscreen -f /tmp/tmuxconfig new-session -s gui /bin/oksh /tmp/tmuxvimrun
 test "$?" -eq 0 && touch /tmp/tmuxdone
 SCRIPT
+cat >/tmp/fullscreen-shell <<'SCRIPT'
+printf '\033[6;15H\033[31mDefault terminal\033[0m\033[7;15H14px, opaque, dark\033[8;1H'
+exec /bin/oksh
+SCRIPT
 cat >/tmp/fullscreen-helpers <<'FUNCTIONS'
 fullscreen_ready() {
     while ! tmux -L guifullscreen capture-pane -pt gui:0.0 | grep -q 'vim pane base'; do sleep 0.1; done
@@ -84,7 +88,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: <<TMFULLTERMINAL
 set -e
-( /usr/bin/terminal >/tmp/terminal-tmux-fullscreen.log 2>&1; result=$?; echo "$result" >/tmp/fullscreen-terminal.status; while test ! -e /tmp/fullscreen-terminal.release; do sleep 0.1; done; exit "$result" ) &
+( /usr/bin/terminal --command '. /tmp/fullscreen-shell' >/tmp/terminal-tmux-fullscreen.log 2>&1; result=$?; echo "$result" >/tmp/fullscreen-terminal.status; while test ! -e /tmp/fullscreen-terminal.release; do sleep 0.1; done; exit "$result" ) &
 echo $! >/tmp/fullscreen-terminal.pid
 TMFULLTERMINAL
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-fullscreen.log; do sleep 0.1; done
@@ -97,11 +101,13 @@ GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-RECT: 496 400 8 8 17 24 39
 GUI-SEND-KEYS: meta_l,f
 GUI-WAIT-FRAME:
+# PTY size changes before the fullscreen surface commit; match terminal content
+# outside the old window bounds before sending input to its shell.
+GUI-CHECK-SCREEN-RECT: assets/terminal-default.png,128,96,152,32
 GUI-CHECK-RECT: 16 600 8 8 17 24 39
 SERIAL: while test "$(stty size </dev/pts/0)" != "46 124"; do sleep 0.1; done
 GUI-TYPE: . /tmp/runtmux
-SERIAL: while test ! -e /tmp/tmuxvimready; do sleep 0.1; done; echo TMFULL_VIM_READY
-SERIAL-CHECK: TMFULL_VIM_READY
+SERIAL-WAIT-FILE: /tmp/tmuxvimready
 SERIAL: <<TMFULLSPLIT
 set -e
 tmux -L guifullscreen split-window -h -t gui:0.0 /bin/oksh /tmp/tmuxtoprun

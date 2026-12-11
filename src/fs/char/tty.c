@@ -1,4 +1,5 @@
 #include <fs/fs.h>
+#include <fs/chrdev.h>
 #include <fs/tty/tty.h>
 #include <fs/tty/console.h>
 #include <fs/pty.h>
@@ -577,12 +578,92 @@ static int tty_check(struct tty_struct *tty)
 	return 0;
 }
 
+static int tty_pty_completed_input(const unsigned char *input, int input_count,
+				   int output_done, tcflag_t c_oflag)
+{
+	int consumed = 0;
+	int emitted = 0;
+
+	while (consumed < input_count) {
+		int width = (c_oflag & (OPOST | ONLCR)) == (OPOST | ONLCR) &&
+			input[consumed] == '\n' ? 2 : 1;
+
+		if (emitted + width > output_done)
+			break;
+		emitted += width;
+		consumed++;
+	}
+	return consumed;
+}
+
 int tty_write(struct inode *i, struct file *f, char *buf, int count)
 {
 	struct tty_struct *tty = (struct tty_struct *)f->private_data;
 	int err = tty_check(tty);
 	if (err)
 		return err;
+	if (tty->driver->major == PTY_MAJOR) {
+		/* Batch PTY bytes to avoid a lock acquisition and wakeup per byte. */
+		unsigned char input[256];
+		char output[sizeof(input) * 2];
+		unsigned long flags;
+		tcflag_t c_oflag;
+		int written = 0;
+
+		spin_lock_irqsave(&tty->lock, flags);
+		c_oflag = tty->termios.c_oflag;
+		spin_unlock_irqrestore(&tty->lock, flags);
+
+		while (written < count) {
+			int input_count = count - written;
+			int output_count = 0;
+			int output_done = 0;
+
+			if (input_count > sizeof(input))
+				input_count = sizeof(input);
+			for (int index = 0; index < input_count; index++) {
+				unsigned char c = get_fs_byte(buf + written + index);
+
+				input[index] = c;
+				if ((c_oflag & (OPOST | ONLCR)) == (OPOST | ONLCR) && c == '\n')
+					output[output_count++] = '\r';
+				output[output_count++] = c;
+			}
+
+			while (output_done < output_count) {
+				int n = tty->driver->write(tty, output + output_done,
+						   output_count - output_done);
+
+				if (n < 0) {
+					int completed = written + tty_pty_completed_input(input,
+						input_count, output_done, c_oflag);
+
+					return completed ? completed : n;
+				}
+				if (n > output_count - output_done)
+					hang("tty output driver wrote too much");
+				if (n > 0) {
+					output_done += n;
+					continue;
+				}
+				if (f->f_flags & O_NONBLOCK) {
+					int completed = written + tty_pty_completed_input(input,
+						input_count, output_done, c_oflag);
+
+					return completed ? completed : -EAGAIN;
+				}
+				err = pty_wait_write_space(tty);
+				if (err < 0) {
+					int completed = written + tty_pty_completed_input(input,
+						input_count, output_done, c_oflag);
+
+					return completed ? completed : err;
+				}
+			}
+			written += input_count;
+		}
+		return count;
+	}
 
 	for (int i = 0; i < count; ++i) {
 		char output[2];
