@@ -27,6 +27,8 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'printf "budget initial\n" | tee -a /tmp/gui-budget.pty; while test ! -e /tmp/gbpaint; do sleep 1; done; printf "budget pressure\n" | tee -a /tmp/gui-budget.pty; touch /tmp/gbready; read value; touch /tmp/gbtyped; sleep 60' >/tmp/gui-budget.terminal.log 2>&1 & echo $! >/tmp/gui-budget.terminal.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-budget.terminal.log && kill -0 $(cat /tmp/gui-budget.terminal.pid) 2>/dev/null; do sleep 1; done; cat /tmp/gui-budget.terminal.log
 SERIAL-CHECK: terminal: window ready
+# Check the serial marker first; query output replaces the runner's last-output buffer.
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL: /usr/bin/test/gui-wm-client.exe --surface-budget >/tmp/gui-budget.client.log 2>&1 & echo $! >/tmp/gui-budget.client.pid
 SERIAL: while test ! -e /tmp/gui-budget.staged && kill -0 $(cat /tmp/gui-budget.client.pid) 2>/dev/null; do sleep 1; done; cat /tmp/gui-budget.client.log
 SERIAL-CHECK: wm-client: overlapping staging ready

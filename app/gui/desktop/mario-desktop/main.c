@@ -1084,10 +1084,21 @@ static int desktop_read_message(gui_protocol_header *header, uint8_t *payload,
 	return read_message(WM_FD, header, payload, payload_capacity);
 }
 
+static uint64_t desktop_now_ms(void)
+{
+	struct timespec now;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &now) < 0)
+		return 0;
+	return (uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
 static int desktop_activate_window(uint32_t window_id)
 {
 	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_id)];
 
+	fprintf(stderr, "[desk %llu] activate send id=%u\n",
+		(unsigned long long)desktop_now_ms(), window_id);
 	if (gui_protocol_encode_header(frame, sizeof(frame),
 		GUI_PROTOCOL_SHELL_ACTIVATE_WINDOW,
 		sizeof(gui_protocol_wire_window_id)) < 0)
@@ -1245,8 +1256,12 @@ static int desktop_handle_window_list(desktop_state *state,
 		state->last_focused_window_id = window_id;
 	if (newly_focused)
 		desktop_reveal_window(state, window);
-	if (focus_changed)
+	if (focus_changed) {
 		state->redraw |= DESKTOP_REDRAW_PANEL;
+		fprintf(stderr, "[desk %llu] focus change id=%u focused=%u newly=%d redraw=0x%x\n",
+			(unsigned long long)desktop_now_ms(), window_id,
+			get32(payload + 20), newly_focused, state->redraw);
+	}
 	return 0;
 }
 
@@ -1474,6 +1489,7 @@ static int read_surface_data_reply(desktop_state *state, uint64_t frame_serial,
 static int send_desktop(desktop_state *state)
 {
 	desktop_state scene;
+	uint64_t send_start_ms = desktop_now_ms();
 	uint8_t begin[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_patch_begin)];
 	uint8_t commit[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_shell_surface_commit)] = { 0 };
 	uint8_t *popup = commit + GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_surface_commit);
@@ -1512,6 +1528,9 @@ static int send_desktop(desktop_state *state)
 	desktop_prepare_text(state);
 	scene = *state;
 
+	fprintf(stderr, "[desk %llu] send_desktop begin patch=%d redraw=0x%x rect=%u,%u %ux%u\n",
+		(unsigned long long)send_start_ms, patch, redraw,
+		rectangle.x, rectangle.y, rectangle.w, rectangle.h);
 	if (gui_protocol_encode_header(begin, sizeof(begin), begin_type, begin_size) < 0)
 		return -1;
 	put32(identity, state->window_id);
@@ -1560,6 +1579,11 @@ static int send_desktop(desktop_state *state)
 			state->redraw |= redraw;
 			return result;
 		}
+		if (pixel_offset == 0 || pixel_offset + pixels >= total) {
+			fprintf(stderr, "[desk %llu] send_desktop chunk off=%u/%u +%ums\n",
+				(unsigned long long)desktop_now_ms(), pixel_offset, total,
+				(unsigned int)(desktop_now_ms() - send_start_ms));
+		}
 		pixel_offset += pixels;
 	}
 	if (gui_protocol_encode_header(commit, sizeof(commit), GUI_PROTOCOL_SHELL_SURFACE_COMMIT,
@@ -1576,6 +1600,10 @@ static int send_desktop(desktop_state *state)
 	}
 	if (write_full(WM_FD, commit, sizeof(commit)) < 0)
 		return -1;
+	fprintf(stderr, "[desk %llu] send_desktop done patch=%d frame=%llu +%ums\n",
+		(unsigned long long)desktop_now_ms(), patch,
+		(unsigned long long)frame_serial,
+		(unsigned int)(desktop_now_ms() - send_start_ms));
 	state->base_frame_serial = frame_serial;
 	if (!patch || redraw == DESKTOP_REDRAW_PANEL)
 		desktop_commit_taskbar(state);

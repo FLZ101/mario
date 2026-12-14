@@ -28,6 +28,7 @@ GUI-MOUSE-BUTTON: left,up
 GUI-CHECK-RECTS: 8 591 4 1 16 32 48; 8 592 4 4 64 80 96
 GUI-CLICK: assets/desktop-appearance-launcher.png,14,593,107,24
 SERIAL: while ! pgrep terminal >/dev/null; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECTS: 130 73 4 4 64 80 96; 124 69 1 1 1 2 3; 160 737 4 1 64 80 96
 SERIAL: /usr/bin/terminal --command 'while :; do sleep 1; done' >/tmp/appearance-terminal.log 2>&1 &
 SERIAL: while ! grep -q 'window ready' /tmp/appearance-terminal.log; do sleep 0.1; done

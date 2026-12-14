@@ -92,6 +92,7 @@ set -e
 echo $! >/tmp/fullscreen-terminal.pid
 TMFULLTERMINAL
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-fullscreen.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-MOUSE-POSITION: 448,288
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down

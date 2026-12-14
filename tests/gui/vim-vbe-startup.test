@@ -16,6 +16,7 @@ SERIAL: test "$(cat /tmp/vbe-vimfile)" = 'vbe vim base' && echo VBE_FIXTURE_OK
 SERIAL-CHECK: VBE_FIXTURE_OK
 SERIAL: /usr/bin/terminal >/tmp/vbe-vim.log 2>&1 & echo $! >/tmp/vbe-vim.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/vbe-vim.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-TYPE: . /tmp/vberunvim
 SERIAL-WAIT-FILE: /tmp/vbe-vim.ready
 SERIAL: while ! test -e /tmp/vbe-vim.done; do sleep 1; done; cat /tmp/vbe-vim.log; echo VBE_VIM_OK

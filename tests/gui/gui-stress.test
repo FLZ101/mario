@@ -63,6 +63,7 @@ SERIAL-CHECK: gui-stress: baseline ready
 # Cycle 1: move, resize, suspend/resume, close, and restore the whole desktop.
 SERIAL: rm -f /tmp/gui-stress-winsize; /usr/bin/terminal --command 'exec /usr/bin/test/terminal-winsize.exe /tmp/gui-stress-winsize' >/tmp/gui-stress-terminal.log 2>&1 & terminal_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-stress-terminal.log || ! grep -q 'terminal-winsize: ready' /tmp/gui-stress-winsize 2>/dev/null; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-MOUSE-POSITION: 200,82
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down

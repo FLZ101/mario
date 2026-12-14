@@ -6,6 +6,7 @@ SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/terminal --command "exec /usr/bin/test/terminal-winsize.exe /tmp/terminal-size" >/tmp/terminal-resize.log 2>&1 & echo $! >/tmp/terminal-resize.pid
 SERIAL: while ! grep -q 'terminal-winsize: ready' /tmp/terminal-size 2>/dev/null; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-MOUSE-MOVE: 432,184
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down

@@ -9,6 +9,7 @@ SERIAL: test -s /tmp/ime-indicator-storage/home/.config/mario/rime/build/pinyin_
 SERIAL-CHECK: rime data generated in user config
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
+GUI-WAIT-QUERY: screen width=1024 height=768
 # code-check: exact-geometry (taskbar language indicator bounds are under test)
 GUI-CHECK-SCREEN-RECT: assets/pinyin-ime-language-en-screen.png,840,744,32,20
 GUI-SEND-KEYS: ctrl,spc

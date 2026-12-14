@@ -5,6 +5,7 @@ SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/terminal --command 'tmux -V | tee /tmp/terminal-tmux.out; sleep 70' >/tmp/terminal-tmux.log 2>&1 & echo $! >/tmp/terminal-tmux.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL: while ! grep -a -q 'tmux 3.8' /tmp/terminal-tmux.out 2>/dev/null; do sleep 0.1; done; cat /tmp/terminal-tmux.out; echo
 SERIAL-CHECK: tmux 3.8
 GUI-SEND-KEYS: meta_l,w

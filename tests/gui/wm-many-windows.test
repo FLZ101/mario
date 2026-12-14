@@ -116,6 +116,8 @@ SERIAL: /usr/bin/terminal --command '/bin/oksh /tmp/gui-many.term1.sh' >/tmp/gui
 SERIAL-WAIT-FILE: /tmp/gui-many.term1.size
 SERIAL: many_terminal_ready 1
 SERIAL-CHECK: many-windows: terminal 1 size ready
+# --diagnostics contributes Welcome and Display; include both in every count.
+GUI-WAIT-QUERY: windows count=3
 SERIAL: /usr/bin/terminal --command '/bin/oksh /tmp/gui-many.term2.sh' >/tmp/gui-many.term2.log 2>&1 & echo $! >/tmp/gui-many.term2.pid
 SERIAL-WAIT-FILE: /tmp/gui-many.term2.size
 SERIAL: many_terminal_ready 2
@@ -123,6 +125,7 @@ SERIAL-CHECK: many-windows: terminal 2 size ready
 SERIAL: /usr/bin/test/gui-wm-client.exe --many-windows >>/tmp/gui-many.log 2>&1 & echo $! >/tmp/gui-many.pid
 SERIAL: while test ! -e /tmp/gui-many.initial && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: fourteen 320x192 windows ready beside two real terminals
+GUI-WAIT-QUERY: windows count=18
 GUI-CHECK-SCREEN-RECT: assets/wm-many-windows.png,0,740,56,28,anywhere
 # code-check: exact-geometry (taskbar page navigation is under test)
 # Step backward from Page 2 to Page 0, then verify slots, input, and forward paging.
@@ -199,6 +202,7 @@ SERIAL-CHECK: wm-client: initial close 12
 SERIAL: touch /tmp/gui-many.grow
 SERIAL: while test ! -e /tmp/gui-many.grown && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: forty live windows, new identities and busy peer ready
+GUI-WAIT-QUERY: windows count=44
 SERIAL-WAIT-FILE: /tmp/gui-many.busy
 GUI-MOUSE-POSITION: 0,0
 GUI-CHECK-SCREEN-RECT: assets/wm-many-windows-growth.png,0,740,56,28,anywhere
@@ -226,6 +230,7 @@ TIMEOUT: 60
 SERIAL: touch /tmp/gui-many.large-start
 SERIAL: while test ! -e /tmp/gui-many.large && kill -0 $(cat /tmp/gui-many.pid) 2>/dev/null; do sleep 0.2; done; cat /tmp/gui-many.log
 SERIAL-CHECK: wm-client: more than 64 KiB of live window-list records ready
+GUI-WAIT-QUERY: windows count=300
 SERIAL: many_replace_shell
 SERIAL-CHECK: many-windows: large shell snapshot restored
 TIMEOUT: 30

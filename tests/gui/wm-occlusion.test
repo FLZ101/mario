@@ -8,6 +8,11 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --occlusion >/tmp/gui-occlusion.log 2>&1 & client_pid=$!
 SERIAL: while test ! -e /tmp/gui-occlusion.ready && kill -0 "$client_pid" 2>/dev/null; do sleep 1; done; cat /tmp/gui-occlusion.log; test -e /tmp/gui-occlusion.ready && printf 'occlusion: covers ready\n'
 SERIAL-CHECK: occlusion: covers ready
+# Keep the two diagnostic windows in the count alongside the three test windows.
+GUI-WAIT-QUERY: windows count=5
+GUI-WAIT-QUERY: window title=" " visible=false
+GUI-WAIT-QUERY: window title="  " visible=true
+GUI-WAIT-QUERY: window title="   " visible=true
 GUI-CHECK-RECT: 64 96 156 192 221 136 68
 GUI-CHECK-RECT: 224 96 160 192 136 85 170
 SERIAL: touch /tmp/gui-occlusion.update
@@ -16,10 +21,15 @@ GUI-CHECK-RECT: 64 96 156 192 221 136 68
 GUI-CHECK-RECT: 224 96 160 192 136 85 170
 SERIAL: touch /tmp/gui-occlusion.move
 SERIAL-WAIT-FILE: /tmp/gui-occlusion.moved
+GUI-WAIT-QUERY: window title=" " visible=true
+GUI-WAIT-QUERY: window title="   " x=600 y=96 visible=true
 GUI-CHECK-RECT: 228 96 156 192 68 136 102
 GUI-CHECK-RECT: 600 96 160 192 136 85 170
 SERIAL: touch /tmp/gui-occlusion.close
 SERIAL-WAIT-FILE: /tmp/gui-occlusion.closed
+GUI-WAIT-QUERY: windows count=4
+GUI-WAIT-QUERY: window title="  " exists=false
+GUI-WAIT-QUERY: window title=" " visible=true
 GUI-CHECK-RECT: 64 96 320 192 68 136 102
 GUI-CHECK-SCREEN-RECT: assets/wm-occlusion.png,0,40,802,400
 GUI-SEND-KEY: f1

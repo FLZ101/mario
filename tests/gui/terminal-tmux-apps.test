@@ -49,6 +49,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal >/tmp/terminal-tmux-apps.log 2>&1 & terminal_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-tmux-apps.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-MOUSE-MOVE: 127,127
 GUI-WAIT-FRAME:
 GUI-MOUSE-MOVE: 127,127

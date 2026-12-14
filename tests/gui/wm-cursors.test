@@ -8,6 +8,7 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --resize-only >/tmp/wm-cursors.log 2>&1 & client_pid=$!
 SERIAL: while ! grep -q 'wm-client: resize ready' /tmp/wm-cursors.log; do sleep 0.1; done
 GUI-MOUSE-POSITION: 62,140
+GUI-WAIT-QUERY: cursor x=62 y=140 shape=resize-horizontal
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 67 140 1 1 248 250 252
 GUI-MOUSE-POSITION: 226,140

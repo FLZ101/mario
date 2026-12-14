@@ -38,6 +38,7 @@ SCRIPT
 echo $! >/tmp/tcursor.pid
 CURSOR
 SERIAL-WAIT-FILE: /tmp/tcursor.default
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 144 112 8 16 248 250 252
 GUI-CHECK-RECT: 144 112 8 16 17 24 39
 SERIAL: touch /tmp/tcursor.default-checked

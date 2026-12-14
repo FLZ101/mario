@@ -1,5 +1,6 @@
 GUI-VISUAL-TEST:
-TIMEOUT: 20
+# Vim startup can exceed the old 20s action deadline under SMP=16 load.
+TIMEOUT: 45
 SERIAL: rm -f /tmp/mario-wm.* /tmp/imev*; printf 'call writefile(["ready"], "/tmp/imev-r")\n' >/tmp/imev-i.vim; HOME=/root /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
@@ -8,6 +9,8 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'exec vim -Nu NONE -n -i NONE -S /tmp/imev-i.vim /tmp/imev.txt' >/tmp/imev-l 2>&1 & echo $! >/tmp/imev-p
 SERIAL-WAIT-FILE: /tmp/imev-r
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/imev-l; do sleep 0.1; done
+# Wait until the terminal is mapped and focused before injecting Vim/IME keys.
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true focused=true
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEY: i
 GUI-SEND-KEYS: ctrl,spc

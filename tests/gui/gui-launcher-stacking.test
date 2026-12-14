@@ -6,6 +6,7 @@ GUI-SEND-KEY: f8
 SERIAL-WAIT-FILE: /tmp/mario-wm.ready
 SERIAL: printf 'background=#112233\n' >/tmp/launcher-terminal.conf; MARIO_TERMINAL_CONFIG=/tmp/launcher-terminal.conf /usr/bin/terminal --command 'sleep 120' >/tmp/launcher-terminal.log 2>&1 &
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/launcher-terminal.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CLICK: assets/terminal-default.png,416,72,16,24
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 10 650 1 1 17 34 51

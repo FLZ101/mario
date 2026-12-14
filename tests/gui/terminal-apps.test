@@ -40,6 +40,7 @@ GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 32 8 8 31 41 51
 SERIAL: /usr/bin/terminal >/tmp/terminal-apps.log 2>&1 & terminal_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-apps.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 130 130 8 8 17 24 39
 GUI-TYPE: . /tmp/runvim
 SERIAL-WAIT-FILE: /tmp/guivimready

@@ -11,8 +11,14 @@ Directives:
   END
   SERIAL-CHECK: <serial output substring>
   SERIAL-WAIT-FILE: /guest/path
+  GUI-QUERY: window title="Terminal" focused=true mapped=true
+  GUI-QUERY: windows count=2
+  GUI-QUERY: cursor x=100 y=200
+  GUI-WAIT-QUERY: window title="Terminal" focused=true mapped=true
+  GUI-WAIT-QUERY: window title="Terminal" exists=false
   GUI-WAIT-FRAME:
   GUI-SEND-KEY: f1
+  GUI-SEND-KEYS: alt, tab
   GUI-TYPE: command
   GUI-MOUSE-MOVE: dx,dy
   GUI-MOUSE-POSITION: x,y
@@ -76,6 +82,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import socket
 import tempfile
 import time
@@ -112,6 +119,8 @@ FRAME_COUNTER_PATH = "/tmp/mario-wm.frame"
 FRAME_PRESENT_BEGIN = "__MARIO_GUI_FRAME_BEGIN__"
 FRAME_PRESENT_END = "__MARIO_GUI_FRAME_END__"
 FRAME_MISSING = "__MARIO_GUI_FRAME_MISSING__"
+WM_QUERY_BEGIN = "__MARIO_GUI_WM_QUERY_BEGIN__"
+WM_QUERY_END = "__MARIO_GUI_WM_QUERY_END__"
 IMAGE_POINTER_ACTIONS = {
     "GUI-POINT": "point",
     "GUI-CLICK": "click",
@@ -176,6 +185,114 @@ def parse_visual_geometry(
         ):
             raise GuiTestError(f"{test}: invalid {directive}")
     return asset, x, y, width, height, anywhere
+
+
+def parse_wm_query(
+    path: Path, value: str, directive: str
+) -> tuple[str, dict[str, object]]:
+    try:
+        fields = shlex.split(value)
+    except ValueError as exc:
+        raise GuiTestError(f"{path}: invalid {directive}") from exc
+    if not fields or fields[0] not in {"window", "windows", "cursor", "screen"}:
+        raise GuiTestError(f"{path}: invalid {directive} object")
+    object_name = fields[0]
+    allowed = {
+        "window": {
+            "title",
+            "id",
+            "exists",
+            "x",
+            "y",
+            "width",
+            "height",
+            "stack",
+            "focused",
+            "minimized",
+            "maximized",
+            "fullscreen",
+            "mapped",
+            "visible",
+            "mode_pending",
+            "transition_pending",
+        },
+        "windows": {"count"},
+        "cursor": {"x", "y", "shape"},
+        "screen": {"width", "height"},
+    }[object_name]
+    values: dict[str, object] = {}
+    bool_fields = {
+        "exists",
+        "focused",
+        "minimized",
+        "maximized",
+        "fullscreen",
+        "mapped",
+        "visible",
+        "mode_pending",
+        "transition_pending",
+    }
+    unsigned_fields = {
+        "id": (1, 0xFFFFFFFF),
+        "x": (0, 0xFFFFFFFF),
+        "y": (0, 0xFFFFFFFF),
+        "width": (0, 0xFFFFFFFF),
+        "height": (0, 0xFFFFFFFF),
+        "stack": (0, 0xFFFFFFFFFFFFFFFF),
+        "count": (0, 0xFFFFFFFF),
+    }
+    if object_name == "window":
+        unsigned_fields["x"] = (-(1 << 31), (1 << 31) - 1)
+        unsigned_fields["y"] = (-(1 << 31), (1 << 31) - 1)
+    elif object_name == "screen":
+        unsigned_fields = {"width": (0, 0xFFFFFFFF), "height": (0, 0xFFFFFFFF)}
+    elif object_name == "cursor":
+        unsigned_fields = {"x": (0, 0xFFFFFFFF), "y": (0, 0xFFFFFFFF)}
+    for field in fields[1:]:
+        key, separator, raw = field.partition("=")
+        if (
+            not separator
+            or key not in allowed
+            or key in values
+            or (not raw and key != "title")
+        ):
+            raise GuiTestError(f"{path}: invalid {directive} field {field!r}")
+        if key in bool_fields:
+            if raw not in {"true", "false"}:
+                raise GuiTestError(f"{path}: invalid boolean in {directive}: {field!r}")
+            values[key] = raw == "true"
+        elif key in unsigned_fields:
+            try:
+                parsed = int(raw, 10)
+            except ValueError as exc:
+                raise GuiTestError(
+                    f"{path}: invalid number in {directive}: {field!r}"
+                ) from exc
+            low, high = unsigned_fields[key]
+            if not low <= parsed <= high:
+                raise GuiTestError(
+                    f"{path}: out-of-range number in {directive}: {field!r}"
+                )
+            values[key] = parsed
+        else:
+            if key == "title" and len(raw.encode("utf-8")) > 256:
+                raise GuiTestError(f"{path}: title is too long in {directive}")
+            values[key] = raw
+    if object_name == "window" and not ({"title", "id"} & values.keys()):
+        raise GuiTestError(f"{path}: {directive} window requires title= or id=")
+    if (
+        object_name == "window"
+        and values.get("exists") is False
+        and (set(values) - {"id", "title", "exists"})
+    ):
+        raise GuiTestError(
+            f"{path}: {directive} absence cannot assert window properties"
+        )
+    if object_name == "windows" and set(values) != {"count"}:
+        raise GuiTestError(f"{path}: {directive} windows requires count=")
+    if object_name in {"cursor", "screen"} and not values:
+        raise GuiTestError(f"{path}: {directive} {object_name} requires a property")
+    return object_name, values
 
 
 def parse_pointer_target(
@@ -269,6 +386,24 @@ class GuiTest:
                 if line.split(":", 1)[1].strip():
                     raise GuiTestError(f"{self.path}: invalid GUI-WAIT-FRAME")
                 self.actions.append(("wait-frame", None))
+            elif line.startswith("GUI-QUERY:"):
+                self.actions.append(
+                    (
+                        "wm-query",
+                        parse_wm_query(
+                            self.path, line.split(":", 1)[1].strip(), "GUI-QUERY"
+                        ),
+                    )
+                )
+            elif line.startswith("GUI-WAIT-QUERY:"):
+                self.actions.append(
+                    (
+                        "wm-wait-query",
+                        parse_wm_query(
+                            self.path, line.split(":", 1)[1].strip(), "GUI-WAIT-QUERY"
+                        ),
+                    )
+                )
             elif line.startswith("SERIAL:"):
                 value = line.split(":", 1)[1].strip()
                 if value.startswith("<<"):
@@ -1055,6 +1190,199 @@ def wait_for_guest_file(child: pexpect.spawn, path: str, timeout: float) -> str:
     )
 
 
+def query_guest_wm(
+    child: pexpect.spawn,
+    query: tuple[str, dict[str, object]],
+    timeout: float,
+) -> tuple[dict[str, object], str]:
+    object_name, expected = query
+    arguments = [object_name]
+    if object_name == "window":
+        if "id" in expected:
+            arguments.append(f"id={expected['id']}")
+        if "title" in expected:
+            arguments.append(f"title={shell_quote(str(expected['title']))}")
+    timeout_ms = max(1, min(2000, int(max(0.001, timeout - 0.2) * 1000)))
+    command = (
+        f"printf '\\n%s\\n' {shell_quote(WM_QUERY_BEGIN)}; "
+        f"/usr/bin/wm-query --timeout-ms {timeout_ms} "
+        f"{' '.join(arguments)}; printf '\\n%s\\n' {shell_quote(WM_QUERY_END)}"
+    )
+    send_line(child, command)
+    output = expect_prompt(child, timeout, "GUI-QUERY WM snapshot")
+    normalized = output.replace("\r", "")
+    pattern = re.compile(
+        rf"(?m)^{re.escape(WM_QUERY_BEGIN)}\n(.*?)\n{re.escape(WM_QUERY_END)}(?:\n|$)",
+        re.DOTALL,
+    )
+    match = pattern.search(normalized)
+    if match is None:
+        raise GuiTestError(
+            f"GUI-QUERY: missing WM snapshot markers; last output: {output[-500:]!r}"
+        )
+    try:
+        snapshot = json.loads(match.group(1).encode("latin-1").decode("utf-8"))
+    except (UnicodeError, json.JSONDecodeError) as exc:
+        raise GuiTestError(f"GUI-QUERY: invalid WM JSON snapshot: {exc}") from exc
+    if not isinstance(snapshot, dict):
+        raise GuiTestError("GUI-QUERY: response must be a JSON object")
+    validate_wm_query_response(snapshot, object_name)
+    return snapshot, output
+
+
+def validate_wm_query_response(snapshot: dict[str, object], object_name: str) -> None:
+    if object_name == "window":
+        windows = snapshot.get("windows")
+        matches = snapshot.get("matches")
+        if (
+            set(snapshot) != {"matches", "windows"}
+            or not isinstance(windows, list)
+            or not isinstance(matches, int)
+            or isinstance(matches, bool)
+            or matches != len(windows)
+            or any(not isinstance(window, dict) for window in windows)
+        ):
+            raise GuiTestError("GUI-QUERY: incomplete window response")
+        expected_window_fields = {
+            "id",
+            "title",
+            "x",
+            "y",
+            "width",
+            "height",
+            "stack",
+            "focused",
+            "minimized",
+            "maximized",
+            "fullscreen",
+            "mapped",
+            "visible",
+            "mode_pending",
+            "transition_pending",
+        }
+        flag_fields = expected_window_fields - {
+            "id",
+            "title",
+            "x",
+            "y",
+            "width",
+            "height",
+            "stack",
+        }
+        seen_ids: set[int] = set()
+        for window in windows:
+            if set(window) != expected_window_fields:
+                raise GuiTestError("GUI-QUERY: incomplete window properties")
+            if (
+                not isinstance(window["id"], int)
+                or isinstance(window["id"], bool)
+                or window["id"] <= 0
+                or window["id"] > 0xFFFFFFFF
+                or window["id"] in seen_ids
+                or not isinstance(window["title"], str)
+                or any(
+                    not isinstance(window[key], int) or isinstance(window[key], bool)
+                    for key in ("x", "y", "width", "height", "stack")
+                )
+                or window["width"] <= 0
+                or window["width"] > 0xFFFFFFFF
+                or window["height"] <= 0
+                or window["height"] > 0xFFFFFFFF
+                or window["stack"] <= 0
+                or window["stack"] > 0xFFFFFFFFFFFFFFFF
+                or not -(1 << 31) <= window["x"] < (1 << 31)
+                or not -(1 << 31) <= window["y"] < (1 << 31)
+                or any(not isinstance(window[key], bool) for key in flag_fields)
+            ):
+                raise GuiTestError("GUI-QUERY: malformed window properties")
+            seen_ids.add(window["id"])
+    elif object_name == "windows":
+        if (
+            set(snapshot) != {"count"}
+            or not isinstance(snapshot.get("count"), int)
+            or isinstance(snapshot["count"], bool)
+            or snapshot["count"] < 0
+            or snapshot["count"] > 0xFFFFFFFF
+        ):
+            raise GuiTestError("GUI-QUERY: incomplete windows response")
+    elif object_name == "screen":
+        if set(snapshot) != {"width", "height"} or any(
+            not isinstance(snapshot.get(key), int)
+            or isinstance(snapshot.get(key), bool)
+            or snapshot[key] <= 0
+            or snapshot[key] > 0xFFFFFFFF
+            for key in ("width", "height")
+        ):
+            raise GuiTestError("GUI-QUERY: incomplete screen response")
+    elif object_name == "cursor":
+        if (
+            set(snapshot) != {"x", "y", "shape"}
+            or any(
+                not isinstance(snapshot.get(key), int)
+                or isinstance(snapshot.get(key), bool)
+                or snapshot[key] < 0
+                or snapshot[key] > 0xFFFFFFFF
+                for key in ("x", "y")
+            )
+            or not isinstance(snapshot.get("shape"), str)
+            or snapshot["shape"]
+            not in {
+                "arrow",
+                "resize-horizontal",
+                "resize-vertical",
+                "resize-nw-se",
+                "resize-ne-sw",
+                "move",
+            }
+        ):
+            raise GuiTestError("GUI-QUERY: incomplete cursor response")
+
+
+def wm_query_matches(
+    response: dict[str, object], query: tuple[str, dict[str, object]]
+) -> tuple[bool, str]:
+    object_name, expected = query
+    if object_name == "windows":
+        actual = response["count"]
+        wanted = expected["count"]
+        return actual == wanted, f"window count is {actual}, expected {wanted}"
+    if object_name == "window":
+        windows = response["windows"]
+        candidates = [
+            window
+            for window in windows
+            if ("id" not in expected or window.get("id") == expected["id"])
+            and ("title" not in expected or window.get("title") == expected["title"])
+        ]
+        if response["matches"] != len(candidates):
+            return False, "window response did not match its selector"
+        exists = expected.get("exists", True)
+        if not exists:
+            matched = not candidates
+            return matched, f"found {len(candidates)} matching windows, expected none"
+        if len(candidates) != 1:
+            return (
+                False,
+                f"found {len(candidates)} matching windows, expected exactly one",
+            )
+        window = candidates[0]
+        mismatches = [
+            f"{key}={window.get(key)!r} (expected {value!r})"
+            for key, value in expected.items()
+            if key not in {"id", "title", "exists"} and window.get(key) != value
+        ]
+        return not mismatches, ", ".join(mismatches) if mismatches else "window matched"
+    actual = response
+    mismatches = [
+        f"{key}={actual.get(key)!r} (expected {value!r})"
+        for key, value in expected.items()
+        if actual.get(key) != value
+    ]
+    return not mismatches, (
+        ", ".join(mismatches) if mismatches else f"{object_name} matched"
+    )
+
+
 def parse_frame_counter(value: str) -> int:
     """Return the WM's newline-terminated decimal frame count."""
 
@@ -1278,6 +1606,39 @@ def _run_test_locked(test: GuiTest, qemu: str, index: int, smp: int) -> list[str
             elif action == "serial-wait-file":
                 last_serial = wait_for_guest_file(child, value, timeout)
                 pending_unsynced_input = False
+            elif action in {"wm-query", "wm-wait-query"}:
+                # WM state is not a render or application-input completion barrier.
+                wait_deadline = time.monotonic() + timeout
+                last_reason = "WM query did not run"
+                last_state = "no query response"
+                matched = False
+                while True:
+                    remaining = max(0.01, wait_deadline - time.monotonic())
+                    if action == "wm-wait-query" and remaining < 0.25:
+                        break
+                    try:
+                        response, last_serial = query_guest_wm(child, value, remaining)
+                        matched, last_reason = wm_query_matches(response, value)
+                        last_state = json.dumps(
+                            response, ensure_ascii=True, sort_keys=True
+                        )
+                    except (GuiTestError, pexpect.exceptions.TIMEOUT) as exc:
+                        last_reason = str(exc)
+                    if (
+                        matched
+                        or action == "wm-query"
+                        or time.monotonic() >= wait_deadline
+                    ):
+                        break
+                    # The CLI query is one-shot; brief pauses avoid serial polling churn.
+                    time.sleep(min(0.1, max(0, wait_deadline - time.monotonic())))
+                if not matched:
+                    failures.append(
+                        f"action {action_index} {action.upper()} "
+                        f"{'failed' if action == 'wm-query' else f'timed out after {timeout:.1f}s'}: "
+                        f"{last_reason}; last state: {last_state}; "
+                        f"last output: {last_serial[-500:]!r}"
+                    )
             elif action == "send-key":
                 # Snapshot before input so the wait cannot accept an older frame.
                 if need_snapshot:

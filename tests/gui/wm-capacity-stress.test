@@ -123,6 +123,7 @@ SERIAL: ( /usr/bin/test/gui-wm-client.exe --capacity-stress; result=$?; echo "$r
 
 SERIAL: capacity_launch_peers 1
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-1
+GUI-WAIT-QUERY: windows count=17
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
 SERIAL-WAIT-FILE: /tmp/gui-capacity.input-1
@@ -147,6 +148,7 @@ GUI-CHECK-SCREEN-RECT: assets/desktop-idle.png,8,744,48,16,anywhere
 
 SERIAL: capacity_launch_peers 2
 SERIAL-WAIT-FILE: /tmp/gui-capacity.ready-2
+GUI-WAIT-QUERY: windows count=17
 GUI-CHECK-RECT: 144 112 32 32 34 86 136
 GUI-SEND-KEY: a
 SERIAL-WAIT-FILE: /tmp/gui-capacity.input-2

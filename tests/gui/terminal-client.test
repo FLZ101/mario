@@ -5,6 +5,7 @@ SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/terminal >/tmp/terminal.log 2>&1 & echo $! >/tmp/terminal.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal.log && kill -0 "$(cat /tmp/terminal.pid)" 2>/dev/null; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL: cat /tmp/terminal.log
 SERIAL-CHECK: terminal: window ready
 GUI-CHECK-RECT: 130 130 8 8 17 24 39

@@ -5,6 +5,7 @@ SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.
 GUI-SEND-KEY: f8
 SERIAL: /usr/bin/terminal --command 'read line; printf "TERM:%s COLOR:%s INPUT:%s\n" "$TERM" "$COLORTERM" "$line" | tee /tmp/terminal-input.out; sleep 70' >/tmp/terminal-input.log 2>&1 & echo $! >/tmp/terminal-input.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/terminal-input.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-TYPE: go
 SERIAL: while ! grep -q 'INPUT:go' /tmp/terminal-input.out 2>/dev/null; do sleep 0.1; done; cat /tmp/terminal-input.out
 SERIAL-CHECK: TERM:xterm-256color COLOR:truecolor INPUT:go

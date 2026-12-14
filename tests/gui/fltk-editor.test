@@ -6,6 +6,7 @@ SERIAL: for attempt in 1 2 3 4 5; do grep -q 'mario-desktop: private connection 
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: (cd '/tmp/fltk fixtures' && exec /usr/bin/test/fltk-editor.exe) >/tmp/fltk-editor.log 2>&1 & echo $! >/tmp/fltk-editor.pid
+GUI-WAIT-QUERY: window title="FLTK Editor" mapped=true visible=true
 GUI-CHECK-SCREEN-RECT: assets/fltk-editor-ready-screen.png,129,97,195,24,anywhere
 # Open through the File menu, then select the spaced filename by pointer.
 GUI-POINT: assets/fltk-editor-ready-screen.png,129,97,32,24,15,11

@@ -6,6 +6,8 @@ SERIAL: for attempt in 1 2 3 4 5; do grep -q 'private connection ready' /tmp/mar
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/system-monitor >/tmp/system-monitor.log 2>&1 &
+# Match the app label so an unrelated untitled window cannot satisfy readiness.
+GUI-WAIT-QUERY: window title="System Monitor" mapped=true visible=true
 GUI-CHECK-SCREEN-RECT: assets/fltk-system-monitor-overview-screen.png,305,145,115,18,anywhere
 GUI-CLICK: assets/fltk-system-monitor-overview-screen.png,168,86,68,26
 GUI-WAIT-FRAME:

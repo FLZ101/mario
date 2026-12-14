@@ -20,6 +20,10 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: ( /usr/bin/test/gui-wm-client.exe --fullscreen; fixture_status=$?; printf '%s\n' "$fixture_status" >/tmp/gui-fullscreen.status-new; mv /tmp/gui-fullscreen.status-new /tmp/gui-fullscreen.status; while test ! -e /tmp/gui-fullscreen.release; do sleep 0.1; done; exit "$fixture_status" ) >/tmp/gui-fullscreen.log 2>&1 & client_pid=$!
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.ready
+# --diagnostics contributes its Welcome and Display windows to the count.
+GUI-WAIT-QUERY: windows count=4
+GUI-WAIT-QUERY: window title=" " x=144 y=112 width=320 height=192 fullscreen=false focused=false visible=true
+GUI-WAIT-QUERY: window title="  " focused=true visible=true
 GUI-CHECK-RECTS: 144 112 32 32 34 86 136; 680 80 128 96 221 136 68
 GUI-MOUSE-POSITION: 200,160
 GUI-WAIT-FRAME:
@@ -28,10 +32,12 @@ GUI-MOUSE-BUTTON: left,up
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-target
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-2
+GUI-WAIT-QUERY: window title=" " x=0 y=0 width=1024 height=768 fullscreen=true mode_pending=true
 GUI-SEND-KEY: a
 GUI-CHECK-RECTS: 144 112 32 32 34 86 136; 680 80 128 96 221 136 68
 SERIAL: touch /tmp/gui-fullscreen.commit-2
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-2
+GUI-WAIT-QUERY: window title=" " x=0 y=0 width=1024 height=768 fullscreen=true mode_pending=false focused=true visible=true
 GUI-CHECK-RECT: 0 0 1024 128 68 136 102
 GUI-CHECK-SCREEN: assets/wm-fullscreen.png
 GUI-MOUSE-POSITION: 0,0
@@ -50,6 +56,7 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-3
 GUI-CHECK-RECT: 0 0 1000 768 68 136 102
 SERIAL: touch /tmp/gui-fullscreen.commit-3
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-3
+GUI-WAIT-QUERY: window title=" " x=144 y=112 width=320 height=192 fullscreen=false mode_pending=false focused=true visible=true
 GUI-CHECK-RECTS: 144 112 320 192 34 86 136; 680 80 128 96 221 136 68
 GUI-CHECK-SCREEN-RECT: assets/wm-fullscreen-restored.png,0,0,900,740
 GUI-SEND-KEYS: meta_l,f
@@ -57,6 +64,7 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-4
 GUI-CHECK-RECT: 144 112 320 192 34 86 136
 SERIAL: touch /tmp/gui-fullscreen.commit-4
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-4
+GUI-WAIT-QUERY: window title=" " fullscreen=true mode_pending=false focused=true visible=true
 GUI-CHECK-RECT: 0 0 1000 768 68 136 102
 SERIAL: rm -f /tmp/gui-fullscreen.focus-sibling
 GUI-SEND-KEYS: alt,tab
@@ -67,6 +75,8 @@ GUI-CHECK-RECT: 0 0 1000 768 68 136 102
 SERIAL: touch /tmp/gui-fullscreen.commit-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-5
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-sibling
+GUI-WAIT-QUERY: window title=" " fullscreen=false mode_pending=false focused=false
+GUI-WAIT-QUERY: window title="  " focused=true visible=true
 GUI-CHECK-RECT: 144 112 320 192 34 86 136
 SERIAL: rm -f /tmp/gui-fullscreen.focus-target
 GUI-MOUSE-POSITION: 200,160
@@ -76,6 +86,7 @@ GUI-MOUSE-BUTTON: left,up
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.focus-target
 GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-6
+GUI-WAIT-QUERY: window title=" " fullscreen=true mode_pending=true focused=true
 GUI-SEND-KEY: f1
 SERIAL: while test -e /tmp/mario-wm.ready; do sleep 0.1; done; touch /tmp/gui-fullscreen.commit-6
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-6
@@ -106,6 +117,7 @@ SERIAL-WAIT-FILE: /tmp/gui-fullscreen.status
 SERIAL: fixture_status=$(cat /tmp/gui-fullscreen.status); touch /tmp/gui-fullscreen.release; wait "$client_pid"; wrapper_status=$?; cat /tmp/gui-fullscreen.log; test "$fixture_status" -eq 0 && test "$wrapper_status" -eq 0 && printf 'fullscreen: fixture exited cleanly\n'
 SERIAL-CHECK: wm-client: fullscreen, exact restore, edges and cooperative sibling close pass
 SERIAL-CHECK: fullscreen: fixture exited cleanly
+GUI-WAIT-QUERY: windows count=2
 SERIAL: kill -TERM "$wm_pid"; wait "$wm_pid"; test ! -e /tmp/mario-wm.started && printf 'fullscreen: clean teardown\n'
 SERIAL-CHECK: fullscreen: clean teardown
 GUI-SEND-KEY: f6

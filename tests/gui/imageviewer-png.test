@@ -10,6 +10,7 @@ SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/imag
 SERIAL: while ! grep -q 'imageviewer: window ready' /tmp/imageviewer.log && kill -0 "$(cat /tmp/imageviewer.pid)" 2>/dev/null; do sleep 0.1; done
 SERIAL: cat /tmp/imageviewer.log
 SERIAL-CHECK: imageviewer: window ready
+GUI-WAIT-QUERY: window title="Image Viewer" mapped=true visible=true
 # "window ready" is printed before the WM composes the commit, so wait for a
 # completed frame before sampling the screen.
 GUI-WAIT-FRAME:

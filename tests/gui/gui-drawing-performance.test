@@ -21,6 +21,7 @@ PAINT
 FIXTURE
 SERIAL: /usr/bin/terminal --command ". /tmp/gui-perf.run" >/tmp/gui-perf.term 2>&1 & perf_terminal=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/gui-perf.term; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 144 112 8 8 19 83 137
 GUI-MOUSE-POSITION: 160,84
 GUI-WAIT-FRAME:

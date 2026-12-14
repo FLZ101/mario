@@ -10,6 +10,7 @@ GUI-CLICK: assets/desktop-default.png,10,747,35,14
 GUI-CLICK: assets/desktop-launcher.png,15,662,84,16
 SERIAL: while ! pgrep -x filemanager >/dev/null; do sleep 0.1; done; printf 'filemanager: process running\n'
 SERIAL-CHECK: filemanager: process running
+GUI-WAIT-QUERY: window title="File Manager" mapped=true visible=true
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-screen.png,56,83,244,20,anywhere
 GUI-CHECK-SCREEN-RECT: assets/fltk-filemanager-screen.png,324,111,48,23,anywhere
 EXIT:

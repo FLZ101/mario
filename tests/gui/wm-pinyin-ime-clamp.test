@@ -7,6 +7,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-ime-client.exe --edge /tmp/gui-ime-edge.ready /tmp/gui-ime-edge.commits /tmp/gui-ime-edge.keys >/tmp/gui-ime-edge.log 2>&1 & echo $! >/tmp/gui-ime-edge.pid
 SERIAL-WAIT-FILE: /tmp/gui-ime-edge.ready
+GUI-WAIT-QUERY: windows count=1
 # code-check: exact-geometry (IME candidate panel clamping is under test)
 GUI-CHECK-RECT: 900 710 8 8 248 250 252
 GUI-SEND-KEYS: ctrl,spc

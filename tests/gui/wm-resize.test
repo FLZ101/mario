@@ -7,6 +7,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --resize-only >/tmp/wm-resize.log 2>&1 & echo $! >/tmp/wm-resize.pid
 SERIAL: while ! grep -q 'wm-client: resize ready' /tmp/wm-resize.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title="" x=64 y=100 width=160 height=100 mapped=true visible=true
 GUI-CHECK-RECT: 64 100 1 1 255 0 0
 SERIAL: touch /tmp/gui-resize.initial-checked
 
@@ -17,6 +18,7 @@ GUI-MOUSE-MOVE: -20,0
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,up
 SERIAL-WAIT-FILE: /tmp/gui-resize.left
+GUI-WAIT-QUERY: window title="" x=44 y=100 width=180 height=100
 GUI-CHECK-RECT: 44 100 1 1 255 0 0
 
 GUI-MOUSE-MOVE: 184,0

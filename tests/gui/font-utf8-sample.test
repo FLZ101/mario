@@ -7,6 +7,7 @@ GUI-SEND-KEY: f8
 SERIAL: test -s /root/utf8-sample.txt
 SERIAL: /usr/bin/terminal --command 'cat /root/utf8-sample.txt | head -n 12; sleep 70' >/tmp/font-utf8-terminal.log 2>&1 & echo $! >/tmp/font-utf8-terminal.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/font-utf8-terminal.log && kill -0 "$(cat /tmp/font-utf8-terminal.pid)" 2>/dev/null; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL: cat /tmp/font-utf8-terminal.log
 SERIAL-CHECK: terminal: window ready
 GUI-WAIT-FRAME:

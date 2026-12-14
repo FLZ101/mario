@@ -1,5 +1,6 @@
 GUI-VISUAL-TEST:
-TIMEOUT: 20
+# Vim startup can exceed the old 20s action deadline under SMP=16 load.
+TIMEOUT: 45
 SERIAL: <<SETUP
 rm -f /tmp/mario-wm.* /tmp/imew-*
 printf 'call writefile(["ready"], "/tmp/imew-r")\n' >/tmp/imew-i.vim
@@ -15,6 +16,8 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'exec tmux -L wm-ime-vim -f /dev/null new-session -s ime "/bin/oksh /tmp/imew-run"' >/tmp/imew-l 2>&1 & echo $! >/tmp/imew-p
 SERIAL-WAIT-FILE: /tmp/imew-r
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/imew-l; do sleep 0.1; done
+# Wait until the terminal is mapped and focused before injecting Vim/IME keys.
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true focused=true
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEY: i
 GUI-SEND-KEYS: ctrl,spc

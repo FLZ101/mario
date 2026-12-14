@@ -6,6 +6,7 @@ SERIAL: for attempt in 1 2 3 4 5; do grep -q 'mario-desktop: private connection 
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/fltk-window.exe >/tmp/fltk-window.log 2>&1 & echo $! >/tmp/fltk-window.pid
+GUI-WAIT-QUERY: window title="FLTK Window" mapped=true visible=true
 GUI-CHECK-RECT: 84 100 8 8 255 0 0
 GUI-CHECK-RECT: 130 120 8 8 32 64 96
 SERIAL: touch /tmp/fltk-window.resize

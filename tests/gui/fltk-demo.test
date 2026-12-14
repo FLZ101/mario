@@ -8,6 +8,7 @@ GUI-WAIT-FRAME:
 SERIAL: terminal --command 'touch /tmp/fltk-demo.terminal-ready; exec /bin/oksh' >/tmp/fltk-demo.terminal-log 2>&1 & echo $! >/tmp/fltk-demo.terminal-pid
 SERIAL-WAIT-FILE: /tmp/fltk-demo.terminal-ready
 SERIAL: /usr/bin/test/fltk-demo.exe >/tmp/fltk-demo.log 2>&1 & echo $! >/tmp/fltk-demo.pid
+GUI-WAIT-QUERY: window title="FLTK Input Demo" mapped=true visible=true
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-ready.png,738,93,28,28,anywhere
 GUI-CLICK: assets/fltk-demo-ready.png,496,97,8,28,52,14
 GUI-CHECK-SCREEN-RECT: assets/fltk-demo-clicked.png,738,93,28,28,anywhere

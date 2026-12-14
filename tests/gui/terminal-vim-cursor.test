@@ -36,6 +36,7 @@ SERIAL: /usr/bin/terminal --command '. /tmp/vcursor.run; rm -f /tmp/vcursor.chec
 SERIAL-WAIT-FILE: /tmp/vcursor.options
 SERIAL: cmp /tmp/vcursor.options /tmp/vcursor.expected && printf 'vim cursor: graphical capabilities configured\n'
 SERIAL-CHECK: vim cursor: graphical capabilities configured
+GUI-WAIT-QUERY: windows count=1
 GUI-CHECK-RECT: 144 112 8 16 248 250 252
 GUI-CHECK-RECT: 144 112 8 16 17 24 39
 GUI-SEND-KEY: i

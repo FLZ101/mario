@@ -209,6 +209,7 @@ def copy_rootfs_files(
         "app/test/gui-wm-client/gui-wm-client.exe": "usr/bin/gui-wm-client",
         "app/gui/desktop/mario-desktop/mario-desktop.exe": "usr/bin/mario-desktop",
         "app/gui/desktop/mario-wm/mario-wm.exe": "usr/bin/mario-wm",
+        "app/gui/desktop/mario-wm-query/mario-wm-query.exe": "usr/bin/wm-query",
         "app/gui/desktop/assets/cursor-arrow-16.rgba": "usr/share/mario/cursor-arrow-16.rgba",
         "rd/assets/rime/default.yaml": "usr/share/mario/rime/default.yaml",
         "rd/assets/rime/SHA256SUMS": "usr/share/mario/rime/SHA256SUMS",

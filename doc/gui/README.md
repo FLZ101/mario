@@ -11,6 +11,10 @@ documents that can be implemented and reviewed independently:
   file manager, launcher, and proposed source layout.
 - [Implementation roadmap](roadmap.md): ordered checkpoints, validation, risks,
   and rollback guidance.
+- [WM query test plan](wm-query-test-plan.md): the read-only window-manager
+  query backend and fixture coverage strategy.
+- [WM query test ledger](wm-query-test-ledger.md): fixture-by-fixture query
+  coverage and deliberate query exceptions.
 - [FLTK port plan](../FLTK_PORT_PLAN.md): a native C++ backend, a full File
   Manager and System Monitor, and an optional local-file Dillo port.
 

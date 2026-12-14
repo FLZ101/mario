@@ -9,6 +9,9 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --fullscreen >/tmp/gui-fullscreen.log 2>&1 & client_pid=$!
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.ready
+# The desktop owns windows too; wait for both uniquely titled fixture windows.
+GUI-WAIT-QUERY: window title=" " x=144 y=112 width=320 height=192 mapped=true visible=true
+GUI-WAIT-QUERY: window title="  " x=680 y=80 width=128 height=96 focused=true visible=true
 GUI-MOUSE-POSITION: 200,160
 GUI-WAIT-FRAME:
 GUI-MOUSE-BUTTON: left,down
@@ -18,9 +21,11 @@ GUI-SEND-KEYS: meta_l,f
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.pending-2
 SERIAL: touch /tmp/gui-fullscreen.commit-2
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.frame-2
+GUI-WAIT-QUERY: window title=" " fullscreen=true mode_pending=false width=1024 height=768 visible=true
 GUI-CHECK-RECT: 0 0 1000 128 68 136 102
 GUI-MOUSE-POSITION: 713,509
 GUI-WAIT-FRAME:
+GUI-WAIT-QUERY: cursor x=713 y=509
 GUI-CHECK-RECT: 713 509 1 1 15 23 42
 GUI-MOUSE-BUTTON: left,down
 GUI-MOUSE-BUTTON: left,up
@@ -31,12 +36,14 @@ GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 0 0 1 1 15 23 42
 GUI-MOUSE-BUTTON: left,down
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.edge-top-left
+GUI-WAIT-QUERY: cursor x=0 y=0
 GUI-MOUSE-BUTTON: left,up
 GUI-MOUSE-POSITION: 1023,767
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 1023 767 1 1 15 23 42
 GUI-MOUSE-BUTTON: left,down
 SERIAL-WAIT-FILE: /tmp/gui-fullscreen.edge-bottom
+GUI-WAIT-QUERY: cursor x=1023 y=767
 GUI-MOUSE-BUTTON: left,up
 GUI-MOUSE-POSITION: 1023,3
 GUI-WAIT-FRAME:

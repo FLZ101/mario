@@ -14,6 +14,7 @@ dd bs=1 count=22 2>/dev/null | xxd -p >/tmp/terminal-wheel.hex
 SCRIPT
 terminal --command 'exec /bin/oksh /tmp/terminal-wheel.sh' >/tmp/terminal-wheel.log 2>&1 &
 END
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 128 100 8 8 34 197 94
 # Wheel input follows the pointer, not keyboard focus.
 GUI-MOUSE-POSITION: 650,400

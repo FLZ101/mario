@@ -214,12 +214,14 @@ struct wm_client {
 	wm_window *windows;
 	int fd;
 	int hello;
+	uint64_t last_eagain_log_ms;
 	uint16_t protocol_minor;
 	uint32_t capabilities;
 	gui_protocol_endpoint_role role;
 	gui_protocol_input *input;
 	gui_protocol_output *output;
 	int drain_input;
+	int query_only;
 	size_t record_bytes;
 	size_t surface_bytes;
 	uint32_t snapshot_cursor;
@@ -1832,6 +1834,146 @@ static int wm_enqueue_window_list(wm_client *shell, gui_protocol_type type,
 		sizeof(gui_protocol_wire_window_list) + window->title_bytes);
 }
 
+static int wm_query_window_selected(const wm_window *window,
+				   gui_protocol_query_kind kind,
+				   uint16_t selector_flags, uint32_t window_id,
+				   const uint8_t *title, uint16_t title_bytes)
+{
+	if (window->window_id == 0 || window->client->fd < 0 ||
+	    window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY)
+		return 0;
+	if (kind == GUI_PROTOCOL_QUERY_ALL)
+		return 1;
+	if (kind != GUI_PROTOCOL_QUERY_WINDOW_OBJECT)
+		return 0;
+	if ((selector_flags & GUI_PROTOCOL_QUERY_SELECT_ID) != 0 &&
+	    window->window_id != window_id)
+		return 0;
+	return (selector_flags & GUI_PROTOCOL_QUERY_SELECT_TITLE) == 0 ||
+		(window->title_bytes == title_bytes &&
+		 memcmp(window->title, title, title_bytes) == 0);
+}
+
+static int wm_enqueue_query_snapshot(wm_client *client, const uint8_t *request,
+				     size_t request_bytes)
+{
+	wm_server *server = client->server;
+	uint8_t begin[sizeof(gui_protocol_wire_query_begin)] = { 0 };
+	gui_protocol_query_kind kind;
+	uint16_t selector_flags;
+	uint16_t title_bytes;
+	uint32_t window_id;
+	const uint8_t *title;
+	size_t window_count = 0;
+	size_t result_count = 0;
+	size_t output_bytes = 2 * GUI_PROTOCOL_HEADER_SIZE + sizeof(begin);
+
+	if (request_bytes < sizeof(gui_protocol_wire_query_request))
+		goto invalid;
+	kind = (gui_protocol_query_kind)get_u16(request);
+	selector_flags = get_u16(request + 2);
+	window_id = get_u32(request + 4);
+	title_bytes = get_u16(request + 8);
+	title = request + sizeof(gui_protocol_wire_query_request);
+	if (get_u16(request + 10) != 0 ||
+	    request_bytes != sizeof(gui_protocol_wire_query_request) + title_bytes ||
+	    kind > GUI_PROTOCOL_QUERY_WINDOW_OBJECT)
+		goto invalid;
+	if (kind == GUI_PROTOCOL_QUERY_WINDOW_OBJECT) {
+		if (selector_flags == 0 ||
+		    (selector_flags & ~(GUI_PROTOCOL_QUERY_SELECT_ID |
+					GUI_PROTOCOL_QUERY_SELECT_TITLE)) != 0 ||
+		    ((selector_flags & GUI_PROTOCOL_QUERY_SELECT_ID) != 0 && window_id == 0) ||
+		    ((selector_flags & GUI_PROTOCOL_QUERY_SELECT_ID) == 0 && window_id != 0) ||
+		    ((selector_flags & GUI_PROTOCOL_QUERY_SELECT_TITLE) != 0 &&
+		     (title_bytes > GUI_PROTOCOL_MAX_TITLE_BYTES ||
+		      (title_bytes != 0 && !gui_protocol_text_valid(title, title_bytes)))) ||
+		    ((selector_flags & GUI_PROTOCOL_QUERY_SELECT_TITLE) == 0 && title_bytes != 0))
+			goto invalid;
+	} else if (selector_flags != 0 || window_id != 0 || title_bytes != 0) {
+		goto invalid;
+	}
+
+	/* Preflight the complete snapshot before enqueueing any response frames. */
+	for (wm_window *window = server->windows; window != NULL; window = window->next) {
+		size_t record_bytes;
+
+		if (!wm_query_window_selected(window, GUI_PROTOCOL_QUERY_ALL, 0, 0,
+					      NULL, 0))
+			continue;
+		window_count++;
+		if (!wm_query_window_selected(window, kind, selector_flags, window_id,
+					      title, title_bytes))
+			continue;
+		result_count++;
+		record_bytes = GUI_PROTOCOL_HEADER_SIZE +
+			sizeof(gui_protocol_wire_query_window) + window->title_bytes;
+		if (record_bytes > GUI_PROTOCOL_OUTPUT_LIMIT - output_bytes) {
+			client_reject(client, GUI_PROTOCOL_QUERY_SNAPSHOT, -EMSGSIZE);
+			return 0;
+		}
+		output_bytes += record_bytes;
+	}
+	if (window_count > UINT32_MAX || result_count > UINT32_MAX ||
+	    output_bytes > GUI_PROTOCOL_OUTPUT_LIMIT) {
+		client_reject(client, GUI_PROTOCOL_QUERY_SNAPSHOT, -EMSGSIZE);
+		return 0;
+	}
+	put_u32(begin, server->state.width);
+	put_u32(begin + 4, server->state.height);
+	put_u32(begin + 8, server->state.cursor_x);
+	put_u32(begin + 12, server->state.cursor_y);
+	put_u32(begin + 16, server->state.cursor_shape);
+	put_u32(begin + 20, (uint32_t)window_count);
+	put_u32(begin + 24, (uint32_t)(kind == GUI_PROTOCOL_QUERY_WINDOWS ? 0 :
+							result_count));
+	if (client_enqueue(client, GUI_PROTOCOL_QUERY_BEGIN, begin, sizeof(begin)) < 0)
+		return -1;
+	for (wm_window *window = server->windows; window != NULL; window = window->next) {
+		uint8_t message[sizeof(gui_protocol_wire_query_window) +
+			GUI_PROTOCOL_MAX_TITLE_BYTES] = { 0 };
+		uint32_t flags = 0;
+
+		if (!wm_query_window_selected(window, kind, selector_flags, window_id,
+					      title, title_bytes))
+			continue;
+		if (window->focused)
+			flags |= GUI_PROTOCOL_QUERY_FOCUSED;
+		if (window->minimized)
+			flags |= GUI_PROTOCOL_QUERY_MINIMIZED;
+		if (window->maximized)
+			flags |= GUI_PROTOCOL_QUERY_MAXIMIZED;
+		if (window->fullscreen)
+			flags |= GUI_PROTOCOL_QUERY_FULLSCREEN;
+		if (window->committed != NULL)
+			flags |= GUI_PROTOCOL_QUERY_MAPPED;
+		if (wm_window_visible(server, window))
+			flags |= GUI_PROTOCOL_QUERY_VISIBLE;
+		if (window->mode_pending)
+			flags |= GUI_PROTOCOL_QUERY_MODE_PENDING;
+		if (window->transition_pending)
+			flags |= GUI_PROTOCOL_QUERY_TRANSITION_PENDING;
+		put_u32(message, window->window_id);
+		put_u32(message + 4, (uint32_t)window->x);
+		put_u32(message + 8, (uint32_t)window->y);
+		put_u32(message + 12, window->width);
+		put_u32(message + 16, window->height);
+		put_u64(message + 20, window->stack_order);
+		put_u32(message + 28, flags);
+		put_u16(message + 32, window->title_bytes);
+		memcpy(message + sizeof(gui_protocol_wire_query_window), window->title,
+			window->title_bytes);
+		if (client_enqueue(client, GUI_PROTOCOL_QUERY_WINDOW, message,
+				sizeof(gui_protocol_wire_query_window) + window->title_bytes) < 0)
+			return -1;
+	}
+	return client_enqueue(client, GUI_PROTOCOL_QUERY_END, NULL, 0);
+
+invalid:
+	client_reject(client, GUI_PROTOCOL_QUERY_SNAPSHOT, -EINVAL);
+	return 0;
+}
+
 static int wm_notify_ime_state(wm_server *server)
 {
 	uint8_t message[sizeof(gui_protocol_wire_ime_state)];
@@ -1911,8 +2053,11 @@ static void wm_pump_shell_snapshot(wm_server *server, wm_client *shell)
 				    (next == NULL || window->window_id < next->window_id))
 					next = window;
 			}
-			if (next == NULL)
+			if (next == NULL) {
 				shell->snapshot_pending = 0;
+				fprintf(stderr, "[wm %llu] shell snapshot done cursor=%u\n",
+					(unsigned long long)wm_now_ms(), shell->snapshot_cursor);
+			}
 		}
 		if (next != NULL) {
 			type = GUI_PROTOCOL_WINDOW_LIST_SNAPSHOT;
@@ -1951,6 +2096,8 @@ static void wm_send_shell_snapshot(wm_server *server, wm_client *shell)
 	shell->snapshot_end = server->next_window_id;
 	shell->delta_cursor = 0;
 	shell->snapshot_pending = 1;
+	fprintf(stderr, "[wm %llu] shell snapshot begin end=%u\n",
+		(unsigned long long)wm_now_ms(), shell->snapshot_end);
 	wm_pump_shell_snapshot(server, shell);
 }
 
@@ -2296,8 +2443,19 @@ static int client_commit_surface(wm_window *client, gui_protocol_type type, cons
 static ssize_t client_write(void *context, const void *bytes, size_t byte_count)
 {
 	wm_client *client = context;
+	ssize_t written = write(client->fd, bytes, byte_count);
 
-	return write(client->fd, bytes, byte_count);
+	if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+		uint64_t now = wm_now_ms();
+
+		if (now - client->last_eagain_log_ms >= 1000) {
+			client->last_eagain_log_ms = now;
+			fprintf(stderr, "[wm %llu] client_write EAGAIN fd=%d role=%u pending=%zu\n",
+				(unsigned long long)now, client->fd,
+				(unsigned int)client->role, byte_count);
+		}
+	}
+	return written;
 }
 
 static int client_flush(wm_client *client)
@@ -3938,6 +4096,26 @@ static void client_message(void *context, const gui_protocol_header *header,
 		client->hello = client_enqueue(client, GUI_PROTOCOL_HELLO_REPLY, reply, sizeof(reply)) < 0 ? -1 : 1;
 		return;
 	}
+	if (client->query_only) {
+		client->hello = -1;
+		return;
+	}
+	if (header->type == GUI_PROTOCOL_QUERY_SNAPSHOT) {
+		if (client->protocol_minor < 3) {
+			client_reject(client, header->type, -EPROTONOSUPPORT);
+			return;
+		}
+		if (client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
+		    client->windows != NULL) {
+			client_reject(client, header->type, -EINVAL);
+			return;
+		}
+		/* A query connection is one-shot and can never become a normal client. */
+		client->query_only = 1;
+		if (wm_enqueue_query_snapshot(client, bytes, payload_bytes) < 0)
+			client->hello = -1;
+		return;
+	}
 	if (header->type == GUI_PROTOCOL_CAPABILITIES) {
 		uint8_t capabilities[sizeof(gui_protocol_wire_capabilities)];
 
@@ -4056,6 +4234,10 @@ static void client_message(void *context, const gui_protocol_header *header,
 			return;
 		}
 		window = wm_find_window(client->server, get_u32(bytes));
+		fprintf(stderr, "[wm %llu] activate id=%u (current=%u)\n",
+			(unsigned long long)wm_now_ms(), get_u32(bytes),
+			client->server->input_owner != NULL ?
+				client->server->input_owner->window_id : 0);
 		if (window == NULL || window->client->role != GUI_PROTOCOL_ENDPOINT_ORDINARY ||
 		    window->client->hello <= 0) {
 			client_reject(client, header->type, -ENOENT);

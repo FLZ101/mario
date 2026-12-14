@@ -18,6 +18,7 @@ CHILD
 SCRIPT
 SERIAL: /usr/bin/terminal --command '. /tmp/upload-window.run' >/tmp/upload-window.log 2>&1 & upload_term=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/upload-window.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 128 100 8 8 248 250 252
 GUI-CHECK-RECT: 136 100 8 8 17 24 39
 SERIAL: touch /tmp/upload-window.paint

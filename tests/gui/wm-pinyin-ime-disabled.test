@@ -6,6 +6,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-ime-client.exe /tmp/gui-ime-disabled.ready /tmp/gui-ime-disabled.commits /tmp/gui-ime-disabled.keys >/tmp/gui-ime-disabled.log 2>&1 & echo $! >/tmp/gui-ime-disabled.pid
 SERIAL-WAIT-FILE: /tmp/gui-ime-disabled.ready
+GUI-WAIT-QUERY: windows count=1
 GUI-CHECK-RECT: anywhere 8 8 248 250 252
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n

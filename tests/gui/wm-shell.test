@@ -1,4 +1,5 @@
 GUI-VISUAL-TEST:
+# Diagnostic mode launches these two ordinary clients; the shell remains a separate endpoint.
 SERIAL: rm -f /tmp/mario-wm.*; /usr/bin/mario-wm --diagnostics >/tmp/mario-wm.log 2>&1 & echo $! >/tmp/mario-wm.pid
 SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 1; done
@@ -13,6 +14,9 @@ GUI-CHECK-RECT: 10 745 1 1 37 99 235
 GUI-CHECK-RECT: 16 16 1 1 15 23 42
 SERIAL: test -e /tmp/mario-wm.ready && test "$(cat /tmp/mario-wm.frame)" = 1 && echo wm-shell: first frame ready
 SERIAL-CHECK: wm-shell: first frame ready
+GUI-WAIT-QUERY: windows count=2
+GUI-WAIT-QUERY: window title="Welcome" mapped=true visible=true
+GUI-WAIT-QUERY: window title="Display" mapped=true visible=true
 SERIAL: /usr/bin/gui-wm-client --public-shell-only
 SERIAL-CHECK: wm-client: public shell denied
 GUI-MOUSE-MOVE: 32,32

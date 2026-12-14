@@ -8,6 +8,7 @@ GUI-SEND-KEY: f8
 SERIAL-WAIT-FILE: /tmp/mario-wm.ready
 SERIAL: /usr/bin/terminal --command 'sleep 70' >/tmp/wm-title-state.log 2>&1 & echo $! >/tmp/wm-title-state.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/wm-title-state.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-MOUSE-POSITION: 0,0
 GUI-CHECK-RECT: 160 84 1 1 37 99 235
 

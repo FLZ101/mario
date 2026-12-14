@@ -48,23 +48,34 @@ suites.
 
 ## GUI and TTY tests
 
+- For a live WM, use `GUI-QUERY` for one-shot assertions and
+  `GUI-WAIT-QUERY` for bounded waits on WM-owned windows, focus, visibility,
+  geometry, stack order, modes, cursor, or screen size. Prefer querying a
+  specific window by stable `title=` or `id=`; an empty title is a valid exact
+  selector for untitled windows, and duplicate matches must fail instead of
+  selecting arbitrarily.
+  `windows count=` counts ordinary WM window records, including ones not yet
+  mapped. A WM query proves only WM state, not that an app consumed input or
+  rendered content, so retain guest-observed and pixel assertions for those
+  behaviors.
 - Generally avoid hardcoded absolute screen or pane positions in GUI and TTY
   tests so minor layout or placement changes do not break unrelated assertions:
   - In `tests/gui/*.test`, do not use fixed `x,y` pointer targets or fixed-rect
     screen checks by default. Use `GUI-CLICK`, `GUI-RIGHT-CLICK`, and
     `GUI-POINT` with a rectangle on a full-screen reference screenshot to
     target controls; prefer this over standalone crop assets. Use
-    `GUI-CHECK-SCREEN-RECT: ...,anywhere` (or `GUI-CHECK-RECT: anywhere ...`)
-    to match visual features anywhere on screen rather than full-screen
-    `GUI-CHECK-SCREEN` goldens or fixed coordinates. Reserve fixed coordinates
-    (`GUI-MOUSE-POSITION`, `GUI-MOUSE-MOVE`, fixed `GUI-CHECK-RECT` /
-    `GUI-CHECK-SCREEN-RECT`) only when the test explicitly covers window
-    placement, geometry/fullscreen bounds, occlusion, cursor motion, taskbar
-    layout or paging, or navigation-control hit-testing. Pair visual checks
-    with guest serial/process/filesystem assertions. Geometry-dependent input
-    is justified for these cases, but use image-based targeting where practical
-    and keep visual checks position-independent unless exact geometry is the
-    assertion.
+    `GUI-CHECK-SCREEN-RECT: ...,anywhere` (or
+    `GUI-CHECK-RECT: anywhere ...`) to match visual features anywhere on
+    screen rather than full-screen `GUI-CHECK-SCREEN` goldens or fixed
+    coordinates.
+    Reserve fixed coordinates (`GUI-MOUSE-POSITION`, `GUI-MOUSE-MOVE`, fixed
+    `GUI-CHECK-RECT` / `GUI-CHECK-SCREEN-RECT`) only when the test explicitly
+    covers window placement, geometry/fullscreen bounds, occlusion, cursor
+    motion, taskbar layout or paging, or navigation-control hit-testing. Pair
+    visual checks with guest serial/process/filesystem assertions.
+    Geometry-dependent input is justified for these cases, but use image-based
+    targeting where practical and keep visual checks position-independent unless
+    exact geometry is the assertion.
   - Keep GUI tests simple and limited to essential user-visible behavior. Use
     the live guest filesystem and running applications; do not create synthetic
     files, directories, processes, or windows just to make a test deterministic.

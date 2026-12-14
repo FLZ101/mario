@@ -5,11 +5,22 @@ SERIAL-WAIT-FILE: /tmp/mario-wm.started
 SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
 GUI-SEND-KEY: f8
 SERIAL: test -s /root/utf8-sample.txt
-SERIAL: /usr/bin/terminal --command 'tmux -L font-utf8 -f /tmp/font-utf8-tmux.conf new-session -s utf8 "sed -n 5,12p /root/utf8-sample.txt; touch /tmp/font-utf8-tmux.ready; sleep 70"' >/tmp/font-utf8-tmux-terminal.log 2>&1 & echo $! >/tmp/font-utf8-tmux-terminal.pid
-SERIAL: while ! grep -q 'terminal: window ready' /tmp/font-utf8-tmux-terminal.log && kill -0 "$(cat /tmp/font-utf8-tmux-terminal.pid)" 2>/dev/null; do sleep 0.1; done; cat /tmp/font-utf8-tmux-terminal.log
+SERIAL: <<START_TMUX_TERMINAL
+/usr/bin/terminal --command 'tmux -L font-utf8 -f /tmp/font-utf8-tmux.conf new-session -s utf8 "sed -n 5,12p /root/utf8-sample.txt; touch /tmp/font-utf8-tmux.ready; sleep 70"' >/tmp/font-utf8-tmux-terminal.log 2>&1 &
+echo $! >/tmp/font-utf8-tmux-terminal.pid
+while ! grep -q 'terminal: window ready' /tmp/font-utf8-tmux-terminal.log && kill -0 "$(cat /tmp/font-utf8-tmux-terminal.pid)" 2>/dev/null; do sleep 0.1; done
+cat /tmp/font-utf8-tmux-terminal.log
+START_TMUX_TERMINAL
+# Check the launch marker before the WM query replaces the serial response.
 SERIAL-CHECK: terminal: window ready
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL-WAIT-FILE: /tmp/font-utf8-tmux.ready
-SERIAL: tmux -L font-utf8 capture-pane -J -p -t utf8 >/tmp/font-utf8-tmux.capture && grep -F '你好，世界！欢迎使用 Mario 桌面。' /tmp/font-utf8-tmux.capture && grep -F '👍 ❤️ ☕ 🐈‍⬛ 👩‍💻 🏳️‍🌈' /tmp/font-utf8-tmux.capture && echo __MR_TMUX_UTF8__
+SERIAL: <<VERIFY_TMUX_CAPTURE
+tmux -L font-utf8 capture-pane -J -p -t utf8 >/tmp/font-utf8-tmux.capture
+grep -F '你好，世界！欢迎使用 Mario 桌面。' /tmp/font-utf8-tmux.capture
+grep -F '👍 ❤️ ☕ 🐈‍⬛ 👩‍💻 🏳️‍🌈' /tmp/font-utf8-tmux.capture
+echo __MR_TMUX_UTF8__
+VERIFY_TMUX_CAPTURE
 SERIAL-CHECK: __MR_TMUX_UTF8__
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: anywhere 2 2 255 249 182

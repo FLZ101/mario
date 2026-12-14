@@ -10,6 +10,8 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --window-lifecycle >/tmp/gui-lifecycle.log 2>&1 & echo $! >/tmp/gui-lifecycle.pid
 SERIAL: while test ! -e /tmp/gui-lifecycle.multi && kill -0 $(cat /tmp/gui-lifecycle.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-lifecycle.log
 SERIAL-CHECK: wm-client: 40 sibling windows and interleaved stages ready
+# Query count includes the two persistent windows owned by mario-desktop.
+GUI-WAIT-QUERY: windows count=42
 GUI-CHECK-RECTS: 20 52 16 16 34 86 136; 132 52 16 16 68 136 102; 804 436 16 16 136 85 170
 GUI-CHECK-SCREEN-RECT: assets/wm-window-lifecycle.png,0,40,912,472
 TIMEOUT: 60
@@ -24,11 +26,13 @@ GUI-CHECK-RECTS: 20 52 16 16 204 68 51; 804 436 16 16 68 136 102
 SERIAL: touch /tmp/gui-lifecycle.connections
 SERIAL: while test ! -e /tmp/gui-lifecycle.many && kill -0 $(cat /tmp/gui-lifecycle.pid) 2>/dev/null; do sleep 0.1; done; cat /tmp/gui-lifecycle.log
 SERIAL-CHECK: wm-client: 40 independent connections and interleaved stages ready
+GUI-WAIT-QUERY: windows count=42
 GUI-CHECK-RECTS: 20 52 16 16 34 86 136; 804 436 16 16 136 85 170
 GUI-CHECK-SCREEN-RECT: assets/wm-window-lifecycle.png,0,40,912,472
 SERIAL: touch /tmp/gui-lifecycle.finish
 SERIAL: while test ! -e /tmp/gui-lifecycle.done && kill -0 $(cat /tmp/gui-lifecycle.pid) 2>/dev/null; do sleep 0.1; done; wait $(cat /tmp/gui-lifecycle.pid); cat /tmp/gui-lifecycle.log
 SERIAL-CHECK: wm-client: dynamic lifecycle and single-window reclamation pass
+GUI-WAIT-QUERY: windows count=2
 SERIAL: kill -TERM $(cat /tmp/mario-wm.pid); while test -e /tmp/mario-wm.started && kill -0 $(cat /tmp/mario-wm.pid) 2>/dev/null; do sleep 0.1; done; test ! -e /tmp/mario-wm.started && printf 'window-lifecycle: clean teardown\n'
 SERIAL-CHECK: window-lifecycle: clean teardown
 EXIT:

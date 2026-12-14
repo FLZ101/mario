@@ -7,6 +7,7 @@ GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --recovery-only >/tmp/wm-recovery.log 2>&1 & echo $! >/tmp/wm-recovery.pid
 SERIAL: while ! grep -q 'wm-client: recovery ready' /tmp/wm-recovery.log; do sleep 0.1; done; cat /tmp/wm-recovery.log
 SERIAL-CHECK: wm-client: recovery ready
+GUI-WAIT-QUERY: windows count=1
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 70 70 1 1 255 0 0
 # Re-entering graphics must recompose live committed client surfaces.

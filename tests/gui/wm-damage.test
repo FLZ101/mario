@@ -18,6 +18,7 @@ PAINT
 FIXTURE
 SERIAL: /usr/bin/terminal --command ". /tmp/wm-damage.run" >/tmp/wm-damage.term 2>&1 & term_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/wm-damage.term; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: 144 112 8 8 19 83 137
 GUI-MOUSE-MOVE: 144,68
 GUI-MOUSE-BUTTON: left,down

@@ -17,6 +17,7 @@ MARIO_TERMINAL_CONFIG= /usr/bin/terminal --command 'exec vim -Nu NONE -n -i NONE
 terminal_pid=$!
 FIXTURE
 SERIAL-WAIT-FILE: /tmp/vim-scroll.ready
+GUI-WAIT-QUERY: windows count=1
 GUI-CHECK-RECT: 136 96 24 16 239 68 68
 # k scrolls the marker down one screen row, while Vim stays at the top.
 GUI-SEND-KEY: k

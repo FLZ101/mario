@@ -38,6 +38,7 @@ GUI-SEND-KEY: f6
 GUI-CHECK-SCREEN: assets/fb-tty.png
 SERIAL: /usr/bin/terminal >/tmp/mp-terminal.log 2>&1 & terminal_pid=$!
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/mp-terminal.log; do sleep 1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 SERIAL: /usr/bin/imageviewer /usr/share/mario-tests/gui/alpha-128.png >/tmp/mp-imageviewer.log 2>&1 & viewer_pid=$!
 # Bound the wait and surface imageviewer's own output when it cannot become
 # ready, instead of spinning until the harness serial timeout.

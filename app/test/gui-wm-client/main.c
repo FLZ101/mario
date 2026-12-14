@@ -150,22 +150,29 @@ static void hello(int fd)
 	read_frame(fd, frame, GUI_PROTOCOL_HELLO_REPLY);
 }
 
-static uint32_t create_window(int fd, uint32_t request_id, uint32_t width,
-			      uint32_t height)
+static uint32_t create_window_named(int fd, uint32_t request_id, uint32_t width,
+				    uint32_t height, const char *title)
 {
-	uint8_t frame[64];
+	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create) +
+		GUI_PROTOCOL_MAX_TITLE_BYTES];
 	uint32_t window_id;
 	uint32_t placement = test_window_placement++;
+	size_t title_bytes = strlen(title);
+	size_t payload_bytes = sizeof(gui_protocol_wire_window_create) + title_bytes;
 
+	assert(title_bytes <= GUI_PROTOCOL_MAX_TITLE_BYTES);
 	hello(fd);
 	assert(gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_WINDOW_CREATE,
-				  sizeof(gui_protocol_wire_window_create)) == 0);
+				  payload_bytes) == 0);
 	memset(frame + GUI_PROTOCOL_HEADER_SIZE, 0,
 	       sizeof(gui_protocol_wire_window_create));
 	put32(frame + 8, request_id);
 	put32(frame + 12, width);
 	put32(frame + 16, height);
-	write_full(fd, frame, 24);
+	put16(frame + 20, title_bytes);
+	memcpy(frame + GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create),
+		title, title_bytes);
+	write_full(fd, frame, GUI_PROTOCOL_HEADER_SIZE + payload_bytes);
 	read_frame(fd, frame, GUI_PROTOCOL_WINDOW_CREATE_REPLY);
 	window_id = get32(frame + 12);
 	assert(get32(frame + 8) == request_id && window_id != 0);
@@ -181,6 +188,12 @@ static uint32_t create_window(int fd, uint32_t request_id, uint32_t width,
 	put32(frame + 16, 64 + placement * 16);
 	write_full(fd, frame, 20);
 	return window_id;
+}
+
+static uint32_t create_window(int fd, uint32_t request_id, uint32_t width,
+			      uint32_t height)
+{
+	return create_window_named(fd, request_id, width, height, "");
 }
 
 static void negotiate_capabilities(uint32_t requested, uint32_t expected)
@@ -577,21 +590,36 @@ static void test_surface_budget(void)
 	budget_marker("/tmp/gui-budget.done");
 }
 
-static uint32_t lifecycle_create(int fd, uint32_t request_id, uint32_t width, uint32_t height)
+static uint32_t lifecycle_create_named(int fd, uint32_t request_id,
+				       uint32_t width, uint32_t height,
+				       const char *title)
 {
-	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create)] = { 0 };
+	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create) +
+		GUI_PROTOCOL_MAX_TITLE_BYTES] = { 0 };
 	uint8_t reply[64];
+	size_t title_bytes = strlen(title);
+	size_t payload_bytes = sizeof(gui_protocol_wire_window_create) + title_bytes;
 
+	assert(title_bytes <= GUI_PROTOCOL_MAX_TITLE_BYTES);
 	assert(gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_WINDOW_CREATE,
-		sizeof(gui_protocol_wire_window_create)) == 0);
+		payload_bytes) == 0);
 	put32(frame + 8, request_id);
 	put32(frame + 12, width);
 	put32(frame + 16, height);
-	write_full(fd, frame, sizeof(frame));
+	put16(frame + 20, title_bytes);
+	memcpy(frame + GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create),
+		title, title_bytes);
+	write_full(fd, frame, GUI_PROTOCOL_HEADER_SIZE + payload_bytes);
 	budget_reply(fd, reply, GUI_PROTOCOL_WINDOW_CREATE_REPLY);
 	assert(get32(reply + 8) == request_id && get32(reply + 12) != 0);
 	assert(get64(reply + 16) == 1 && get32(reply + 24) == width && get32(reply + 28) == height);
 	return get32(reply + 12);
+}
+
+static uint32_t lifecycle_create(int fd, uint32_t request_id, uint32_t width,
+				 uint32_t height)
+{
+	return lifecycle_create_named(fd, request_id, width, height, "");
 }
 
 static void lifecycle_move(int fd, uint32_t window_id, uint32_t x, uint32_t y)
@@ -992,15 +1020,16 @@ static void test_occlusion(void)
 	uint32_t right;
 
 	hello(fd);
-	target = lifecycle_create(fd, 8000, 320, 192);
+	/* Distinct whitespace titles keep query selectors invisible in pixel goldens. */
+	target = lifecycle_create_named(fd, 8000, 320, 192, " ");
 	lifecycle_move(fd, target, 64, 96);
 	begin_surface(fd, target, 320, 192, 1);
 	budget_fill(fd, target, 320, 192, 1, 1, 0x00225688);
-	left = lifecycle_create(fd, 8001, 160, 192);
+	left = lifecycle_create_named(fd, 8001, 160, 192, "  ");
 	lifecycle_move(fd, left, 64, 96);
 	begin_surface(fd, left, 160, 192, 1);
 	budget_fill(fd, left, 160, 192, 1, 1, 0x00dd8844);
-	right = lifecycle_create(fd, 8002, 160, 192);
+	right = lifecycle_create_named(fd, 8002, 160, 192, "   ");
 	lifecycle_move(fd, right, 224, 96);
 	begin_surface(fd, right, 160, 192, 1);
 	budget_fill(fd, right, 160, 192, 1, 1, 0x008855aa);
@@ -1099,17 +1128,25 @@ static void fullscreen_reply(int fd, fullscreen_fixture *fixture, uint8_t *frame
 }
 
 static uint32_t fullscreen_create(int fd, fullscreen_fixture *fixture,
-				 uint32_t request, uint32_t width, uint32_t height)
+				 uint32_t request, uint32_t width, uint32_t height,
+				 const char *title)
 {
-	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create)] = { 0 };
+	uint8_t frame[GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create) +
+		GUI_PROTOCOL_MAX_TITLE_BYTES] = { 0 };
 	uint8_t reply[64];
+	size_t title_bytes = strlen(title);
+	size_t payload_bytes = sizeof(gui_protocol_wire_window_create) + title_bytes;
 
+	assert(title_bytes <= GUI_PROTOCOL_MAX_TITLE_BYTES);
 	assert(gui_protocol_encode_header(frame, sizeof(frame), GUI_PROTOCOL_WINDOW_CREATE,
-		sizeof(gui_protocol_wire_window_create)) == 0);
+		payload_bytes) == 0);
 	put32(frame + 8, request);
 	put32(frame + 12, width);
 	put32(frame + 16, height);
-	write_full(fd, frame, sizeof(frame));
+	put16(frame + 20, title_bytes);
+	memcpy(frame + GUI_PROTOCOL_HEADER_SIZE + sizeof(gui_protocol_wire_window_create),
+		title, title_bytes);
+	write_full(fd, frame, GUI_PROTOCOL_HEADER_SIZE + payload_bytes);
 	fullscreen_reply(fd, fixture, reply, GUI_PROTOCOL_WINDOW_CREATE_REPLY);
 	assert(get32(reply + 8) == request && get32(reply + 12) != 0 && get64(reply + 16) == 1);
 	assert(get32(reply + 24) == width && get32(reply + 28) == height);
@@ -1332,11 +1369,12 @@ static void test_fullscreen(void)
 	char marker[64];
 
 	hello(fd);
-	fixture.target = fullscreen_create(fd, &fixture, 9000, 320, 192);
+	/* Blank labels give the test stable selectors without changing screenshots. */
+	fixture.target = fullscreen_create(fd, &fixture, 9000, 320, 192, " ");
 	lifecycle_move(fd, fixture.target, 144, 112);
 	begin_surface(fd, fixture.target, 320, 192, 1);
 	fullscreen_fill(fd, &fixture, fixture.target, 320, 192, 1, 1, 0, 0x00225688);
-	fixture.sibling = fullscreen_create(fd, &fixture, 9001, 128, 96);
+	fixture.sibling = fullscreen_create(fd, &fixture, 9001, 128, 96, "  ");
 	lifecycle_move(fd, fixture.sibling, 680, 80);
 	begin_surface(fd, fixture.sibling, 128, 96, 1);
 	fullscreen_fill(fd, &fixture, fixture.sibling, 128, 96, 1, 1, 0, 0x00dd8844);
@@ -1591,10 +1629,11 @@ static void test_stack(void)
 	uint32_t back_id;
 	uint32_t front_id;
 
-	back_id = create_window(back, 30, 64, 48);
+	/* Whitespace-only labels are distinct query identities but paint no text. */
+	back_id = create_window_named(back, 30, 64, 48, " ");
 	commit_color_surface(back, back_id, 64, 48, 0x00ff0000);
 	front = connect_client();
-	front_id = create_window(front, 31, 64, 48);
+	front_id = create_window_named(front, 31, 64, 48, "  ");
 	commit_color_surface(front, front_id, 64, 48, 0x0000ff00);
 	/* Creating the front window transfers the initial focus away from back. */
 	read_frame(back, frame, GUI_PROTOCOL_WINDOW_FOCUS);

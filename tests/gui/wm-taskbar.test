@@ -6,6 +6,8 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/test/gui-wm-client.exe --taskbar-only >/tmp/wm-taskbar.log 2>&1 & echo $! >/tmp/wm-taskbar.pid
 SERIAL: while ! grep -q 'wm-client: taskbar ready' /tmp/wm-taskbar.log; do sleep 1; done
+# --diagnostics contributes Welcome and Display in addition to the taskbar pair.
+GUI-WAIT-QUERY: windows count=4
 GUI-CHECK-RECT: 310 750 1 1 71 85 105
 GUI-CHECK-RECT: 410 750 1 1 37 99 235
 GUI-MOUSE-MOVE: 254,127

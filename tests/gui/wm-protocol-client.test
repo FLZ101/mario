@@ -7,6 +7,7 @@ SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.
 GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 32 32 32 32 31 41 51
+GUI-QUERY: windows count=0
 
 SERIAL: /usr/bin/test/gui-wm-client.exe --surface-only
 SERIAL-CHECK: wm-client: staging ok
@@ -14,8 +15,10 @@ SERIAL-CHECK: wm-client: staging ok
 SERIAL: /usr/bin/test/gui-wm-client.exe --commit-only >/tmp/wm-commit.log 2>&1 & echo $! >/tmp/wm-commit.pid
 SERIAL: while ! grep -q 'wm-client: commit ok' /tmp/wm-commit.log; do sleep 0.1; done; cat /tmp/wm-commit.log
 SERIAL-CHECK: wm-client: commit ok
+GUI-WAIT-QUERY: windows count=1
 GUI-CHECK-RECT: 64 64 2 2 255 0 0
 SERIAL: kill $(cat /tmp/wm-commit.pid); wait $(cat /tmp/wm-commit.pid) 2>/dev/null || true
+GUI-WAIT-QUERY: windows count=0
 GUI-CHECK-RECT: 64 64 2 2 31 41 51
 
 SERIAL: /usr/bin/test/gui-wm-client.exe --partial-only

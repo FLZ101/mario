@@ -7,6 +7,7 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: /usr/bin/terminal --command 'printf "\\033[?12h"; sleep 60' >/tmp/ime-blink-terminal.log 2>&1 & echo $! >/tmp/ime-blink-terminal.pid
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/ime-blink-terminal.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECT: anywhere 8 8 17 24 39
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: n

@@ -43,6 +43,7 @@ SERIAL: printf 'touch /tmp/imec-t.ready\n' >/tmp/imec-t.env; printf '好' >/tmp/
 SERIAL: ENV=/tmp/imec-t.env /usr/bin/terminal >/tmp/imec-t.log 2>&1 & echo $! >/tmp/imec-t.pid
 SERIAL-WAIT-FILE: /tmp/imec-t.ready
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/imec-t.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-SEND-KEYS: ctrl,spc
 GUI-SEND-KEY: p
 GUI-SEND-KEY: r

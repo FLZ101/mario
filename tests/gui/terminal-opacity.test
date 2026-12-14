@@ -19,9 +19,11 @@ GUI-SEND-KEY: f8
 GUI-WAIT-FRAME:
 SERIAL: MARIO_TERMINAL_CONFIG=/tmp/terminal-transparent.conf /usr/bin/terminal --command 'printf "\033[?25l"; touch /tmp/terminal-transparent.ready; while :; do sleep 1; done' >/tmp/terminal-transparent.log 2>/tmp/terminal-transparent.err &
 SERIAL-WAIT-FILE: /tmp/terminal-transparent.ready
+GUI-WAIT-QUERY: windows count=1
 GUI-CHECK-RECT: 130 130 4 4 17 98 47
 SERIAL: MARIO_TERMINAL_CONFIG=/tmp/terminal-opaque.conf /usr/bin/terminal --command '. /tmp/terminal-underlay.run' >/tmp/terminal-underlay.log 2>/tmp/terminal-underlay.err &
 SERIAL-WAIT-FILE: /tmp/terminal-underlay.ready
+GUI-WAIT-QUERY: windows count=2
 GUI-CHECK-RECT: 176 176 4 4 0 255 0
 GUI-SEND-KEYS: alt,tab
 GUI-WAIT-FRAME:

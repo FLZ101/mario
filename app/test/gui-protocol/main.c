@@ -307,12 +307,36 @@ static void test_patch_wire_contract(void)
 	}
 }
 
+static void test_query_wire_contract(void)
+{
+	uint8_t header_bytes[GUI_PROTOCOL_HEADER_SIZE];
+	gui_protocol_header header;
+	gui_protocol_type types[] = {
+		GUI_PROTOCOL_QUERY_SNAPSHOT,
+		GUI_PROTOCOL_QUERY_BEGIN,
+		GUI_PROTOCOL_QUERY_WINDOW,
+		GUI_PROTOCOL_QUERY_END,
+	};
+
+	assert(GUI_PROTOCOL_VERSION_MINOR == 3);
+	assert(sizeof(gui_protocol_wire_query_request) == 12);
+	assert(sizeof(gui_protocol_wire_query_begin) == 28);
+	assert(sizeof(gui_protocol_wire_query_window) == 36);
+	for (unsigned int index = 0; index < sizeof(types) / sizeof(types[0]); index++) {
+		assert(gui_protocol_encode_header(header_bytes, sizeof(header_bytes),
+			types[index], 0) == 0);
+		assert(gui_protocol_decode_header(header_bytes, sizeof(header_bytes), &header) == 0);
+		assert(header.type == types[index]);
+	}
+}
+
 int main(void)
 {
 	test_header();
 	test_hello();
 	test_text_commit();
 	test_patch_wire_contract();
+	test_query_wire_contract();
 	test_endpoint_roles_are_server_assigned();
 	test_fragmented_input();
 	test_input_errors_and_drain_limit();
@@ -325,5 +349,6 @@ int main(void)
 	puts("gui-protocol: output ok");
 	puts("gui-protocol: negotiated patch wire layouts preserve v1.0 payloads");
 	puts("gui-protocol: bounded UTF-8 text commits ok");
+	puts("gui-protocol: bounded WM query wire layouts ok");
 	return 0;
 }

@@ -25,6 +25,7 @@ from lit_gui_test import (
     dump_screen,
     frame_snapshot_indices,
     parse_frame_probe,
+    parse_wm_query,
     retain_visual_failure_diagnostics,
     screen_contains_rect,
     send_click,
@@ -33,6 +34,8 @@ from lit_gui_test import (
     wait_for_screen_rect,
     wait_for_solid_rect,
     wait_for_solid_rects,
+    validate_wm_query_response,
+    wm_query_matches,
 )
 
 
@@ -76,6 +79,154 @@ class GuiDirectiveParserTests(unittest.TestCase):
                 "different",
                 "match",
             ],
+        )
+
+    def test_parses_wm_query_directives(self) -> None:
+        test = self.parse(
+            "\n".join(
+                (
+                    'GUI-QUERY: window title="Terminal with spaces" focused=true mapped=true',
+                    "GUI-WAIT-QUERY: windows count=2",
+                    "GUI-QUERY: cursor x=100 y=200 shape=arrow",
+                )
+            )
+        )
+        self.assertEqual(
+            test.actions,
+            [
+                (
+                    "wm-query",
+                    (
+                        "window",
+                        {
+                            "title": "Terminal with spaces",
+                            "focused": True,
+                            "mapped": True,
+                        },
+                    ),
+                ),
+                ("wm-wait-query", ("windows", {"count": 2})),
+                ("wm-query", ("cursor", {"x": 100, "y": 200, "shape": "arrow"})),
+            ],
+        )
+
+    def test_rejects_invalid_wm_query_directives(self) -> None:
+        for directive in (
+            "GUI-QUERY: window focused=true",
+            "GUI-QUERY: window title=x focused=1",
+            "GUI-QUERY: window title=x focused=true focused=false",
+            "GUI-QUERY: windows title=x",
+            "GUI-QUERY: cursor",
+            "GUI-QUERY: unknown x=1",
+            "GUI-QUERY: windows count=-1",
+            "GUI-QUERY: windows count=",
+            "GUI-QUERY: window title=x exists=false focused=true",
+            "GUI-QUERY: screen width=4294967296",
+            'GUI-QUERY: window title="' + ("x" * 257) + '"',
+        ):
+            with self.subTest(directive=directive), self.assertRaises(GuiTestError):
+                self.parse(directive)
+
+    def test_wm_query_matching_uses_object_identity_and_properties(self) -> None:
+        terminal = {
+            "id": 4,
+            "title": "Terminal",
+            "x": 10,
+            "y": 20,
+            "width": 800,
+            "height": 600,
+            "stack": 1,
+            "focused": True,
+            "minimized": False,
+            "maximized": False,
+            "fullscreen": False,
+            "mapped": True,
+            "visible": True,
+            "mode_pending": False,
+            "transition_pending": False,
+        }
+        self.assertEqual(
+            wm_query_matches(
+                {"matches": 1, "windows": [terminal]},
+                ("window", {"title": "Terminal", "focused": True}),
+            ),
+            (True, "window matched"),
+        )
+        self.assertEqual(
+            wm_query_matches(
+                {"matches": 0, "windows": []},
+                ("window", {"title": "Missing", "exists": False}),
+            ),
+            (True, "found 0 matching windows, expected none"),
+        )
+        self.assertTrue(wm_query_matches({"count": 2}, ("windows", {"count": 2}))[0])
+        self.assertTrue(
+            wm_query_matches(
+                {"x": 100, "y": 200, "shape": "arrow"}, ("cursor", {"x": 100})
+            )[0]
+        )
+
+    def test_wm_query_window_selector_rejects_duplicate_matches(self) -> None:
+        windows = [
+            {"id": 4, "title": "Terminal", "focused": True},
+            {"id": 5, "title": "Terminal", "focused": False},
+        ]
+        self.assertFalse(
+            wm_query_matches(
+                {"matches": 2, "windows": windows},
+                ("window", {"title": "Terminal", "focused": True}),
+            )[0]
+        )
+
+    def test_wm_query_response_validation_rejects_incomplete_or_inconsistent_data(
+        self,
+    ) -> None:
+        invalid_responses = (
+            ("windows", {"count": True}),
+            ("windows", {"count": 4294967296}),
+            ("screen", {"width": 1024, "height": False}),
+            ("screen", {"width": 1 << 32, "height": 768}),
+            ("cursor", {"x": 1, "y": 2}),
+            ("cursor", {"x": 1, "y": 2, "shape": "invalid"}),
+            ("window", {"matches": 1, "windows": [{"id": 4}]}),
+            ("window", {"matches": 2, "windows": []}),
+        )
+        for object_name, response in invalid_responses:
+            with self.subTest(object_name=object_name, response=response):
+                with self.assertRaises(GuiTestError):
+                    validate_wm_query_response(response, object_name)
+
+    def test_wm_query_absence_can_use_both_identity_selectors(self) -> None:
+        test = self.parse('GUI-QUERY: window id=4 title="Terminal" exists=false')
+        self.assertEqual(
+            test.actions,
+            [
+                (
+                    "wm-query",
+                    (
+                        "window",
+                        {
+                            "id": 4,
+                            "title": "Terminal",
+                            "exists": False,
+                        },
+                    ),
+                )
+            ],
+        )
+
+    def test_wm_query_can_select_an_empty_window_title(self) -> None:
+        test = self.parse('GUI-WAIT-QUERY: window title="" mapped=true')
+        self.assertEqual(
+            test.actions,
+            [("wm-wait-query", ("window", {"title": "", "mapped": True}))],
+        )
+
+    def test_wm_query_preserves_whitespace_window_titles(self) -> None:
+        test = self.parse('GUI-WAIT-QUERY: window title="  " visible=true')
+        self.assertEqual(
+            test.actions,
+            [("wm-wait-query", ("window", {"title": "  ", "visible": True}))],
         )
 
     def test_dump_screen_requests_png(self) -> None:

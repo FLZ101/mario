@@ -6,7 +6,7 @@
 #include <sys/types.h>
 
 #define GUI_PROTOCOL_VERSION_MAJOR 1U
-#define GUI_PROTOCOL_VERSION_MINOR 2U
+#define GUI_PROTOCOL_VERSION_MINOR 3U
 #define GUI_PROTOCOL_CAP_SURFACE_PATCH 0x00000001U
 #define GUI_PROTOCOL_CAP_WINDOW_OPACITY 0x00000002U
 #define GUI_PROTOCOL_CAP_BUTTON_CHANGES 0x00000004U
@@ -68,7 +68,35 @@ typedef enum {
 	GUI_PROTOCOL_TEXT_COMMIT,
 	GUI_PROTOCOL_IME_STATE,
 	GUI_PROTOCOL_WINDOW_TEXT_CURSOR,
+	GUI_PROTOCOL_QUERY_SNAPSHOT,
+	GUI_PROTOCOL_QUERY_BEGIN,
+	GUI_PROTOCOL_QUERY_WINDOW,
+	GUI_PROTOCOL_QUERY_END,
 } gui_protocol_type;
+
+typedef enum {
+	GUI_PROTOCOL_QUERY_ALL,
+	GUI_PROTOCOL_QUERY_WINDOWS,
+	GUI_PROTOCOL_QUERY_CURSOR,
+	GUI_PROTOCOL_QUERY_SCREEN,
+	GUI_PROTOCOL_QUERY_WINDOW_OBJECT,
+} gui_protocol_query_kind;
+
+enum {
+	GUI_PROTOCOL_QUERY_SELECT_ID = 0x0001U,
+	GUI_PROTOCOL_QUERY_SELECT_TITLE = 0x0002U,
+};
+
+enum {
+	GUI_PROTOCOL_QUERY_FOCUSED = 0x00000001U,
+	GUI_PROTOCOL_QUERY_MINIMIZED = 0x00000002U,
+	GUI_PROTOCOL_QUERY_MAXIMIZED = 0x00000004U,
+	GUI_PROTOCOL_QUERY_FULLSCREEN = 0x00000008U,
+	GUI_PROTOCOL_QUERY_MAPPED = 0x00000010U,
+	GUI_PROTOCOL_QUERY_VISIBLE = 0x00000020U,
+	GUI_PROTOCOL_QUERY_MODE_PENDING = 0x00000040U,
+	GUI_PROTOCOL_QUERY_TRANSITION_PENDING = 0x00000080U,
+};
 
 typedef enum {
 	GUI_PROTOCOL_WINDOW_STATE_NORMAL,
@@ -112,6 +140,36 @@ typedef struct __attribute__((packed)) {
 	uint32_t width_le;
 	uint32_t height_le;
 } gui_protocol_wire_window_text_cursor;
+
+typedef struct __attribute__((packed)) {
+	uint16_t kind_le;
+	uint16_t selector_flags_le;
+	uint32_t window_id_le;
+	uint16_t title_bytes_le;
+	uint16_t reserved_le;
+} gui_protocol_wire_query_request;
+
+typedef struct __attribute__((packed)) {
+	uint32_t screen_width_le;
+	uint32_t screen_height_le;
+	uint32_t cursor_x_le;
+	uint32_t cursor_y_le;
+	uint32_t cursor_shape_le;
+	uint32_t window_count_le;
+	uint32_t result_count_le;
+} gui_protocol_wire_query_begin;
+
+typedef struct __attribute__((packed)) {
+	uint32_t window_id_le;
+	int32_t x_le;
+	int32_t y_le;
+	uint32_t width_le;
+	uint32_t height_le;
+	uint64_t stack_order_le;
+	uint32_t flags_le;
+	uint16_t title_bytes_le;
+	uint16_t reserved_le;
+} gui_protocol_wire_query_window;
 
 typedef struct __attribute__((packed)) {
 	int32_t status_le;
@@ -355,6 +413,12 @@ GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_text_commit) == 8,
 	       "GUI protocol text commit header size");
 GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_window_text_cursor) == 20,
 	       "GUI protocol text cursor size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_query_request) == 12,
+	       "GUI protocol query request size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_query_begin) == 28,
+	       "GUI protocol query snapshot header size");
+GUI_PROTOCOL_ASSERT(sizeof(gui_protocol_wire_query_window) == 36,
+	       "GUI protocol query window size");
 
 #undef GUI_PROTOCOL_ASSERT
 

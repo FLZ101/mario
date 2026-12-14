@@ -24,6 +24,7 @@ GUI-WAIT-FRAME:
 GUI-CHECK-RECT: 100 722 1 1 24 239 160
 SERIAL: /usr/bin/terminal >/tmp/wallpaper-terminal.log 2>&1 &
 SERIAL: while ! grep -q 'terminal: window ready' /tmp/wallpaper-terminal.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true
 GUI-CHECK-RECTS: 130 130 1 1 17 24 39; 32 32 1 1 7 10 64
 GUI-SEND-KEYS: meta_l,w
 SERIAL: while pgrep terminal >/dev/null; do sleep 0.1; done

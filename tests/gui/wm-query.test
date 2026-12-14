@@ -1,0 +1,15 @@
+INIT-WM: keep
+TIMEOUT: 20
+SERIAL: while ! grep -q 'mario-desktop: private connection ready' /tmp/mario-wm.log; do sleep 0.1; done
+SERIAL: /usr/bin/terminal >/tmp/wm-query-terminal.log 2>&1 & echo $! >/tmp/wm-query-terminal.pid
+SERIAL: while ! grep -q 'terminal: window ready' /tmp/wm-query-terminal.log; do sleep 0.1; done
+GUI-WAIT-QUERY: window title=Terminal mapped=true visible=true focused=true
+GUI-QUERY: screen width=1024 height=768
+SERIAL: query_terminal_pid=$(cat /tmp/wm-query-terminal.pid); kill -TERM "$query_terminal_pid" 2>/dev/null || true; wait "$query_terminal_pid" 2>/dev/null || true; test ! -e "/proc/$query_terminal_pid" && printf 'wm-query: terminal process reaped\n'
+SERIAL-CHECK: wm-query: terminal process reaped
+GUI-WAIT-QUERY: window title=Terminal exists=false
+SERIAL: if /usr/bin/wm-query window title=one title=two >/tmp/wm-query-invalid.log 2>&1; then echo 'wm-query: invalid arguments accepted'; exit 1; else test "$?" -eq 2 && printf 'wm-query: invalid arguments rejected\n'; fi
+SERIAL-CHECK: wm-query: invalid arguments rejected
+SERIAL: query_wm_pid=$(pgrep mario-wm); kill -TERM "$query_wm_pid"; while test -e /tmp/mario-wm.started; do sleep 0.1; done; if /usr/bin/wm-query screen >/tmp/wm-query-offline.log 2>&1; then echo 'wm-query: connected without a WM'; exit 1; else test "$?" -eq 1 && printf 'wm-query: offline connection fails cleanly\n'; fi
+SERIAL-CHECK: wm-query: offline connection fails cleanly
+EXIT:
